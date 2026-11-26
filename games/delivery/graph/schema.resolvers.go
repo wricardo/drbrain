@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strings"
 	"time"
 
 	cityconfig "github.com/wricardo/drbrain/games/delivery/game/config"
@@ -197,7 +198,7 @@ func (r *ledgerViewResolver) Cars(ctx context.Context, obj *model.LedgerView, mo
 }
 
 // CreateSession is the resolver for the createSession field.
-func (r *mutationResolver) CreateSession(ctx context.Context, id *string, seed *int, cityID *string) (*model.CreateSessionResult, error) {
+func (r *mutationResolver) CreateSession(ctx context.Context, id *string, seed *int, cityID *string, mode *model.Mode, displayName *string) (*model.CreateSessionResult, error) {
 	var sid string
 	if id != nil {
 		sid = *id
@@ -217,7 +218,15 @@ func (r *mutationResolver) CreateSession(ctx context.Context, id *string, seed *
 	}
 	// A signed-in creator owns the session; everyone else gets a guest save. The
 	// token is shown only in this response.
-	sess, token, err := r.Mgr.Create(sid, s, viewerID(ctx), cid)
+	runMode := engine.ModeStandard
+	if mode != nil {
+		runMode = engineMode(*mode)
+	}
+	var name string
+	if displayName != nil {
+		name = strings.TrimSpace(*displayName)
+	}
+	sess, token, err := r.Mgr.Create(sid, s, viewerID(ctx), cid, runMode, name)
 	if err != nil {
 		switch {
 		case errors.Is(err, session.ErrCityNotFound):
@@ -253,7 +262,7 @@ func (r *mutationResolver) MoveCar(ctx context.Context, id string, carID string,
 	sess.Do(func(w *engine.World) {
 		if opErr = w.QueueMove(carID, engine.Direction(dir)); opErr == nil {
 			c, _ := w.Car(carID)
-			car = session.BuildCarView(c, w.City)
+			car = session.BuildCarView(c, w)
 		}
 	})
 	if opErr != nil {
@@ -273,7 +282,7 @@ func (r *mutationResolver) ClearMoves(ctx context.Context, id string, carID stri
 	sess.Do(func(w *engine.World) {
 		if opErr = w.ClearMoves(carID); opErr == nil {
 			c, _ := w.Car(carID)
-			car = session.BuildCarView(c, w.City)
+			car = session.BuildCarView(c, w)
 		}
 	})
 	if opErr != nil {
@@ -314,8 +323,19 @@ func (r *mutationResolver) WaitUntil(ctx context.Context, id string, tick *int, 
 		target = sess.CurrentTick() + n
 	}
 
+	// A finished run never advances, so a wait can only time out. Report the
+	// run's real state rather than a pause the player could resume.
+	if sess.RunOver() {
+		return nil, engineMutationError(engine.ErrRunOver)
+	}
+
 	switch err := sess.WaitUntil(ctx, target); {
 	case errors.Is(err, session.ErrPaused):
+		// Retiring mid-wait stops the clock for good, so it must report the end
+		// of the run, not a resumable pause.
+		if sess.RunOver() {
+			return nil, engineMutationError(engine.ErrRunOver)
+		}
 		return nil, errBadInput("cannot wait while paused: resume the clock with setSpeed")
 	case errors.Is(err, session.ErrClosed):
 		return nil, errConflict("session closed before the target tick")
@@ -332,6 +352,9 @@ func (r *mutationResolver) SetSpeed(ctx context.Context, id string, speed int, o
 		return nil, err
 	}
 	if err := sess.SetSpeed(speed); err != nil {
+		if errors.Is(err, engine.ErrRunOver) {
+			return nil, engineMutationError(err)
+		}
 		return nil, errBadInput(err.Error())
 	}
 	return r.snapshotView(ctx, sess.Snapshot()), nil
@@ -369,6 +392,54 @@ func (r *mutationResolver) UnassignOrder(ctx context.Context, id string, orderID
 	return r.snapshotView(ctx, sess.Snapshot()), nil
 }
 
+// TransferOrder is the resolver for the transferOrder field.
+func (r *mutationResolver) TransferOrder(ctx context.Context, id string, orderID string, toCarID string, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) {
+		opErr = w.TransferOrder(orderID, toCarID)
+	})
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// DeclineOrder is the resolver for the declineOrder field.
+func (r *mutationResolver) DeclineOrder(ctx context.Context, id string, orderID string, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) {
+		opErr = w.DeclineOrder(orderID)
+	})
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// WinBackCustomer is the resolver for the winBackCustomer field.
+func (r *mutationResolver) WinBackCustomer(ctx context.Context, id string, customerID string, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) {
+		opErr = w.WinBackCustomer(customerID)
+	})
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
 // BuyCar is the resolver for the buyCar field.
 func (r *mutationResolver) BuyCar(ctx context.Context, id string, className string, depotID string, ownerToken *string) (*model.Snapshot, error) {
 	sess, err := r.authorize(ctx, id, ownerToken)
@@ -385,19 +456,29 @@ func (r *mutationResolver) BuyCar(ctx context.Context, id string, className stri
 	return r.snapshotView(ctx, sess.Snapshot()), nil
 }
 
-// BuyCharger is the resolver for the buyCharger field.
-func (r *mutationResolver) BuyCharger(ctx context.Context, id string, x int, y int, ownerToken *string) (*model.Snapshot, error) {
+// Build is the resolver for the build field.
+func (r *mutationResolver) Build(ctx context.Context, id string, kind string, x int, y int, ownerToken *string) (*model.Snapshot, error) {
 	sess, err := r.authorize(ctx, id, ownerToken)
 	if err != nil {
 		return nil, err
 	}
 	var opErr error
 	sess.Do(func(w *engine.World) {
-		_, opErr = w.BuyCharger(engine.Position{X: x, Y: y})
+		_, opErr = w.Build(engine.Position{X: x, Y: y}, engine.BuildKind(kind))
 	})
 	if opErr != nil {
 		return nil, engineMutationError(opErr)
 	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// AcceptContract accepts the immutable monthly offer.
+func (r *mutationResolver) AcceptContract(ctx context.Context, id string, offerID string, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil { return nil, err }
+	var opErr error
+	sess.Do(func(w *engine.World) { opErr = w.AcceptContract(offerID) })
+	if opErr != nil { return nil, engineMutationError(opErr) }
 	return r.snapshotView(ctx, sess.Snapshot()), nil
 }
 
@@ -411,6 +492,120 @@ func (r *mutationResolver) SellCar(ctx context.Context, id string, carID string,
 	sess.Do(func(w *engine.World) {
 		_, _, opErr = w.SellCar(carID)
 	})
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// BuyTier is the resolver for the buyTier field.
+func (r *mutationResolver) BuyTier(ctx context.Context, id string, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) {
+		opErr = w.BuyTier()
+	})
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// BuyLicense is the resolver for the buyLicense field.
+func (r *mutationResolver) BuyLicense(ctx context.Context, id string, license model.License, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) { opErr = w.BuyLicense(engineLicense(license)) })
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// UpsertRule is the resolver for the upsertRule field.
+func (r *mutationResolver) UpsertRule(ctx context.Context, id string, rule model.RuleInput, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) { opErr = w.UpsertRule(engineDispatchRule(rule)) })
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// DeleteRule is the resolver for the deleteRule field.
+func (r *mutationResolver) DeleteRule(ctx context.Context, id string, ruleID string, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) { opErr = w.DeleteRule(ruleID) })
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// ReorderRules is the resolver for the reorderRules field.
+func (r *mutationResolver) ReorderRules(ctx context.Context, id string, ids []string, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) { opErr = w.ReorderRules(ids) })
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// DriveTo is the resolver for the driveTo field.
+func (r *mutationResolver) DriveTo(ctx context.Context, id string, carID string, x int, y int, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) { opErr = w.DriveTo(carID, engine.Position{X: x, Y: y}) })
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// SetAutoRun is the resolver for the setAutoRun field.
+func (r *mutationResolver) SetAutoRun(ctx context.Context, id string, carID string, enabled bool, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) { opErr = w.SetAutoRun(carID, enabled) })
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// CancelDrive is the resolver for the cancelDrive field.
+func (r *mutationResolver) CancelDrive(ctx context.Context, id string, carID string, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) { opErr = w.CancelDrive(carID) })
 	if opErr != nil {
 		return nil, engineMutationError(opErr)
 	}
@@ -441,6 +636,27 @@ func (r *mutationResolver) SaveSession(ctx context.Context, id string, ownerToke
 	}
 	if err := sess.Save(); err != nil {
 		slog.Error("delivery saveSession", "session", id, "err", err)
+		return nil, codedErr(codeInternal, "save failed")
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// Retire is the resolver for the retire field.
+func (r *mutationResolver) Retire(ctx context.Context, id string, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) {
+		opErr = w.Retire()
+	})
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	// Persist now: a finished run must survive a restart as finished.
+	if err := sess.Save(); err != nil {
+		slog.Error("delivery retire", "session", id, "err", err)
 		return nil, codedErr(codeInternal, "save failed")
 	}
 	return r.snapshotView(ctx, sess.Snapshot()), nil
@@ -688,7 +904,7 @@ func (r *mutationResolver) ValidateCity(ctx context.Context, config string) (*mo
 // never revealed here: a wrong key is FORBIDDEN regardless of the target.
 func (r *mutationResolver) Admin(ctx context.Context, key string) (*model.Admin, error) {
 	if !r.adminKeyMatches(key) {
-		if r.AdminKey == "" && !r.AllowUnauthenticatedAdmin {
+		if r.AdminKey == "" {
 			return nil, codedErr(codeForbidden, "admin operation disabled: set DELIVERY_ADMIN_API_KEY and pass it as admin(key)")
 		}
 		return nil, codedErr(codeForbidden, "admin operation requires a valid admin key")
@@ -826,6 +1042,11 @@ func (r *queryResolver) Sessions(ctx context.Context, sort *model.SessionSort, l
 	return out, nil
 }
 
+// Leaderboard is the resolver for the leaderboard field.
+func (r *queryResolver) Leaderboard(ctx context.Context, cityID string, mode *model.Mode, seed *int, finishedOnly *bool, limit *int) ([]*model.LeaderboardRow, error) {
+	return r.leaderboard(ctx, cityID, mode, seed, finishedOnly, limit)
+}
+
 // MetricHistory is the resolver for the metricHistory field.
 func (r *queryResolver) MetricHistory(ctx context.Context, metric model.AnalyticsMetric, ids []string, cityID *string, fromTick *int, toTick *int, maxPoints *int) ([]*model.ValueSeries, error) {
 	if err := validateHistoryArgs(ids); err != nil {
@@ -837,6 +1058,27 @@ func (r *queryResolver) MetricHistory(ctx context.Context, metric model.Analytic
 		return nil, codedErr(codeInternal, "metric history is unavailable")
 	}
 	return seriesHistoryFrom(rows), nil
+}
+
+// TickDurations is the resolver for the tickDurations field.
+func (r *queryResolver) TickDurations(ctx context.Context, ids []string, cityID *string, fromTick *int, toTick *int, maxPoints *int) ([]*model.ValueSeries, error) {
+	if err := validateHistoryArgs(ids); err != nil {
+		return nil, err
+	}
+	rows, err := r.Mgr.TickDurations(ctx, r.seriesRequest(ctx, ids, cityID, fromTick, toTick, maxPoints))
+	if err != nil {
+		slog.Error("delivery tickDurations", "err", err)
+		return nil, codedErr(codeInternal, "tick durations are unavailable")
+	}
+	return seriesHistoryFrom(rows), nil
+}
+
+// BuildQuote returns a read-only quote under the session lock.
+func (r *queryResolver) BuildQuote(ctx context.Context, id string, kind string, x int, y int) (*model.BuildQuote, error) {
+	sess, err := r.load(ctx, id)
+	if err != nil { return nil, err }
+	quote := sess.BuildQuote(engine.Position{X:x, Y:y}, engine.BuildKind(kind))
+	return &model.BuildQuote{Price:quote.Price, Valid:quote.Valid, Reason:quote.Reason}, nil
 }
 
 // Session is the resolver for the session field.
@@ -856,7 +1098,8 @@ func (r *queryResolver) Session(ctx context.Context, id string) (*model.Snapshot
 // inclusive and afterTick is an exclusive keyset cursor; both filters run in
 // SQL so a page never decodes frames it will not return.
 func (r *queryResolver) TickSnapshots(ctx context.Context, sessionID string, fromTick *int, toTick *int, afterTick *int, limit *int) ([]*model.TickSnapshot, error) {
-	if _, err := r.load(ctx, sessionID); err != nil {
+	sess, err := r.load(ctx, sessionID)
+	if err != nil {
 		return nil, err
 	}
 	q := session.TickSnapshotQuery{}
@@ -888,16 +1131,16 @@ func (r *queryResolver) TickSnapshots(ctx context.Context, sessionID string, fro
 		q.Limit = *limit
 	}
 	rows, err := r.Mgr.TickSnapshots(ctx, sessionID, q)
-	if errors.Is(err, session.ErrSnapshotsDisabled) {
-		// The log is optional infrastructure: a deployment with it off serves an
-		// empty history instead of failing a read that has a valid answer.
-		return []*model.TickSnapshot{}, nil
-	}
 	if err != nil {
 		slog.Error("delivery tickSnapshots", "session", sessionID, "err", err)
 		return nil, codedErr(codeInternal, "tick snapshots are unavailable")
 	}
-	return tickSnapshotsFrom(rows), nil
+	frames, err := tickSnapshotsFrom(sess, rows)
+	if err != nil {
+		slog.Error("delivery tickSnapshot frame", "session", sessionID, "err", err)
+		return nil, codedErr(codeInternal, "tick snapshots are unavailable")
+	}
+	return frames, nil
 }
 
 // CarView is the resolver for the carView field.
@@ -929,7 +1172,6 @@ func (r *queryResolver) CarView(ctx context.Context, id string, carID string, ra
 		return nil, errNotFound("no car " + carID)
 	}
 
-	size := snap.City.GridSize
 	x0, y0 := car.X-radius, car.Y-radius
 	x1, y1 := car.X+radius, car.Y+radius
 	if x0 < 0 {
@@ -938,11 +1180,11 @@ func (r *queryResolver) CarView(ctx context.Context, id string, carID string, ra
 	if y0 < 0 {
 		y0 = 0
 	}
-	if x1 > size-1 {
-		x1 = size - 1
+	if x1 > snap.City.Width-1 {
+		x1 = snap.City.Width - 1
 	}
-	if y1 > size-1 {
-		y1 = size - 1
+	if y1 > snap.City.Height-1 {
+		y1 = snap.City.Height - 1
 	}
 
 	rows := make([]string, 0, y1-y0+1)
@@ -979,7 +1221,7 @@ func (r *queryResolver) CarView(ctx context.Context, id string, carID string, ra
 
 	nearby := make([]*model.OrderView, 0)
 	for _, o := range snap.Orders {
-		if o.State == "done" || o.State == "expired" {
+		if engine.OrderState(o.State).Terminal() {
 			continue
 		}
 		if inWindow(o.KitchenID) || inWindow(o.CustomerID) {
@@ -1081,7 +1323,7 @@ func (r *snapshotResolver) Orders(ctx context.Context, obj *model.Snapshot, stat
 
 	out := make([]*model.OrderView, 0, len(obj.Orders))
 	for _, o := range obj.Orders {
-		if !keepFinished && (o.State == model.OrderStateDone || o.State == model.OrderStateExpired) {
+		if !keepFinished && engine.OrderState(strings.ToLower(string(o.State))).Terminal() {
 			continue
 		}
 		if len(wantState) > 0 && !wantState[o.State] {
@@ -1112,7 +1354,7 @@ func (r *snapshotResolver) OpenOrders(ctx context.Context, obj *model.Snapshot) 
 	}
 	out := make([]*model.OrderView, 0, len(obj.Orders))
 	for _, o := range obj.Orders {
-		if o.State == model.OrderStateDone || o.State == model.OrderStateExpired {
+		if engine.OrderState(strings.ToLower(string(o.State))).Terminal() {
 			continue
 		}
 		out = append(out, o)

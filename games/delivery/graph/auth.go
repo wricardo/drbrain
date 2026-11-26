@@ -46,11 +46,10 @@ func requireViewer(ctx context.Context) (*account.Account, error) {
 }
 
 // adminKeyMatches reports whether key is this resolver's admin secret. With no
-// key configured, the explicit local-development opt-out is the only way to
-// authorize an admin operation.
+// key configured, admin operations are disabled.
 func (r *Resolver) adminKeyMatches(key string) bool {
 	if r.AdminKey == "" {
-		return r.AllowUnauthenticatedAdmin
+		return false
 	}
 	// Compare fixed-length digests so the configured key's length is not
 	// leaked through timing.
@@ -74,7 +73,7 @@ func (r *Resolver) requireAdmin(ctx context.Context) error {
 	if r.adminAuthorized(ctx) {
 		return nil
 	}
-	if r.AdminKey == "" && !r.AllowUnauthenticatedAdmin {
+	if r.AdminKey == "" {
 		return codedErr(codeForbidden, "admin operation disabled: set DELIVERY_ADMIN_API_KEY and send X-Admin-Key")
 	}
 	return codedErr(codeForbidden, "admin operation requires a valid X-Admin-Key")

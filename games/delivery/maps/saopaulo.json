@@ -1,12 +1,13 @@
 {
+  "schema_version": 11,
   "name": "São Paulo",
-  "grid_size": 40,
+  "width": 40,
+  "height": 40,
   "tick_ms": 600,
   "ground_extra_step_cost": 1,
   "ticks_per_month": 600,
   "max_events": 500,
   "max_reputation": 5.0,
-  "max_chapter": 5,
   "autosave_ticks": 60,
   "starting_money": 0,
   "legend": {
@@ -388,19 +389,28 @@
       "capacity": 4,
       "max_battery": 48,
       "step_cost": 1,
-      "price": 250
+      "price": 250,
+      "wage_per_day": 1,
+      "maintenance_per_day": 1,
+      "aging_steps": 5000
     },
     "van": {
       "capacity": 24,
       "max_battery": 72,
       "step_cost": 1,
-      "price": 600
+      "price": 600,
+      "wage_per_day": 6,
+      "maintenance_per_day": 1,
+      "aging_steps": 5000
     },
     "truck": {
       "capacity": 40,
       "max_battery": 96,
       "step_cost": 1,
-      "price": 2100
+      "price": 2100,
+      "wage_per_day": 10,
+      "maintenance_per_day": 2,
+      "aging_steps": 5000
     }
   },
   "districts": {
@@ -477,18 +487,33 @@
       ]
     }
   },
+  "pressure": {
+    "alpha_per_month": 0.25,
+    "max_spawns_per_tick": 3,
+    "curves": {
+      "target_per_customer": {"base": 0.6, "per_p": 0.04, "min": 0.6, "max": 3},
+      "cooldown_scale": {"base": 0.83, "per_p": -0.045, "min": 0.01, "max": 1},
+      "deadline_slack": {"base": 3, "per_p": -0.1, "min": 2.6, "max": 3},
+      "reward_multiplier": {"base": 1, "per_p": 0.2, "min": 1, "max": 1.8},
+      "cost_multiplier": {"base": 1, "per_p": 0.06, "min": 1, "max": 5},
+      "disruption_rate": {"base": 1, "per_p": 0, "min": 1, "max": 1}
+    }
+  },
+  "order_kinds": {
+    "standard": {
+      "weight": {"base": 40, "per_p": 0, "min": 40, "max": 40},
+      "min_size": 1, "max_size": 3, "deadline_mult": 1, "pay_mult": 1
+    },
+    "bulk": {
+      "mechanic": "bulk",
+      "weight": {"base": -30, "per_p": 27.777777777777775, "min": 0, "max": 90},
+      "min_size": 5, "max_size": 40,
+      "size_by_p": {"base": 1.851851851851853, "per_p": 7.544581618655692, "min": 10, "max": 34.44444444444444},
+      "deadline_mult": 1, "pay_mult": 1
+    }
+  },
   "orders": {
-    "max_active_orders": 6,
-    "target_orders_per_customer": 0.4,
     "min_spawn_gap_ticks": 12,
-    "deadline_slack": 3.0,
-    "deadline_slack_by_chapter": [
-      3.0,
-      2.9,
-      2.8,
-      2.7,
-      2.6
-    ],
     "reward_base": {
       "pizza": 45,
       "pastel": 40,
@@ -500,101 +525,100 @@
     "min_route_ticks": 5,
     "min_deadline_ticks": 10,
     "unreachable_leg_ticks": 20,
-    "chapter_reward_multiplier": [
-      1.0,
-      1.1,
-      1.25,
-      1.5,
-      1.8
-    ],
     "distance_bonus_per_tile": 3,
-    "expire_penalty_reputation": 0.10,
     "late_pay_multiplier": 0.6,
-    "force_first_order_at_tick": 0,
-    "reputation_per_delivery": 0.02,
-    "reputation_per_late": 0.05,
-    "quantity_bands": [
-      {
-        "min_size": 1,
-        "max_size": 3,
-        "from_progress": 0.0,
-        "weight": 40
-      },
-      {
-        "min_size": 5,
-        "max_size": 10,
-        "from_progress": 0.18,
-        "weight": 35
-      },
-      {
-        "min_size": 13,
-        "max_size": 24,
-        "from_progress": 0.35,
-        "weight": 25
-      },
-      {
-        "min_size": 30,
-        "max_size": 40,
-        "from_progress": 0.72,
-        "weight": 30
-      }
-    ],
-    "ramp_ticks": 3000,
-    "customer_cooldown_min_scale": 0.5
+    "force_first_order_at_tick": 0
   },
   "charging": {
     "depot_rate": 12,
     "charger_rate": 4,
-    "charger_price_per_tick": 1,
-    "charger_purchase_price": 150,
-    "max_purchased_chargers": 6
+    "charger_price_per_tick": 1
+  },
+  "infrastructure": {
+    "enabled": false,
+    "prices": {"charger": 150, "road_ground": 30, "road_demolish": 150, "bridge": 250, "depot": 1200, "charging_hub": 400},
+    "limits": {"chargers": 6, "hub_levels": 3}
+  },
+  "economy": {
+    "parked_wage_share": 0.25,
+    "depot_rent_per_month": 10,
+    "charger_rent_per_month": 5,
+    "resale_share": 0.7,
+    "resale_floor": 0.2,
+    "resale_life_factor": 4,
+    "billing_day_ticks": 120
   },
   "fleet": {
-    "upkeep_interval_ticks": 120,
-    "upkeep_per_box_per_interval": 1,
-    "upkeep_box_divisor": 4,
-    "default_upkeep_per_interval": 1,
     "tow_fee_per_tile": 2,
     "tow_fee_min": 25
   },
-  "closures": {
-    "enabled": true,
-    "from_chapter": 1,
-    "every_ticks": 900,
-    "duration_ticks": 260,
-    "max_concurrent": 1,
-    "segment_tiles": 3
+  "disruptions": {
+    "announce_lead_ticks": 0,
+    "window_ticks": 900,
+    "closure": {"weight": 1, "duration_min": 260, "duration_max": 260, "from_tier": 1, "segment_tiles": 3, "max_concurrent": 1}
   },
-  "growth": [
+  "tiers": [
+    {
+      "id": "t00_start",
+      "title": "Start",
+      "description": "The city as it opens.",
+      "license_price": 0,
+      "requires": {},
+      "council_grace_ticks": 0,
+      "forced_fee_share": 0,
+      "effects": [],
+      "unlocks": [
+        "charging_purchase",
+        "economy",
+        "disruptions"
+      ]
+    },
     {
       "id": "g01_republica",
-      "tick": 180,
       "title": "Praça da República",
       "description": "The Praça da República block opens north of the depot: the Copan and República dropoffs.",
+      "license_price": 0,
+      "requires": {
+        "min_tick": 179
+      },
+      "council_grace_ticks": 1,
+      "forced_fee_share": 0,
       "effects": [
         {
           "type": "reveal_district",
           "district": "republica"
         }
-      ]
+      ],
+      "unlocks": ["bulk"]
     },
     {
       "id": "g02_paulista",
-      "tick": 600,
       "title": "Avenida Paulista",
       "description": "The avenue lights up and the Jardins open: Café dos Jardins, MASP, Oscar Freire and Liberdade.",
+      "license_price": 0,
+      "requires": {
+        "min_tick": 599
+      },
+      "council_grace_ticks": 1,
+      "forced_fee_share": 0,
       "effects": [
         {
           "type": "reveal_district",
           "district": "paulista"
         }
-      ]
+      ],
+      "unlocks": []
     },
     {
       "id": "g03_ponte_pinheiros",
-      "tick": 1000,
       "title": "Ponte do Pinheiros",
       "description": "The Pinheiros is bridged at last: the west bank opens, from Vila Madalena to the university, with a charger at the bridgehead.",
+      "license_price": 0,
+      "requires": {
+        "min_tick": 999
+      },
+      "council_grace_ticks": 1,
+      "forced_fee_share": 0,
       "effects": [
         {
           "type": "reveal_district",
@@ -613,13 +637,19 @@
             }
           ]
         }
-      ]
+      ],
+      "unlocks": []
     },
     {
       "id": "g04_ibirapuera",
-      "tick": 1500,
       "title": "Parque Ibirapuera",
       "description": "The park gates open: the quiosque, the Ibirapuera and Morumbi dropoffs, plus Vila Clementino.",
+      "license_price": 0,
+      "requires": {
+        "min_tick": 1499
+      },
+      "council_grace_ticks": 1,
+      "forced_fee_share": 0,
       "effects": [
         {
           "type": "reveal_district",
@@ -644,26 +674,38 @@
             }
           ]
         }
-      ]
+      ],
+      "unlocks": []
     },
     {
       "id": "g05_patio_se",
-      "tick": 2100,
       "title": "Pátio da Sé",
       "description": "The Sé depot adds charging bays for a bigger fleet.",
+      "license_price": 0,
+      "requires": {
+        "min_tick": 2099
+      },
+      "council_grace_ticks": 1,
+      "forced_fee_share": 0,
       "effects": [
         {
           "type": "upgrade_depot",
           "depot": "d_main",
           "charge_slots": 8
         }
-      ]
+      ],
+      "unlocks": []
     },
     {
       "id": "g06_marginal_sul",
-      "tick": 3000,
       "title": "Marginal Sul",
       "description": "The southern marginal gets a charger and Vila Olímpia joins the run.",
+      "license_price": 0,
+      "requires": {
+        "min_tick": 2999
+      },
+      "council_grace_ticks": 1,
+      "forced_fee_share": 0,
       "effects": [
         {
           "type": "add_charger",
@@ -696,7 +738,8 @@
             }
           ]
         }
-      ]
+      ],
+      "unlocks": []
     }
   ]
 }

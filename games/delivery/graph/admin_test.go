@@ -208,6 +208,14 @@ func TestAdminDeleteSessions(t *testing.T) {
 			t.Fatalf("session %s still readable after bulk delete", id)
 		}
 	}
+
+	// An empty batch is legal and returns two empty lists.
+	mustQuery(t, ts, `mutation { admin(key: "sekret") {
+		deleteSessions(ids: []) { deleted missing }
+	} }`, nil, &out)
+	if len(out.Admin.DeleteSessions.Deleted) != 0 || len(out.Admin.DeleteSessions.Missing) != 0 {
+		t.Fatalf("empty batch = %+v", out.Admin.DeleteSessions)
+	}
 }
 
 // TestAdminDeleteSessionsRejectsBadInput keeps validation ahead of deletion:

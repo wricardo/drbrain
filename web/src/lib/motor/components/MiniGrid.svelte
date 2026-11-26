@@ -29,7 +29,7 @@
 		B: { kind: 'door', glyph: 'B', solid: true },
 		C: { kind: 'door', glyph: 'C', solid: true }
 	};
-	// Portal digits read as solid violet tokens: a tint of their own colour leaves the digit
+	// Portal digits read as solid lime tokens: a tint of their own colour leaves the digit
 	// too close to its background at thumbnail size.
 	for (const digit of ['1', '2', '3', '4', '5', '6', '7', '8', '9'])
 		TILE_LOOK[digit] = { kind: 'portal', glyph: digit, solid: true };

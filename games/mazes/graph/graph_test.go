@@ -207,26 +207,22 @@ func viewerCtx(acct string) context.Context {
 // query; map mutations moved to account ownership (see TestMapMutationsRequireSignIn).
 func TestAdminMapGate(t *testing.T) {
 	cases := []struct {
-		name      string
-		adminKey  string
-		allowOpen string
-		ctx       context.Context
-		wantCode  string
+		name     string
+		adminKey string
+		ctx      context.Context
+		wantCode string
 	}{
-		{"no key configured, not opted out", "", "", ctxWithKey(""), service.CodeForbidden},
-		{"no key configured, opted out", "", "true", ctxWithKey(""), ""},
-		{"key configured, header missing", "secret", "", ctxWithKey(""), service.CodeForbidden},
-		{"key configured, wrong header", "secret", "", ctxWithKey("nope"), service.CodeForbidden},
-		{"key configured, correct header", "secret", "", ctxWithKey("secret"), ""},
-		{"key configured, no request in ctx", "secret", "", context.Background(), service.CodeForbidden},
-		{"opt-out ignored when key configured", "secret", "true", ctxWithKey("nope"), service.CodeForbidden},
-		{"key is prefix of header", "secret", "", ctxWithKey("secret-and-more"), service.CodeForbidden},
-		{"header is prefix of key", "secret", "", ctxWithKey("secre"), service.CodeForbidden},
+		{"no key configured", "", ctxWithKey(""), service.CodeForbidden},
+		{"key configured, header missing", "secret", ctxWithKey(""), service.CodeForbidden},
+		{"key configured, wrong header", "secret", ctxWithKey("nope"), service.CodeForbidden},
+		{"key configured, correct header", "secret", ctxWithKey("secret"), ""},
+		{"key configured, no request in ctx", "secret", context.Background(), service.CodeForbidden},
+		{"key is prefix of header", "secret", ctxWithKey("secret-and-more"), service.CodeForbidden},
+		{"header is prefix of key", "secret", ctxWithKey("secre"), service.CodeForbidden},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("ADMIN_API_KEY", tc.adminKey)
-			t.Setenv("ALLOW_UNAUTHENTICATED_ADMIN", tc.allowOpen)
 			fs := &fakeService{maps: map[string]*engine.Map{"existing": mustMap(t, "existing")}}
 			q := &queryResolver{&Resolver{Service: fs}}
 			_, err := q.AdminMap(tc.ctx, "existing")
@@ -285,7 +281,6 @@ func TestMapMutationsRequireSignIn(t *testing.T) {
 }
 
 func TestCreateUpdateMapSemantics(t *testing.T) {
-	t.Setenv("ALLOW_UNAUTHENTICATED_ADMIN", "")
 	t.Setenv("ADMIN_API_KEY", "")
 	fs := &fakeService{maps: map[string]*engine.Map{"existing": mustMap(t, "existing")}}
 	m := &mutationResolver{&Resolver{Service: fs}}
@@ -370,7 +365,6 @@ func TestAdminMapQueryGateAndLookup(t *testing.T) {
 	q := &queryResolver{&Resolver{Service: fs}}
 
 	t.Setenv("ADMIN_API_KEY", "secret")
-	t.Setenv("ALLOW_UNAUTHENTICATED_ADMIN", "")
 	for name, ctx := range map[string]context.Context{
 		"no header":    ctxWithKey(""),
 		"wrong key":    ctxWithKey("nope"),
@@ -395,12 +389,6 @@ func TestAdminMapQueryGateAndLookup(t *testing.T) {
 	}
 	if got, err := q.AdminMap(ctxWithKey("secret"), "missing"); got != nil || err != nil {
 		t.Fatalf("missing map must be null for an admin: %v %v", got, err)
-	}
-
-	t.Setenv("ADMIN_API_KEY", "")
-	t.Setenv("ALLOW_UNAUTHENTICATED_ADMIN", "true")
-	if got, err := q.AdminMap(context.Background(), "m"); err != nil || got == nil {
-		t.Fatalf("opt-out: %v %v", got, err)
 	}
 }
 
@@ -516,8 +504,6 @@ func TestSessionOwnership(t *testing.T) {
 }
 
 func TestValidateMapResult(t *testing.T) {
-	t.Setenv("ALLOW_UNAUTHENTICATED_ADMIN", "true")
-	t.Setenv("ADMIN_API_KEY", "")
 	m := &mutationResolver{&Resolver{Service: &fakeService{}}}
 	ctx := viewerCtx("acct-1")
 

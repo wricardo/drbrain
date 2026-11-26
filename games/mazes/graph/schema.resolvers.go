@@ -8,6 +8,7 @@ import (
 	"context"
 
 	"github.com/wricardo/drbrain/games/mazes/game/service"
+	mazessession "github.com/wricardo/drbrain/games/mazes/game/session"
 	"github.com/wricardo/drbrain/games/mazes/graph/generated"
 	"github.com/wricardo/drbrain/games/mazes/graph/model"
 	"github.com/wricardo/drbrain/games/mazes/validate"
@@ -17,6 +18,9 @@ import (
 // already validated by Mutation.admin, so this bypasses the owner check.
 // Idempotent: a missing session is true.
 func (r *adminResolver) DeleteSession(ctx context.Context, obj *model.Admin, id string) (bool, error) {
+	if !mazessession.ValidID(id) {
+		return false, codedError(service.CodeInvalidArgument, "invalid session id")
+	}
 	if err := r.Service.DeleteSession(id); err != nil {
 		if isNotFound(err) {
 			return true, nil

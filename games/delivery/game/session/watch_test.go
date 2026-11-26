@@ -143,8 +143,9 @@ func TestStreamSnapshotTrimsFinishedOrders(t *testing.T) {
 		for i := range 3 {
 			w.Orders = append(w.Orders, &engine.Order{ID: "open" + string(rune('a'+i)), State: engine.OrderPending})
 		}
+		states := []engine.OrderState{engine.OrderDone, engine.OrderExpired, engine.OrderDeclined}
 		for i := range 40 {
-			w.Orders = append(w.Orders, &engine.Order{ID: "done" + string(rune('a'+i)), State: engine.OrderDone})
+			w.Orders = append(w.Orders, &engine.Order{ID: "finished" + string(rune('a'+i)), State: states[i%len(states)]})
 		}
 	})
 
@@ -156,7 +157,7 @@ func TestStreamSnapshotTrimsFinishedOrders(t *testing.T) {
 	// Every open order survives.
 	open := 0
 	for _, o := range snap.Orders {
-		if !isFinishedOrderState(o.State) {
+		if !engine.OrderState(o.State).Terminal() {
 			open++
 		}
 	}
@@ -173,8 +174,11 @@ func TestStreamSnapshotTrimsFinishedOrders(t *testing.T) {
 // TestTrimOrdersKeepsNewest proves the retained history is the most recent.
 func TestTrimOrdersKeepsNewest(t *testing.T) {
 	var orders []OrderView
-	for i := range 5 {
-		orders = append(orders, OrderView{ID: "old" + string(rune('a'+i)), State: string(engine.OrderDone)})
+	states := []engine.OrderState{
+		engine.OrderDone, engine.OrderExpired, engine.OrderDeclined, engine.OrderDone, engine.OrderDeclined,
+	}
+	for i, state := range states {
+		orders = append(orders, OrderView{ID: "old" + string(rune('a'+i)), State: string(state)})
 	}
 	orders = append(orders, OrderView{ID: "live", State: string(engine.OrderPending)})
 

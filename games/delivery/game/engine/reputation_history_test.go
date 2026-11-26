@@ -20,8 +20,8 @@ func TestReputationHistoryStartsWithOpeningEntry(t *testing.T) {
 	if entry.Seq != 0 || entry.Tick != 0 || entry.Reason != ReputationOpening {
 		t.Fatalf("opening = %+v, want seq 0 tick 0 reason opening", entry)
 	}
-	if entry.Balance != cfg.MaxReputation || entry.Delta != cfg.MaxReputation {
-		t.Fatalf("opening balance/delta = %v/%v, want %v", entry.Balance, entry.Delta, cfg.MaxReputation)
+	if want := cfg.MaxReputation * 0.9; entry.Balance != want || entry.Delta != want {
+		t.Fatalf("opening balance/delta = %v/%v, want %v", entry.Balance, entry.Delta, want)
 	}
 }
 
@@ -34,6 +34,7 @@ func TestReputationHistoryStoresActualDeltas(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.Tick = 42
+	w.Ledger.Reputation = w.maxReputation
 	applied := w.recordReputation(0.02, ReputationDelivery, "ord_1", "pizza delivered")
 	if applied != 0 {
 		t.Fatalf("applied at max = %v, want 0 (clamped)", applied)

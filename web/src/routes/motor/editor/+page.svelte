@@ -168,12 +168,12 @@
 	/** What a painted cell shows: arrows for conveyors, the glyph itself otherwise. */
 	const TILE_GLYPH_DISPLAY: Record<string, string> = { U: '↑', D: '↓', L: '←', R: '→' };
 
-	/** Cell tint per tile in the editor grid; theme-token classes, no raw colours. */
+	/** Cell tint per tile in the editor grid; mirrors the board's green tile language (lib/motor/app.css). */
 	const TILE_CLASS: Record<string, string> = {
-		U: 'bg-sky-100',
-		D: 'bg-sky-100',
-		L: 'bg-sky-100',
-		R: 'bg-sky-100',
+		U: 'bg-teal-100',
+		D: 'bg-teal-100',
+		L: 'bg-teal-100',
+		R: 'bg-teal-100',
 		'/': 'bg-slate-200',
 		'\\': 'bg-slate-200',
 		a: 'bg-amber-100',
@@ -182,15 +182,15 @@
 		A: 'bg-amber-300 dark:text-white',
 		B: 'bg-amber-300 dark:text-white',
 		C: 'bg-amber-300 dark:text-white',
-		1: 'bg-violet-100',
-		2: 'bg-violet-100',
-		3: 'bg-violet-100',
-		4: 'bg-violet-100',
-		5: 'bg-violet-100',
-		6: 'bg-violet-100',
-		7: 'bg-violet-100',
-		8: 'bg-violet-100',
-		9: 'bg-violet-100'
+		1: 'bg-lime-100',
+		2: 'bg-lime-100',
+		3: 'bg-lime-100',
+		4: 'bg-lime-100',
+		5: 'bg-lime-100',
+		6: 'bg-lime-100',
+		7: 'bg-lime-100',
+		8: 'bg-lime-100',
+		9: 'bg-lime-100'
 	};
 
 	const tileName = (tile: Tile): string => TILE_NAME[tile] ?? 'empty';

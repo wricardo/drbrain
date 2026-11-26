@@ -17,7 +17,7 @@ func load(t *testing.T) Config {
 func TestDefaults(t *testing.T) {
 	for _, key := range []string{
 		"GRAPHQL_INTROSPECTION", "GRAPHQL_PLAYGROUND", "ADMIN_API_KEY",
-		"ALLOW_UNAUTHENTICATED_ADMIN", "DATABASE_URL", "MAX_USER_MAPS",
+		"DATABASE_URL", "MAX_USER_MAPS",
 		"MAX_SESSIONS", "MAX_ACCOUNTS", "SESSION_TTL", "SESSION_SWEEP_INTERVAL",
 		"ALLOWED_ORIGINS", "AUTH_GOOGLE_CLIENT_ID", "AUTH_GOOGLE_CLIENT_SECRET",
 		"AUTH_GITHUB_CLIENT_ID", "AUTH_GITHUB_CLIENT_SECRET", "AUTH_PASSWORD",
@@ -28,9 +28,6 @@ func TestDefaults(t *testing.T) {
 	cfg := load(t)
 	if !cfg.GraphQLIntrospection.Bool() || !cfg.GraphQLPlayground.Bool() {
 		t.Fatalf("GraphQL flags = %v/%v, want both on", cfg.GraphQLIntrospection, cfg.GraphQLPlayground)
-	}
-	if cfg.AllowUnauthenticatedAdmin.Bool() {
-		t.Fatal("built-in map writes are open by default")
 	}
 	if cfg.MaxUserMaps.Int() != DefaultMaxUserMaps || cfg.MaxSessions.Int() != DefaultMaxSessions {
 		t.Fatalf("caps = %d/%d", cfg.MaxUserMaps.Int(), cfg.MaxSessions.Int())
@@ -71,24 +68,6 @@ func TestFlagAcceptsTheSameSpellingsAsAuthFlags(t *testing.T) {
 				t.Fatalf("GRAPHQL_INTROSPECTION=%q = %v, want %v", tc.val, got, tc.want)
 			}
 		})
-	}
-}
-
-// TestStrictFlagOnlyAcceptsTrue keeps ALLOW_UNAUTHENTICATED_ADMIN honest: the
-// documented contract is that only the exact value "true" opens built-in map
-// writes, so a near miss must not.
-func TestStrictFlagOnlyAcceptsTrue(t *testing.T) {
-	for _, val := range []string{"", "TRUE", "1", "yes", "on", " false "} {
-		t.Run(val, func(t *testing.T) {
-			t.Setenv("ALLOW_UNAUTHENTICATED_ADMIN", val)
-			if load(t).AllowUnauthenticatedAdmin.Bool() {
-				t.Fatalf("ALLOW_UNAUTHENTICATED_ADMIN=%q was honoured", val)
-			}
-		})
-	}
-	t.Setenv("ALLOW_UNAUTHENTICATED_ADMIN", "true")
-	if !load(t).AllowUnauthenticatedAdmin.Bool() {
-		t.Fatal("ALLOW_UNAUTHENTICATED_ADMIN=true was ignored")
 	}
 }
 

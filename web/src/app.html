@@ -16,34 +16,33 @@
 		<meta property="og:image:height" content="630" />
 		<meta property="og:image:alt" content="drbrain. A playground for curious minds, with a violet maze and golden path." />
 		<meta name="twitter:card" content="summary_large_image" />
-		<!-- Applies the saved or OS theme before first paint, so there is no flash. Mirrors src/lib/theme.ts. -->
+		<!-- Applies the saved or OS theme before first paint. Mirrors src/lib/motor/theme.ts. -->
 		<script>
 			(function () {
 				var path = location.pathname;
 				var inMotor = path === '/motor' || path.indexOf('/motor/') === 0;
 				var saved = null;
-				var dark = false;
-				if (inMotor) {
+				try {
+					saved = localStorage.getItem('drbrain-motor-programming.theme');
+				} catch (e) {}
+				var dark = saved === 'dark';
+				if (saved !== 'dark' && saved !== 'light') {
 					try {
-						saved = localStorage.getItem('drbrain-motor-programming.theme');
+						dark = matchMedia('(prefers-color-scheme: dark)').matches;
 					} catch (e) {}
-					dark = saved === 'dark';
-					if (saved !== 'dark' && saved !== 'light') {
-						try {
-							dark = matchMedia('(prefers-color-scheme: dark)').matches;
-						} catch (e) {}
-					}
 				}
 				var root = document.documentElement;
+				/* The green theme covers the shared header and footer, which sit outside the game's div. */
+				if (inMotor) root.setAttribute('data-game', 'motor');
 				root.classList.toggle('dark', dark);
 				root.style.colorScheme = dark ? 'dark' : 'light';
-				if (dark) document.querySelector('meta[name="theme-color"]').setAttribute('content', '#171936');
+				if (dark) document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0c1512');
 			})();
 		</script>
 		<style>
 			/* Dark canvas until the stylesheet arrives (the app is a client-rendered SPA). */
 			html.dark {
-				background-color: #0e0f24;
+				background-color: #0c1512;
 			}
 		</style>
 		%sveltekit.head%

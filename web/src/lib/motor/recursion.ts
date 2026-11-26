@@ -14,7 +14,7 @@ export function recursionChip(map: Pick<GameMap, 'allowRecursion' | 'maxCallDept
 		return {
 			label: 'recursion',
 			title: `Recursion allowed: a sub may call itself. Call depth is capped at ${map.maxCallDepth}.`,
-			classes: 'bg-violet-100 text-violet-800'
+			classes: 'bg-lime-100 text-lime-800'
 		};
 	}
 	return {

@@ -29,27 +29,30 @@ func reload(t *testing.T, mgr *Manager, id string) *Session {
 	return re
 }
 
-// advancePastGrowth applies the whole city schedule: growth is a pure function
-// of the tick, so moving the clock past the last stage and advancing once is
-// enough. Tests use it to isolate persistence from the growth grind.
-func advancePastGrowth(w *engine.World) {
+// advancePastTiers applies the whole tier ladder directly, ignoring
+// requirements and prices, then advances once. Tests use it to isolate
+// persistence from the progression grind.
+func advancePastTiers(w *engine.World) {
 	w.Tick = 1_000_000
+	if err := w.ApplyAllTiersForTest(); err != nil {
+		panic(err)
+	}
 	w.Advance()
 }
 
-// TestGrowthAddedEntitiesSurviveReload covers the whole class of "the save only
+// TestTierAddedEntitiesSurviveReload covers the whole class of "the save only
 // stored tiles" bugs: a stage that adds a charger must still exist after a
 // reload, because ImportState replays the schedule rather than re-listing
 // effects.
-func TestGrowthAddedEntitiesSurviveReload(t *testing.T) {
+func TestTierAddedEntitiesSurviveReload(t *testing.T) {
 	mgr := newTestManager(t)
-	sess, _, err := mgr.Create("ents", 3, "", "")
+	sess, _, err := mgr.Create("ents", 3, "", "", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = sess.SetSpeed(SpeedPaused)
 
-	sess.Do(advancePastGrowth)
+	sess.Do(advancePastTiers)
 
 	before := sess.Snapshot()
 	re := reload(t, mgr, "ents")
@@ -69,18 +72,18 @@ func TestGrowthAddedEntitiesSurviveReload(t *testing.T) {
 	}
 }
 
-// TestGrowthRevealedDistrictsSurviveReload: a revealed district must stay
+// TestTierRevealedDistrictsSurviveReload: a revealed district must stay
 // revealed. Losing it put the harbour back under fog and made the fish market
 // unreachable again, which silently undid the city's expansion.
-func TestGrowthRevealedDistrictsSurviveReload(t *testing.T) {
+func TestTierRevealedDistrictsSurviveReload(t *testing.T) {
 	mgr := newTestManager(t)
-	sess, _, err := mgr.Create("rev", 3, "", "")
+	sess, _, err := mgr.Create("rev", 3, "", "", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = sess.SetSpeed(SpeedPaused)
 
-	sess.Do(advancePastGrowth)
+	sess.Do(advancePastTiers)
 
 	before := sess.Snapshot()
 	re := reload(t, mgr, "rev")
@@ -101,22 +104,22 @@ func TestGrowthRevealedDistrictsSurviveReload(t *testing.T) {
 	}
 }
 
-// TestGrowthDoesNotReapplyOnReload: stages are one-shot. A reload that replayed
-// them without a tick bound would duplicate chargers and re-pay grants.
-func TestGrowthDoesNotReapplyOnReload(t *testing.T) {
+// TestTierDoesNotReapplyOnReload: tiers are one-shot. A reload that replayed
+// them without the saved log would duplicate chargers and re-pay grants.
+func TestTierDoesNotReapplyOnReload(t *testing.T) {
 	mgr := newTestManager(t)
-	sess, _, err := mgr.Create("grow", 3, "", "")
+	sess, _, err := mgr.Create("grow", 3, "", "", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = sess.SetSpeed(SpeedPaused)
 
-	sess.Do(advancePastGrowth)
+	sess.Do(advancePastTiers)
 
 	var chargersBefore, stagesBefore, moneyBefore int
 	sess.Do(func(w *engine.World) {
 		chargersBefore = len(w.City.Chargers)
-		stagesBefore = len(w.Growth())
+		stagesBefore = len(w.Tiers())
 		moneyBefore = w.Ledger.Money
 	})
 
@@ -125,8 +128,8 @@ func TestGrowthDoesNotReapplyOnReload(t *testing.T) {
 		if got := len(w.City.Chargers); got != chargersBefore {
 			t.Fatalf("chargers duplicated on reload: %d -> %d", chargersBefore, got)
 		}
-		if got := len(w.Growth()); got != stagesBefore {
-			t.Fatalf("growth stages changed on reload: %d -> %d", stagesBefore, got)
+		if got := len(w.Tiers()); got != stagesBefore {
+			t.Fatalf("tiers changed on reload: %d -> %d", stagesBefore, got)
 		}
 		if got := w.Ledger.Money; got != moneyBefore {
 			t.Fatalf("money changed on reload: %d -> %d", moneyBefore, got)
@@ -140,7 +143,7 @@ func TestGrowthDoesNotReapplyOnReload(t *testing.T) {
 // again, so a save/reload loop inflated the queue past its cap.
 func TestForcedFirstOrderDoesNotRefireOnReload(t *testing.T) {
 	mgr := newTestManager(t)
-	sess, _, err := mgr.Create("forced", 5, "", "")
+	sess, _, err := mgr.Create("forced", 5, "", "", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +174,7 @@ func TestForcedFirstOrderDoesNotRefireOnReload(t *testing.T) {
 // the race detector reports and which can emit a corrupt save.
 func TestSaveWhileTickingIsRaceFree(t *testing.T) {
 	mgr := newTestManager(t)
-	sess, _, err := mgr.Create("racing", 4, "", "")
+	sess, _, err := mgr.Create("racing", 4, "", "", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,12 +214,12 @@ func TestDeleteRejectsEscapingIDs(t *testing.T) {
 // A save written by the previous build must still load. The format changed
 // shape (SavedState replaced a hand-rolled persistedWorld that also stored
 // terrain_deltas and revealed tiles). Dropping those is safe ONLY because the
-// city's growth schedule is replayed from the config by tick; this test proves
+// city's tiers are replayed from the config (a log synthesized from the tick for saves that predate it); this test proves
 // the geography comes back anyway.
 func TestLegacySaveStillLoads(t *testing.T) {
 	mgr := newTestManager(t)
 
-	sess, _, err := mgr.Create("legacy", 7, "", "")
+	sess, _, err := mgr.Create("legacy", 7, "", "", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +227,7 @@ func TestLegacySaveStillLoads(t *testing.T) {
 	sess.Do(func(w *engine.World) {
 		w.Ledger.Money = 5000
 		w.Ledger.Deliveries = 12
-		advancePastGrowth(w)
+		advancePastTiers(w)
 	})
 	want := sess.Snapshot()
 	if err := sess.Save(); err != nil {
@@ -240,6 +243,10 @@ func TestLegacySaveStillLoads(t *testing.T) {
 		delete(world, "next_eligible_tick")
 		delete(world, "last_spawn_tick")
 		delete(world, "has_spawned")
+		// Saves from before tiers carry no log; ImportState must synthesize it.
+		delete(world, "version")
+		delete(world, "tier_log")
+		delete(world, "tier_eligible_since")
 		world["terrain_deltas"] = []any{map[string]any{"x": 12, "y": 2, "type": "road"}}
 		world["revealed"] = []any{}
 	})

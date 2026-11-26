@@ -34,17 +34,15 @@ const (
 	snapshotFlushInterval = 250 * time.Millisecond
 )
 
-// ErrSnapshotsDisabled reports that the recorder is not configured. The tick
-// log is optional infrastructure, so a reader distinguishes "off" from
-// "empty".
-var ErrSnapshotsDisabled = errors.New("delivery tick snapshots are disabled")
-
 // TickSnapshot is one stored world frame.
 type TickSnapshot struct {
 	SessionID  string
 	Tick       int64
 	RecordedAt time.Time
-	State      engine.SavedState
+	// DurationSeconds is the wall-clock time from the session's first recorded
+	// frame to this one, rounded down. The first frame is always 0.
+	DurationSeconds int
+	State           engine.SavedState
 }
 
 // TickSnapshotQuery is one page request against a session's tick log.
@@ -70,6 +68,14 @@ type snapshotOp struct {
 	sessionID string
 	tick      int64
 	state     []byte
+	// Order-state gauges for this tick, feeding the analytics series.
+	openOrders       int
+	unassignedOrders int
+	carryingOrders   int
+	// onTimeStreak is the ledger's consecutive on-time delivery run at this
+	// tick. It is a level, not a counter: a late delivery or an expiry resets
+	// it, which is only visible if every tick is recorded.
+	onTimeStreak int
 	// del removes the session's rows instead of inserting a frame.
 	del bool
 	// ack receives the delete's result; nil for inserts.
@@ -83,8 +89,7 @@ type snapshotOp struct {
 // the simulation. The trade-off is that a full queue drops frames, which is
 // acceptable for derived replay data and is reported once per recorder.
 type tickSnapshotRecorder struct {
-	pool      *pgxpool.Pool
-	retention int64
+	pool *pgxpool.Pool
 
 	mu     sync.RWMutex
 	closed bool
@@ -100,18 +105,43 @@ type tickSnapshotRecorder struct {
 	err error
 }
 
-// newTickSnapshotRecorder starts a recorder keeping the newest retention ticks
-// per session. retention must be positive; callers that disable the feature
-// pass no recorder at all.
-func newTickSnapshotRecorder(pool *pgxpool.Pool, retention int) *tickSnapshotRecorder {
+// newTickSnapshotRecorder starts a recorder that keeps every completed tick
+// for the life of the session: frames go to delivery_tick_snapshots and the
+// order gauges to delivery_order_ticks. Rows are removed only when their
+// session is deleted.
+func newTickSnapshotRecorder(pool *pgxpool.Pool) *tickSnapshotRecorder {
 	r := &tickSnapshotRecorder{
-		pool:      pool,
-		retention: int64(retention),
-		ch:        make(chan snapshotOp, snapshotQueueSize),
-		done:      make(chan struct{}),
+		pool: pool,
+		ch:   make(chan snapshotOp, snapshotQueueSize),
+		done: make(chan struct{}),
 	}
 	go r.run()
 	return r
+}
+
+// Timing returns the wall-clock time of a session's first and last recorded
+// frames. Both are zero when the session has no frames. It is derived data, so
+// callers treat an error as "unknown" rather than failing the load.
+func (r *tickSnapshotRecorder) Timing(ctx context.Context, sessionID string) (first, last time.Time, err error) {
+	if r == nil {
+		return time.Time{}, time.Time{}, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, snapshotWriteTimeout)
+	defer cancel()
+	var firstAt, lastAt *time.Time
+	if err := r.pool.QueryRow(ctx, `
+SELECT min(created_at), max(created_at)
+FROM delivery_tick_snapshots
+WHERE session_id = $1`, sessionID).Scan(&firstAt, &lastAt); err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	if firstAt != nil {
+		first = *firstAt
+	}
+	if lastAt != nil {
+		last = *lastAt
+	}
+	return first, last, nil
 }
 
 // Record queues one completed tick. It is called from the engine tick hook,
@@ -121,26 +151,61 @@ func (r *tickSnapshotRecorder) Record(sessionID string, frame engine.SavedState)
 	if r == nil {
 		return
 	}
+	open, unassigned, carrying := orderCounts(frame.Orders)
 	blob, err := json.Marshal(frame)
 	if err != nil {
 		// The frame is engine-owned JSON; a marshal failure is a programming
-		// error, and losing one snapshot must not take the session down.
+		// error, and losing one snapshot must not take the session down. The
+		// gauges are still queued: they do not depend on the encoded frame.
 		slog.Default().Warn("delivery tick snapshot: marshal", "session", sessionID, "tick", frame.Tick, "err", err)
-		return
+		blob = nil
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if r.closed {
 		return
 	}
+	op := snapshotOp{
+		sessionID:        sessionID,
+		tick:             frame.Tick,
+		state:            blob,
+		openOrders:       open,
+		unassignedOrders: unassigned,
+		carryingOrders:   carrying,
+	}
+	if frame.Ledger != nil {
+		op.onTimeStreak = frame.Ledger.OnTimeStreak
+	}
 	select {
-	case r.ch <- snapshotOp{sessionID: sessionID, tick: frame.Tick, state: blob}:
+	case r.ch <- op:
 	default:
 		if r.dropped.Add(1) == 1 && !r.dropLogged.Swap(true) {
 			slog.Default().Warn("delivery tick snapshot: queue full, dropping frames",
 				"session", sessionID, "tick", frame.Tick)
 		}
 	}
+}
+
+// orderCounts is the gauge set for one completed tick: live orders, those
+// still waiting for a car, and those already picked up. An order is
+// "unassigned" only while pending with no car; assigning it moves it to
+// OrderAssigned, which is open but neither waiting nor carried.
+func orderCounts(orders []*engine.Order) (open, unassigned, carrying int) {
+	for _, o := range orders {
+		if o == nil || o.State.Terminal() {
+			continue
+		}
+		open++
+		switch o.State {
+		case engine.OrderPending:
+			if o.AssignedCar == "" {
+				unassigned++
+			}
+		case engine.OrderPickedUp:
+			carrying++
+		}
+	}
+	return open, unassigned, carrying
 }
 
 func (r *tickSnapshotRecorder) run() {
@@ -185,9 +250,9 @@ func (r *tickSnapshotRecorder) run() {
 	}
 }
 
-// flush writes one batch and prunes each touched session to its retention
-// window. Both run in one transaction so a deleted session can never leave a
-// partial batch behind.
+// flush writes one batch of frames and order gauges in a single transaction,
+// so a deleted session can never leave a partial batch behind. Nothing is
+// pruned: a session keeps its whole tick history until it is deleted.
 func (r *tickSnapshotRecorder) flush(batch []snapshotOp) {
 	if len(batch) == 0 {
 		return
@@ -202,32 +267,35 @@ func (r *tickSnapshotRecorder) flush(batch []snapshotOp) {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	inserts := &pgx.Batch{}
+	frames := &pgx.Batch{}
 	for _, op := range batch {
-		inserts.Queue(`
+		if op.state == nil {
+			continue // marshal failed for this frame; the gauge still counts
+		}
+		frames.Queue(`
 INSERT INTO delivery_tick_snapshots (session_id, tick, state)
 VALUES ($1, $2, $3)
 ON CONFLICT (session_id, tick) DO NOTHING`, op.sessionID, op.tick, string(op.state))
 	}
-	if err := tx.SendBatch(ctx, inserts).Close(); err != nil {
-		r.fail("insert", err)
-		return
-	}
-
-	maxTicks := make(map[string]int64, len(batch))
-	for _, op := range batch {
-		if op.tick > maxTicks[op.sessionID] {
-			maxTicks[op.sessionID] = op.tick
-		}
-	}
-	for id, maxTick := range maxTicks {
-		if _, err := tx.Exec(ctx, `
-DELETE FROM delivery_tick_snapshots
-WHERE session_id = $1 AND tick <= $2`, id, maxTick-r.retention); err != nil {
-			r.fail("prune", err)
+	if frames.Len() > 0 {
+		if err := tx.SendBatch(ctx, frames).Close(); err != nil {
+			r.fail("insert", err)
 			return
 		}
 	}
+
+	gauges := &pgx.Batch{}
+	for _, op := range batch {
+		gauges.Queue(`
+INSERT INTO delivery_order_ticks (session_id, tick, open_orders, unassigned_orders, carrying_orders, on_time_streak)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (session_id, tick) DO NOTHING`, op.sessionID, op.tick, op.openOrders, op.unassignedOrders, op.carryingOrders, op.onTimeStreak)
+	}
+	if err := tx.SendBatch(ctx, gauges).Close(); err != nil {
+		r.fail("insert gauges", err)
+		return
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		r.fail("commit", err)
 	}
@@ -243,12 +311,17 @@ func (r *tickSnapshotRecorder) fail(op string, err error) {
 func (r *tickSnapshotRecorder) deleteRows(sessionID string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), snapshotWriteTimeout)
 	defer cancel()
-	_, err := r.pool.Exec(ctx,
-		`DELETE FROM delivery_tick_snapshots WHERE session_id = $1`, sessionID)
-	if err != nil {
+	if _, err := r.pool.Exec(ctx,
+		`DELETE FROM delivery_tick_snapshots WHERE session_id = $1`, sessionID); err != nil {
 		slog.Default().Warn("delivery tick snapshot: delete", "session", sessionID, "err", err)
+		return err
 	}
-	return err
+	if _, err := r.pool.Exec(ctx,
+		`DELETE FROM delivery_order_ticks WHERE session_id = $1`, sessionID); err != nil {
+		slog.Default().Warn("delivery order ticks: delete", "session", sessionID, "err", err)
+		return err
+	}
+	return nil
 }
 
 // deleteSession asks the writer to remove a session's frames and waits for the
@@ -280,15 +353,12 @@ func (r *tickSnapshotRecorder) deleteSession(sessionID string) error {
 	}
 }
 
-// Load returns one page of retained frames for a session, oldest first.
+// Load returns one page of recorded frames for a session, oldest first.
 //
 // Bounds are inclusive; AfterTick is exclusive and wins over FromTick when it
 // is higher, which is what makes keyset paging correct. The limit is normalized
 // here (default 100, cap 500).
 func (r *tickSnapshotRecorder) Load(ctx context.Context, sessionID string, q TickSnapshotQuery) ([]TickSnapshot, error) {
-	if r == nil {
-		return nil, ErrSnapshotsDisabled
-	}
 	limit := q.Limit
 	if limit <= 0 {
 		limit = defaultTickSnapshotLimit
@@ -303,8 +373,14 @@ func (r *tickSnapshotRecorder) Load(ctx context.Context, sessionID string, q Tic
 	ctx, cancel := context.WithTimeout(ctx, snapshotWriteTimeout)
 	defer cancel()
 	rows, err := r.pool.Query(ctx, `
-SELECT tick, state, created_at
-FROM delivery_tick_snapshots
+WITH bounds AS (
+	SELECT min(created_at) AS first_at
+	FROM delivery_tick_snapshots
+	WHERE session_id = $1
+)
+SELECT tick, state, created_at,
+       COALESCE(EXTRACT(EPOCH FROM (created_at - bounds.first_at)), 0)::double precision
+FROM delivery_tick_snapshots, bounds
 WHERE session_id = $1
   AND ($2 = 0 OR tick >= $2)
   AND ($3 = 0 OR tick <= $3)
@@ -319,9 +395,11 @@ LIMIT $4`, sessionID, from, q.ToTick, limit)
 	for rows.Next() {
 		snap := TickSnapshot{SessionID: sessionID}
 		var blob []byte
-		if err := rows.Scan(&snap.Tick, &blob, &snap.RecordedAt); err != nil {
+		var elapsed float64
+		if err := rows.Scan(&snap.Tick, &blob, &snap.RecordedAt, &elapsed); err != nil {
 			return nil, err
 		}
+		snap.DurationSeconds = int(elapsed)
 		if err := json.Unmarshal(blob, &snap.State); err != nil {
 			return nil, err
 		}

@@ -16,7 +16,8 @@ const months: MonthView[] = [
 		net: 60,
 		categories: [
 			{ category: 'DELIVERY_INCOME', income: 100, expenses: 0 },
-			{ category: 'CHARGING', income: 0, expenses: 40 }
+			{ category: 'OPERATIONS', income: 0, expenses: 30 },
+			{ category: 'CHARGING', income: 0, expenses: 10 }
 		]
 	},
 	{
@@ -42,7 +43,9 @@ describe('MonthlyPanel', () => {
 		expect(rows[0].textContent).toContain('Delivery income');
 		expect(rows[0].textContent).toContain('+$100');
 		expect(rows[0].textContent).toContain('Charging');
-		expect(rows[0].textContent).toContain('−$40');
+		expect(rows[0].textContent).toContain('Operating costs');
+		expect(rows[0].textContent).toContain('−$30');
+		expect(rows[0].textContent).toContain('−$10');
 		expect(screen.getAllByTestId('month-net')[0].textContent).toBe('+$60');
 	});
 

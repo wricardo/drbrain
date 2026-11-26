@@ -3,56 +3,12 @@ package engine
 import (
 	"fmt"
 	"sort"
+	"strconv"
 )
 
-// Order spawning.
-//
-// The tick's spawn decision runs in this order, and the order matters because
-// every branch returns:
-//
-//	0. forced first order — until HasSpawned, one order is raised regardless
-//	   of every gate, so a player never starts in an empty world
-//	1. anti-dead-air — if nothing is live, nobody is carrying anything, and
-//	   MinSpawnGapTicks has elapsed, raise one immediately
-//	2. GATE 3 — the queue is below the demand target (visible customers plus
-//	   the unbounded TargetGrowthPer1000Ticks term)
-//	3. GATE 2 — a positive MaxActiveOrders is not reached (zero means no cap)
-//	4. GATE 1 — one site is drawn at random from those whose cooldown has
-//	   elapsed and that have no live order
-//
-// Note that GATE 3 is checked BEFORE GATE 2 and GATE 1, not after: once the
-// queue is at the demand target, no customer is even considered. Demand is
-// sized by the visible customer population, not by the player's fleet: buying a
-// car must add throughput, not create the work that justifies itself. A growing
-// city adds customers on its own schedule, so the fleet has to catch up or
-// orders expire. Once the schedule ends, TargetGrowthPer1000Ticks keeps raising
-// the target so the queue does not settle at a constant depth.
-//
-// At most one order is raised per tick. The eligible sites are sorted by id and
-// the winner is picked with Roll(seed, tick, "customer", len), so a replay of
-// (seed, commands) raises the same order for the same customer, while a player
-// does not see the alphabetically first customer win every time.
-//
-// Customers are not permanently on the map: a site is "present" only while it
-// has a live order (see customerPresent), so it disappears when that order is
-// delivered or expires. Sites in hidden districts are not eligible, which is
-// what makes a reveal build expose the customers of the new district.
-//
-// Two different questions gate an individual customer, and they are NOT
-// symmetric:
-//
-//	customerIsServable  is ANY demand reachable right now? If not, the
-//	                    customer is skipped silently and reconsidered on the
-//	                    next spawn (dedicated cooldowns track time, not
-//	                    geography).
-//	pickDemand          which demand to roll. For a single-demand customer this
-//	                    returns that demand unconditionally; only a
-//	                    multi-demand customer is filtered to viable items.
-//
-// Because spawnOneFor returns on customerIsServable before pickDemand runs, the
-// nearestKitchenFor failure branch further down is unreachable dead code. See its
-// comment for the measured cases, and docs/known-issues.md #4 for the
-// consequence: an unsupplied customer is silent rather than diagnosed.
+// Demand follows visible customers and pressure, never fleet size. The first
+// order and anti-dead-air keep the opening playable; ordinary ticks can raise
+// several orders, each for a distinct eligible customer.
 
 // spawnState is the per-customer memory the spawner needs. It lives on the
 // World so it survives across ticks and is saved with the session.
@@ -62,50 +18,16 @@ type spawnState struct {
 	HasSpawned       bool
 }
 
-// targetActive is the queue depth the pacing governor aims for.
-//
-// Demand is anchored to the visible customer population, not to the player's
-// fleet. Sizing it by the fleet made buying a car raise the target at the same
-// moment it added throughput: the queue treadmill moved with the player and a
-// single scooter could keep up forever. Customers are the world's demand; a
-// growing city adds them on its own schedule, and the player has to buy enough
-// fleet (or a big enough vehicle) to serve them before deadlines expire.
-//
-// The chapter floor keeps a very small map from going quiet after a growth
-// stage; MaxActiveOrders is still the hard ceiling when the map sets one.
-// TargetGrowthPer1000Ticks is the only term that never settles, so a long
-// session keeps raising the bar after the last customer appears.
+// targetActive sizes demand by population rather than rewarding fleet purchases
+// with more work.
 func (w *World) targetActive() int {
-	ratio := w.ordersCfg.TargetOrdersPerCustomer
-	if ratio <= 0 {
-		ratio = 0.75
-	}
-	visible := 0
+	visible := 0.0
 	for _, cu := range w.City.Customers {
 		if !w.City.IsHidden(cu.Pos) {
-			visible++
+			visible += w.festivalDemandMult(cu.Pos)
 		}
 	}
-	target := int(float64(visible)*ratio + 0.5) // round half up
-	if target < 1 {
-		target = 1
-	}
-	// Growth raises the floor gradually even when a map adds no customers in
-	// a stage; the customer count remains the primary signal.
-	if ch := w.Chapter(); (ch+1)/2 > target {
-		target = (ch + 1) / 2
-	}
-	// The unbounded term: after the schedule and ramp end, the queue target
-	// keeps rising with the clock. This is what stops a finished map from
-	// settling at round(visible × ratio) forever.
-	if g := w.ordersCfg.TargetGrowthPer1000Ticks; g > 0 {
-		target += int(float64(w.Tick) * g / 1000)
-	}
-	// A positive MaxActiveOrders stays a hard ceiling; zero means no cap.
-	if w.ordersCfg.MaxActiveOrders > 0 && target > w.ordersCfg.MaxActiveOrders {
-		target = w.ordersCfg.MaxActiveOrders
-	}
-	return target
+	return max(1, int(visible*w.targetPerCustomer()*w.DemandMultiplier()+0.5))
 }
 
 // TargetActive exposes the governor's current queue target for the simulation
@@ -113,33 +35,31 @@ func (w *World) targetActive() int {
 // a second derivation.
 func (w *World) TargetActive() int { return w.targetActive() }
 
-// spawnOrders runs step 5 of the tick. It returns nothing; events are emitted.
+// spawnOrders runs after tier changes, so newly revealed customers can order.
 func (w *World) spawnOrders() {
-	// The forced first order: a player must never start in an empty world.
 	if !w.spawn.HasSpawned && w.Tick >= int64(w.ordersCfg.ForceFirstOrderAtTick) {
 		w.spawnForced()
 		return
 	}
-
-	active := w.ActiveOrderCount()
-
-	// Anti-dead-air: nothing on the board and nobody carrying anything.
+	active := w.targetOrderCount()
 	if active == 0 && w.noCarCarrying() && w.canSpawnAgain() {
 		w.spawnOne()
 		return
 	}
-
-	// GATE 3.
-	if active >= w.targetActive() {
+	count := min(w.targetActive()-active, w.pressureCfg.MaxSpawnsPerTick)
+	if count <= 0 {
 		return
 	}
-	// GATE 2: only a positive cap binds; zero means the target is the bound.
-	if w.ordersCfg.MaxActiveOrders > 0 && active >= w.ordersCfg.MaxActiveOrders {
-		return
+	eligible := w.eligibleCustomers()
+	for k := 0; k < count && len(eligible) > 0; k++ {
+		i := w.pickFestivalCustomer(eligible, "customer:"+strconv.Itoa(k))
+		w.spawnOneFor(eligible[i])
+		// A batch consumes several customers and target slots atomically.
+		eligible = w.eligibleCustomers()
+		if w.targetOrderCount() >= w.targetActive() {
+			break
+		}
 	}
-
-	// GATE 1: at most one order per tick, from a random eligible site.
-	w.spawnOne()
 }
 
 // spawnForced emits the first order of a session, ignoring gates.
@@ -187,16 +107,14 @@ func (w *World) spawnOne() bool {
 
 // pickSpawnCustomer draws the site that raises the next order.
 //
-// Eligibility is decided by eligibleCustomers; the draw is uniform over that
-// id-sorted list. Because the roll derives from (seed, tick, "customer"), the
-// result is reproducible for a replayed save while removing the id-order bias
-// that used to let one customer win every spawn.
+// Eligibility is decided by eligibleCustomers. Festivals weight only their
+// district's sites; outside a festival the original uniform draw is preserved.
 func (w *World) pickSpawnCustomer() (Customer, bool) {
 	eligible := w.eligibleCustomers()
 	if len(eligible) == 0 {
 		return Customer{}, false
 	}
-	return eligible[Roll(w.Seed, w.Tick, "customer", len(eligible))], true
+	return eligible[w.pickFestivalCustomer(eligible, "customer:0")], true
 }
 
 // eligibleCustomers returns the sites that may raise an order right now.
@@ -205,7 +123,7 @@ func (w *World) pickSpawnCustomer() (Customer, bool) {
 // customerPresent), its cooldown has elapsed, and it is servable: revealed, not
 // inside a closure, and with a reachable kitchen for some demand. The hidden
 // check inside customerIsServable is what keeps customers of a locked district
-// off the board until a growth stage reveals it.
+// off the board until a tier reveals it.
 //
 // The result is sorted by id, not left in city-file order, because growth
 // stages append customers to the city as they apply. The draw indexes this
@@ -214,6 +132,9 @@ func (w *World) pickSpawnCustomer() (Customer, bool) {
 func (w *World) eligibleCustomers() []Customer {
 	out := make([]Customer, 0, len(w.City.Customers))
 	for _, cu := range w.City.Customers {
+		if _, churned := w.CustomerChurnedUntil(cu.ID); churned {
+			continue
+		}
 		if w.customerPresent(cu.ID) {
 			continue
 		}
@@ -319,110 +240,50 @@ func (w *World) spawnOneFor(cu Customer) bool {
 		// The upshot is that an unsupplied customer is SILENT: no order, no
 		// event. TestEveryCustomerHasASupplyingKitchen is what actually catches
 		// a bad menu, at authoring time.
-		w.emit(EventSpawned, nil, fmt.Sprintf("order_starved: %s wants %s but no kitchen can supply it",
-			cu.Name, w.itemLabel(item)))
 		w.advanceCooldown(cu, item)
 		return false
 	}
 
+	kind, quantity, ok := w.rollOrderKind(cu)
+	if !ok {
+		w.advanceCooldown(cu, item)
+		return false
+	}
+	if kind == KindBatch {
+		return w.spawnBatchFor(cu, kitchen, item, quantity)
+	}
+
 	w.orderSeq++
 	o := &Order{
-		ID:           fmt.Sprintf("ord_%d", w.orderSeq),
-		Item:         item,
-		KitchenID:    kitchen.ID,
-		CustomerID:   cu.ID,
-		Quantity:     w.rollQuantity(cu),
-		CreatedTick:  w.Tick,
-		DeadlineTick: w.Tick + w.estimateTicks(kitchen.Pos, cu.Pos),
-		Penalty:      w.penaltyFor(item),
-		State:        OrderPending,
+		ID:          fmt.Sprintf("ord_%d", w.orderSeq),
+		Item:        item,
+		KitchenID:   kitchen.ID,
+		CustomerID:  cu.ID,
+		Kind:        kind,
+		Quantity:    quantity,
+		CreatedTick: w.Tick,
+		Penalty:     w.penaltyFor(item),
+		State:       OrderPending,
 	}
-	o.Reward = w.rewardFor(item, kitchen.Pos, cu.Pos, o.Quantity)
 	w.Orders = append(w.Orders, o)
+	rulesForKind(kind).onSpawn(w, o, kitchen, cu)
+
 	w.Ledger.OrdersSpawned++
 	w.spawn.LastSpawnTick = w.Tick
 	w.spawn.HasSpawned = true
 	w.advanceCooldown(cu, item)
-
-	w.emit(EventSpawned, nil, fmt.Sprintf("%s wants %d× %s from %s ($%d, %d ticks)",
-		cu.Name, o.Quantity, w.itemLabel(item), kitchen.Name, o.Reward, o.DeadlineTick-w.Tick))
 	return true
 }
 
-// rollQuantity picks how many boxes this customer asks for.
-//
-// Progress is the only filter. Demand is intentionally allowed to exceed the
-// current fleet: a 13-box job in a city where the player owns only a 4-box
-// scooter is the signal that the van is now worth buying. The assignment path
-// still refuses to exceed a car's hold, so an oversized order cannot corrupt
-// cargo; it sits pending (and eventually expires) until a capable vehicle
-// exists. The fallback is always a single box, which every car can take.
-//
-// A band with EarlyWeight stays in the draw from tick 0 at that reduced share;
-// its Weight takes over at FromProgress. That is what keeps every quantity
-// range, and therefore every vehicle class, relevant at every stage instead of
-// switching the small bands off once the ramp finishes.
-func (w *World) rollQuantity(cu Customer) int {
-	bands := w.ordersCfg.QuantityBands
-	if len(bands) == 0 {
-		return 1
-	}
-	progress := w.Progress()
-
-	type candidate struct {
-		band   QuantityBandConfig
-		weight int
-	}
-	var eligible []candidate
-	total := 0
-	for _, b := range bands {
-		if b.MinSize <= 0 || b.MaxSize < b.MinSize {
-			continue
-		}
-		weight := b.Weight
-		if progress < b.FromProgress {
-			weight = b.EarlyWeight
-		}
-		if weight <= 0 {
-			continue
-		}
-		eligible = append(eligible, candidate{band: b, weight: weight})
-		total += weight
-	}
-	if total <= 0 {
-		return 1
-	}
-
-	roll := Roll(w.Seed, w.Tick, "quantity:"+cu.ID, total)
-	for _, c := range eligible {
-		if roll < c.weight {
-			return RollRange(w.Seed, w.Tick, "quantity-size:"+cu.ID,
-				c.band.MinSize, c.band.MaxSize)
-		}
-		roll -= c.weight
-	}
-	return eligible[0].band.MinSize
-}
-
-// advanceCooldown pushes a customer's next eligibility forward by its own
-// interval plus jitter. Both are scaled by ramp progress, so order frequency
-// grows over the session instead of stepping at a chapter boundary. After the
-// ramp, CooldownDecayPer1000Ticks keeps shaving the interval down to a 1-tick
-// floor; that is the arrival-rate half of the endless difficulty curve.
+// Cooldowns and jitter share the pressure scale; no customer retries faster
+// than once per tick.
 func (w *World) advanceCooldown(cu Customer, item string) {
 	interval := cu.OrderIntervalTicks
 	if interval <= 0 {
 		interval = 40
 	}
-	minScale := w.ordersCfg.CustomerCooldownMinScale
-	if minScale <= 0 || minScale > 1 {
-		minScale = 0.5
-	}
-	scale := 1 - (1-minScale)*w.Progress()
+	scale := w.cooldownScale() * w.customerFrequency(cu.ID) / (w.DemandMultiplier() * w.festivalDemandMult(cu.Pos))
 	interval = int(float64(interval)*scale + 0.5)
-	if d := w.ordersCfg.CooldownDecayPer1000Ticks; d > 0 {
-		interval -= int(float64(w.Tick) * d / 1000)
-	}
 	if interval < 1 {
 		interval = 1
 	}
@@ -485,7 +346,7 @@ func (w *World) nearestKitchenFor(dest Position, item string) (Kitchen, bool) {
 	var best Kitchen
 	bestDist := -1
 	for _, k := range w.City.Kitchens {
-		if !k.Serves(item) || !w.City.Walkable(k.Pos) {
+		if !k.Serves(item) || !w.City.Walkable(k.Pos) || w.KitchenOnStrike(k.ID) {
 			continue
 		}
 		d := w.routeDistance(k.Pos, dest)
@@ -501,16 +362,16 @@ func (w *World) nearestKitchenFor(dest Position, item string) (Kitchen, bool) {
 
 // estimateTicks is how long a competent driver needs, used to derive a
 // deadline. It is the route length times the deadline slack.
-func (w *World) estimateTicks(kitchenPos, customerPos Position) int64 {
+func (w *World) estimateTicks(kitchenPos, customerPos Position, readyTick int64) int64 {
 	var fromPos Position
 	if len(w.City.Depots) > 0 {
 		fromPos = w.City.Depots[0].Pos
 	}
-	return w.estimateFrom(fromPos, kitchenPos, customerPos)
+	return w.estimateFrom(fromPos, kitchenPos, customerPos, readyTick)
 }
 
 // estimateFrom is the tick window a job from `from` would need: drive to the
-// kitchen, then to the customer, with slack applied.
+// kitchen, then to the customer, with slack applied, plus remaining kitchen prep.
 //
 // Each leg is routed (closure-aware). A leg of 0 is legitimate -- the car may
 // already be standing on the kitchen -- so it must be added, not skipped. A leg
@@ -527,8 +388,8 @@ func (w *World) estimateTicks(kitchenPos, customerPos Position) int64 {
 // opposite of what a closure should do. Keep the two legs symmetric: any
 // special case applied to one must be applied to the other.
 //
-// Slack comes from OrderConfig.DeadlineSlack and tightens by chapter.
-func (w *World) estimateFrom(from, kitchenPos, customerPos Position) int64 {
+// Slack is evaluated at the current pressure.
+func (w *World) estimateFrom(from, kitchenPos, customerPos Position, readyTick int64) int64 {
 	slack := w.deadlineSlack()
 
 	total := 0
@@ -549,26 +410,18 @@ func (w *World) estimateFrom(from, kitchenPos, customerPos Position) int64 {
 	if est < float64(w.ordersCfg.MinDeadlineTicks) {
 		est = float64(w.ordersCfg.MinDeadlineTicks)
 	}
-	return int64(est + 0.5)
-}
-
-// deadlineSlack returns the current slack multiplier, tightening by chapter.
-func (w *World) deadlineSlack() float64 {
-	slack := w.ordersCfg.DeadlineSlack
-	byChapter := w.ordersCfg.DeadlineSlackByChapter
-	if len(byChapter) > 0 {
-		ch := w.Chapter()
-		if ch >= len(byChapter) {
-			ch = len(byChapter) - 1
-		}
-		if ch >= 0 {
-			slack = byChapter[ch]
-		}
+	prep := int64(0)
+	if w.Unlocked(MechKitchenPrep) {
+		prep = max(0, readyTick-w.Tick)
 	}
-	return slack
+	return int64(est+0.5) + prep
 }
 
-// rewardFor computes pay: base by item, scaled by chapter, plus a distance
+func (w *World) deadlineSlack() float64 {
+	return w.ascensionCurve("deadline_slack", w.pressureCfg.Curves.DeadlineSlack.At(w.Pressure()))
+}
+
+// rewardFor computes pay: base by item, scaled by tier, plus a distance
 // bonus so long hauls are worth the battery.
 //
 // Quantity scales pay sublinearly on purpose: RewardBulkBase +
@@ -578,7 +431,7 @@ func (w *World) deadlineSlack() float64 {
 // number of small runs and make order choice a non-decision. The shape is what
 // keeps a full truck a good job while a small van job is still worth taking.
 //
-// Measured on the shipped map for pizza (base 40, 6-tile haul, chapter 0,
+// Measured on the shipped map for pizza (base 40, 6-tile haul, tier 0,
 // bulk base 0.6, per box 0.4):
 //
 //	qty  1 ->  58   (58.0 per box)
@@ -592,14 +445,7 @@ func (w *World) rewardFor(item string, kitchenPos, customerPos Position, quantit
 	if quantity <= 0 {
 		quantity = 1
 	}
-	mult := 1.0
-	if m := w.ordersCfg.ChapterRewardMultiplier; len(m) > 0 {
-		ch := w.Chapter()
-		if ch >= len(m) {
-			ch = len(m) - 1
-		}
-		mult = m[ch]
-	}
+	mult := w.ascensionCurve("reward_multiplier", w.pressureCfg.Curves.RewardMultiplier.At(w.Pressure()))
 	bulk := w.ordersCfg.RewardBulkBase + w.ordersCfg.RewardBulkPerBox*float64(quantity)
 	reward := float64(base) * mult * bulk
 	if dist := w.routeDistance(kitchenPos, customerPos); dist > 0 {
@@ -614,33 +460,10 @@ func (w *World) penaltyFor(item string) int {
 	return w.ordersCfg.RewardBase[item] / w.ordersCfg.ExpireFineDivisor
 }
 
-// Progress is how far through the demand ramp the session is, in [0,1].
-// Quantity bands and customer cooldowns scale from this percentage, not from
-// the number of growth stages that happen to have applied.
-func (w *World) Progress() float64 {
-	if w.ordersCfg.RampTicks <= 0 {
-		return 1
+// Tier is the index of the last applied tier, or zero for a legacy city.
+func (w *World) Tier() int {
+	if n := len(w.TierLog); n > 0 {
+		return n - 1
 	}
-	p := float64(w.Tick) / float64(w.ordersCfg.RampTicks)
-	if p < 0 {
-		return 0
-	}
-	if p > 1 {
-		return 1
-	}
-	return p
-}
-
-// Chapter derives the progression chapter from how many growth stages have
-// applied. The city's own timeline is the honest measure of how far it has
-// grown; no player action is involved.
-func (w *World) Chapter() int {
-	ch := w.growthApplied
-	if ch > w.maxChapter {
-		ch = w.maxChapter
-	}
-	if ch < 0 {
-		ch = 0
-	}
-	return ch
+	return 0
 }

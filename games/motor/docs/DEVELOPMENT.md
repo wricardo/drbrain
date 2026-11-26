@@ -187,7 +187,7 @@ Every row requires `DRBRAIN_DATABASE_URL`; there is no file fallback.
 
 - Map ids match `^[a-z0-9_-]{1,64}$` because they are file names. Session ids are 16 lowercase hex characters and are validated before touching disk.
 - Every map mutation needs a signed-in player (`UNAUTHENTICATED` otherwise, checked in the resolver before the store is touched). `createMap` stores a DRAFT owned by that player even when it does not validate yet; `publishMap` runs the full `validate.Check` and refuses an invalid map with `INVALID_ARGUMENT`. An existing id is `INVALID_ARGUMENT`, so nothing can be overwritten that way.
-- `updateMap`/`deleteMap` are owner-only for community maps; editing a published map puts it back into DRAFT. Shipped maps, and legacy community maps written before ownership existed (no owner), need `X-Admin-Key` equal to `ADMIN_API_KEY`, compared through SHA-256 digests in constant time. `ALLOW_UNAUTHENTICATED_ADMIN=true` is honoured only when no key is set (local development). Provenance and state are `Map.builtin`, `Map.status` and `Map.ownedByMe`, resolved from the map store so they also answer for session snapshots.
+- `updateMap`/`deleteMap` are owner-only for community maps; editing a published map puts it back into DRAFT. Shipped maps, and legacy community maps written before ownership existed (no owner), need `X-Admin-Key` equal to `ADMIN_API_KEY`, compared through SHA-256 digests in constant time; an unset key disables admin operations. Provenance and state are `Map.builtin`, `Map.status` and `Map.ownedByMe`, resolved from the map store so they also answer for session snapshots.
 - Drafts are visible only to their owner in `maps`/`map(id)`, `leaderboard` and `playerRuns`; `createSession` on someone else's draft is `NOT_FOUND`.
 - New maps are stored in `platform_maps` with the owner and DRAFT/PUBLISHED state as columns; `maps/` is only written by an admin editing a built-in map. `MAX_USER_MAPS` caps how many player maps may exist. A stored map whose id belongs to a shipped map is ignored on load. A row without an owner is a published, ownerless legacy map (imported from the old `maps` table by migration 006 / `drbrain import-maps`).
 - A corrupt player map row is logged and skipped at startup; a corrupt or misnamed built-in map is fatal.
@@ -564,14 +564,13 @@ Call tiles cycle through `CALL_TONES` in `lib/instructions.ts` (violet, fuchsia,
 
 `.env` (loaded at startup; see `.env.example`) is read into one config struct by `internal/appconfig` (envconfig), which also owns the parsing rules and their tests. An unset variable, or one set to an empty value, keeps its default.
 
-Boolean flags are read slightly differently, so trust the table below rather than a single rule. `GRAPHQL_INTROSPECTION`, `GRAPHQL_PLAYGROUND` and `AUTH_DEV_FAKE` accept `true`, `1`, `yes` or `on` in any case (surrounding spaces ignored) and treat anything else as off. `ALLOW_UNAUTHENTICATED_ADMIN` must be exactly `true`. `AUTH_PASSWORD` stays on unless it is `false`, `0` or `no` — so `AUTH_PASSWORD=off` does **not** turn it off. A non-positive or malformed `MAX_*` value, or a malformed/negative duration, is logged and ignored, keeping the default.
+Boolean flags are read slightly differently, so trust the table below rather than a single rule. `GRAPHQL_INTROSPECTION`, `GRAPHQL_PLAYGROUND` and `AUTH_DEV_FAKE` accept `true`, `1`, `yes` or `on` in any case (surrounding spaces ignored) and treat anything else as off. `AUTH_PASSWORD` stays on unless it is `false`, `0` or `no` — so `AUTH_PASSWORD=off` does **not** turn it off. A non-positive or malformed `MAX_*` value, or a malformed/negative duration, is logged and ignored, keeping the default.
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `GRAPHQL_INTROSPECTION` | `true` | Allow schema introspection (keep on for agents) |
 | `GRAPHQL_PLAYGROUND` | `true` | Serve `/playground` (off in production) |
 | `ADMIN_API_KEY` | empty | Key for changing or deleting a built-in map |
-| `ALLOW_UNAUTHENTICATED_ADMIN` | `false` | Local only: built-in map writes without a key, when none is set |
 | `DRBRAIN_DATABASE_URL` | required | PostgreSQL connection string. Sessions, accounts and custom maps live there; an unreachable database stops the server at startup. No default and no password in the repo; `.env` is git-ignored |
 | `MAX_USER_MAPS` | `200` | Cap on player-created maps in `platform_maps` |
 | `ALLOWED_ORIGINS` | empty (all) | Comma-separated origins for WebSocket upgrades and CORS |

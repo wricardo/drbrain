@@ -76,7 +76,7 @@ describe('city status and ownership helpers', () => {
 
 describe('city JSON helpers', () => {
 	it('pretty prints config documents', () => {
-		expect(formatCityJSON({ name: 'A', grid_size: 5 })).toBe('{\n  "name": "A",\n  "grid_size": 5\n}');
+		expect(formatCityJSON({ name: 'A', width: 5 })).toBe('{\n  "name": "A",\n  "width": 5\n}');
 	});
 
 	it('reports malformed JSON without throwing', () => {
@@ -89,16 +89,24 @@ describe('city JSON helpers', () => {
 	});
 
 	it('pretty prints a raw server config document', () => {
-		expect(formatCityConfigText('{"name":"A","grid_size":5}')).toBe('{\n  "name": "A",\n  "grid_size": 5\n}');
+		expect(formatCityConfigText('{"name":"A","width":5}')).toBe('{\n  "name": "A",\n  "width": 5\n}');
 		expect(formatCityConfigText('{')).toBe('{');
 	});
 
 	it('provides a small valid starter document', () => {
 		const cfg = starterCityConfig('Starter');
 		expect(cfg.name).toBe('Starter');
-		expect(cfg.grid_size).toBe(5);
+		expect(cfg.width).toBe(5);
+		expect(cfg.height).toBe(5);
 		expect((cfg.depots as unknown[]).length).toBe(1);
-		expect(cfg.charging).toMatchObject({ max_purchased_chargers: 6 });
+		expect(cfg.infrastructure).toMatchObject({ enabled: false, prices: { charger: 150 }, limits: { chargers: 6, hub_levels: 3 } });
+		expect(cfg.charging).toEqual({ depot_rate: 6, charger_rate: 2, charger_price_per_tick: 1 });
+		expect(cfg.schema_version).toBe(11);
+		expect(cfg.order_kinds).toMatchObject({ standard: { min_size: 1, max_size: 3, deadline_mult: 1, pay_mult: 1 } });
+		expect(cfg.pressure).toMatchObject({ curves: {
+			target_per_customer: expect.any(Object), cooldown_scale: expect.any(Object), deadline_slack: expect.any(Object),
+			reward_multiplier: expect.any(Object), cost_multiplier: expect.any(Object), disruption_rate: expect.any(Object)
+		} });
 	});
 });
 
@@ -106,32 +114,35 @@ describe('cityConfigFromView', () => {
 	const view: CityView = {
 		id: 'demo',
 		name: 'Demo',
-		gridSize: 5,
+		width: 5,
+		height: 5,
 		status: 'DRAFT',
 		ownedByMe: true,
 		builtin: false,
 		ownerless: false,
 		rows: ['.....', '..K..', '..D..', '..H..', 'h....'],
 		hiddenTiles: 0,
-		kitchens: [{ id: 'k1', name: 'Kitchen', x: 2, y: 1 }],
-		customers: [{ id: 'c1', name: 'Customer', x: 2, y: 3 }],
-		depots: [{ id: 'home', name: '', x: 2, y: 2 }],
+		kitchens: [{ id: 'k1', name: 'Kitchen', x: 2, y: 1, chargeSlots: 0, queueLength: null, slots: null, satisfaction: null, churned: false, churnedUntil: null }],
+		customers: [{ id: 'c1', name: 'Customer', x: 2, y: 3, chargeSlots: 0, queueLength: null, slots: null, satisfaction: null, churned: false, churnedUntil: null }],
+		depots: [{ id: 'home', name: '', x: 2, y: 2, chargeSlots: 0, queueLength: null, slots: null, satisfaction: null, churned: false, churnedUntil: null }],
 		chargers: [],
 		charging: {
 			depotRate: 6,
 			chargerRate: 2,
-			chargerPricePerTick: 1,
-			chargerPurchasePrice: 150,
-			maxPurchasedChargers: 6
+			chargerPricePerTick: 1
 		}
 	};
 
 	it('keeps the layout, normalises house glyphs, and maps entities', () => {
 		const cfg = cityConfigFromView(view);
 		expect(cfg.name).toBe('Demo');
-		expect(cfg.grid_size).toBe(5);
+		expect(cfg.width).toBe(5);
+		expect(cfg.height).toBe(5);
 		expect((cfg.layout as string[])[4]).toBe('H....');
 		expect((cfg.kitchens as { id: string }[])[0].id).toBe('k1');
+		expect(cfg.schema_version).toBe(11);
+		expect(cfg.orders).toEqual(starterCityConfig().orders);
+		expect(cfg.pressure).toEqual(starterCityConfig().pressure);
 		expect((cfg.customers as { id: string }[])[0].id).toBe('c1');
 		expect((cfg.depots as { id: string }[])[0].id).toBe('home');
 	});
@@ -141,9 +152,7 @@ describe('cityConfigFromView', () => {
 		expect(cfg.charging).toEqual({
 			depot_rate: 6,
 			charger_rate: 2,
-			charger_price_per_tick: 1,
-			charger_purchase_price: 150,
-			max_purchased_chargers: 6
+			charger_price_per_tick: 1
 		});
 	});
 

@@ -157,11 +157,9 @@ describe('app.html first-paint script', () => {
 		expect(document.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe(THEME_COLORS.dark);
 	});
 
-	it('leaves non-motor pages light even when the OS or storage asks for dark', () => {
+	it.each(['/', '/mazes', '/motor', '/tesla/watch/abc', '/delivery', '/music'])('applies the saved dark choice on %s', (path) => {
 		stubMatchMedia(true);
 		localStorage.setItem(THEME_KEY, 'dark');
-		expect(runScript('/')).toEqual({ dark: false, scheme: 'light' });
-		expect(runScript('/mazes')).toEqual({ dark: false, scheme: 'light' });
-		expect(runScript('/tesla/watch/abc')).toEqual({ dark: false, scheme: 'light' });
+		expect(runScript(path)).toEqual({ dark: true, scheme: 'dark' });
 	});
 });

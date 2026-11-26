@@ -74,7 +74,7 @@ func TestSimUsageMentionsEveryFlag(t *testing.T) {
 	fs.SetOutput(&b)
 	fs.Usage()
 	usage := b.String()
-	for _, want := range []string{"-f", "-ticks", "-every", "-seed"} {
+	for _, want := range []string{"-f", "-ticks", "-every", "-seed", "-report", "-out"} {
 		if !strings.Contains(usage, want) {
 			t.Errorf("usage text is missing %s:\n%s", want, usage)
 		}

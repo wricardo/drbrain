@@ -1,6 +1,9 @@
 package engine
 
-import "sort"
+import (
+	"encoding/json"
+	"sort"
+)
 
 // The game has no wall clock calendar: a month is a fixed slice of simulation
 // ticks so monthly totals replay exactly from (seed, commands). The slice
@@ -31,6 +34,10 @@ type Ledger struct {
 	Deliveries     int
 	LateDeliveries int
 	ExpiredOrders  int
+	// DeclinedOrders counts work refused before pickup.
+	DeclinedOrders int `json:"declined_orders,omitempty"`
+	// OrdersSpoiled counts cold cargo lost after its safe delivery tick.
+	OrdersSpoiled int `json:"orders_spoiled,omitempty"`
 	// OrdersSpawned counts every order raised this session.
 	OrdersSpawned int
 	// OnTimeStreak is the run of consecutive on-time deliveries; a late
@@ -47,17 +54,10 @@ type Ledger struct {
 	ExpiredAssigned  int // claimed but never picked up in time
 	ExpiredInTransit int // picked up but not delivered in time
 
-	// UpkeepPaid is lifetime fleet running cost, and TowFees is lifetime spend
-	// on tows. They are separate from Money because Money only shows the
-	// current balance: a player cannot tell a profitable fleet from a losing one
-	// by watching a number that also goes up when they deliver. These two are the
-	// feedback that makes the cost learnable, and they are cumulative so they
-	// survive the balance being spent elsewhere.
-	//
-	// Neither is subtracted from MoneyEarned: upkeep is a cost, not negative
-	// income, and achievements that read money_earned must not be slowed by it.
-	UpkeepPaid int
-	TowFees    int
+	// OperationsPaid is lifetime wages, maintenance and rent recognized in the
+	// cash ledger. Neither it nor TowFees reduces lifetime delivery income.
+	OperationsPaid int
+	TowFees        int
 
 	// Cash is the checking-account ledger: one entry per movement of Money,
 	// oldest first, each carrying the running balance after the movement and
@@ -85,6 +85,12 @@ type Ledger struct {
 	NextReputationSeq int `json:"next_reputation_seq,omitempty"`
 }
 
+// TerminalOutcomes is the score's reliability denominator. Open orders cannot
+// dilute it; declining work counts as an outcome, not an on-time delivery.
+func (l *Ledger) TerminalOutcomes() int {
+	return l.Deliveries + l.LateDeliveries + l.ExpiredOrders + l.DeclinedOrders + l.OrdersSpoiled
+}
+
 // ReputationReason categorises one change to the standing score.
 type ReputationReason string
 
@@ -93,7 +99,8 @@ const (
 	ReputationDelivery     ReputationReason = "delivery"
 	ReputationLateDelivery ReputationReason = "late_delivery"
 	ReputationExpired      ReputationReason = "expired"
-	ReputationGrowth       ReputationReason = "growth"
+	ReputationDeclined     ReputationReason = "declined"
+	ReputationSpoiled      ReputationReason = "spoiled"
 )
 
 // ReputationEntry is one movement of the standing score.
@@ -114,18 +121,30 @@ const (
 	CashOpening      CashEntryKind = "opening"
 	CashDelivery     CashEntryKind = "delivery"
 	CashLateDelivery CashEntryKind = "late_delivery"
+	CashBatchBonus   CashEntryKind = "batch_bonus"
+	CashContractBonus CashEntryKind = "contract_bonus"
+	CashContractPenalty CashEntryKind = "contract_penalty"
 	CashOrderFine    CashEntryKind = "order_fine"
-	CashUpkeep       CashEntryKind = "upkeep"
+	CashWage         CashEntryKind = "wage"
+	CashMaintenance  CashEntryKind = "maintenance"
+	CashRent         CashEntryKind = "rent"
+	CashAutomation   CashEntryKind = "automation"
+	CashInterest     CashEntryKind = "interest"
 	CashCharging     CashEntryKind = "charging"
 	CashTow          CashEntryKind = "tow"
 	CashCarPurchase  CashEntryKind = "car_purchase"
 	CashCarSale      CashEntryKind = "car_sale"
 	CashGrant        CashEntryKind = "grant"
+	// CashLicense is a tier licence bought by the player or the council's
+	// fee for forcing one.
+	CashLicense CashEntryKind = "license"
 
 	// CashBuild records player-bought chargers (BuyCharger). City expansion
-	// itself is a scheduled growth stage, not a purchase; older statements
+	// itself is a tier (see CashLicense), not a build purchase; older statements
 	// also keep their BUILD rows under this kind.
-	CashBuild CashEntryKind = "build"
+	CashBuild   CashEntryKind = "build"
+	CashTip     CashEntryKind = "tip"
+	CashWinBack CashEntryKind = "win_back"
 )
 
 // CashCategory groups statement kinds into the buckets the monthly report
@@ -139,7 +158,7 @@ const (
 	CashCategoryDeliveryIncome CashCategory = "delivery_income"
 	CashCategoryRewards        CashCategory = "rewards"
 	CashCategoryOrderFines     CashCategory = "order_fines"
-	CashCategoryUpkeep         CashCategory = "upkeep"
+	CashCategoryOperations     CashCategory = "operations"
 	CashCategoryCharging       CashCategory = "charging"
 	CashCategoryTows           CashCategory = "tows"
 	CashCategoryCarPurchases   CashCategory = "car_purchases"
@@ -155,14 +174,14 @@ func (k CashEntryKind) Category() CashCategory {
 	switch k {
 	case CashOpening:
 		return CashCategoryOpening
-	case CashDelivery, CashLateDelivery:
+	case CashDelivery, CashLateDelivery, CashTip, CashBatchBonus:
 		return CashCategoryDeliveryIncome
-	case CashGrant:
+	case CashGrant, CashContractBonus:
 		return CashCategoryRewards
-	case CashOrderFine:
+	case CashOrderFine, CashContractPenalty:
 		return CashCategoryOrderFines
-	case CashUpkeep:
-		return CashCategoryUpkeep
+	case CashWage, CashMaintenance, CashRent, CashAutomation, CashInterest:
+		return CashCategoryOperations
 	case CashCharging:
 		return CashCategoryCharging
 	case CashTow:
@@ -171,8 +190,10 @@ func (k CashEntryKind) Category() CashCategory {
 		return CashCategoryCarPurchases
 	case CashCarSale:
 		return CashCategoryCarSales
-	case CashBuild:
+	case CashBuild, CashLicense:
 		return CashCategoryBuilds
+	case CashWinBack:
+		return CashCategoryOther
 	}
 	return CashCategoryOther
 }
@@ -184,7 +205,7 @@ var cashCategoryOrder = []CashCategory{
 	CashCategoryDeliveryIncome,
 	CashCategoryRewards,
 	CashCategoryOrderFines,
-	CashCategoryUpkeep,
+	CashCategoryOperations,
 	CashCategoryCharging,
 	CashCategoryTows,
 	CashCategoryCarPurchases,
@@ -383,11 +404,9 @@ func (w *World) recordReputation(delta float64, reason ReputationReason, orderID
 
 // recordCash applies one movement to the balance and appends it to the ledger.
 //
-// It returns the signed amount that actually moved, which is what the counters
-// (UpkeepPaid, TowFees) must add: a $12 fine against a $3 balance charges $3,
-// and the statement shows $3 so the running balance still adds up. A zero
-// movement records nothing, because a transaction that moved no money is not a
-// line in a checking account.
+// It returns the signed amount recorded. Recurring operations remain owed
+// when cash runs out; other expenses clamp to available cash. Zero amounts
+// produce no statement row.
 //
 // Every money mutation in the engine goes through here. If a new one does not,
 // the balance still changes but the statement silently loses the line, so add
@@ -397,9 +416,8 @@ func (w *World) recordCash(kind CashEntryKind, amount int, car *Car, orderID, me
 		return 0
 	}
 	applied := amount
-	if applied < 0 {
-		// A spend cannot take the balance below zero. Clamp to what is there,
-		// which is what every other money rule in the district already does.
+	if applied < 0 && !w.creditEnabled() && kind != CashWage && kind != CashMaintenance && kind != CashRent && kind != CashAutomation {
+		// Without credit, incidental expenses use only available cash.
 		available := w.Ledger.Money
 		if available < 0 {
 			available = 0
@@ -412,9 +430,6 @@ func (w *World) recordCash(kind CashEntryKind, amount int, car *Car, orderID, me
 		return 0
 	}
 	w.Ledger.Money += applied
-	if w.Ledger.Money < 0 {
-		w.Ledger.Money = 0
-	}
 
 	entry := CashEntry{
 		Seq:     w.Ledger.NextCashSeq,
@@ -432,6 +447,10 @@ func (w *World) recordCash(kind CashEntryKind, amount int, car *Car, orderID, me
 	w.Ledger.NextCashSeq++
 	w.Ledger.Cash = append(w.Ledger.Cash, entry)
 	w.Ledger.addCashToMonth(entry, w.ticksPerMonth)
+	switch kind {
+	case CashWage, CashMaintenance, CashRent, CashAutomation, CashInterest:
+		w.Ledger.OperationsPaid -= applied
+	}
 	return applied
 }
 
@@ -439,3 +458,38 @@ func (w *World) recordCash(kind CashEntryKind, amount int, car *Car, orderID, me
 // the stable accessor for the `cars_owned` requirement; changing it to count
 // only drivable cars would silently change what that requirement means.
 func (w *World) CarsOwned() int { return len(w.Cars) }
+
+// UnmarshalJSON migrates historical upkeep counters and statement kinds at the
+// saved-data boundary; current engine and API contracts only expose operations.
+func (l *Ledger) UnmarshalJSON(data []byte) error {
+	type ledgerJSON Ledger
+	doc := struct {
+		*ledgerJSON
+		LegacyUpkeepPaid int `json:"UpkeepPaid"`
+	}{ledgerJSON: (*ledgerJSON)(l)}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return err
+	}
+	if l.OperationsPaid == 0 {
+		l.OperationsPaid = doc.LegacyUpkeepPaid
+	}
+	l.migrateOperations()
+	return nil
+}
+
+func (l *Ledger) migrateOperations() {
+	total := 0
+	for i := range l.Cash {
+		entry := &l.Cash[i]
+		if entry.Kind == CashEntryKind("upkeep") {
+			entry.Kind = CashMaintenance
+		}
+		switch entry.Kind {
+		case CashWage, CashMaintenance, CashRent, CashAutomation, CashInterest:
+			total -= entry.Amount
+		}
+	}
+	if l.OperationsPaid == 0 {
+		l.OperationsPaid = total
+	}
+}

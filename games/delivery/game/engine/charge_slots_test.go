@@ -12,9 +12,9 @@ func chargeTestWorld(t *testing.T, slots int) *World {
 	t.Helper()
 
 	cfg := completeConfig(&CityConfig{
-		Name:     "charging",
-		GridSize: 5,
-		TickMS:   100,
+		Name:  "charging",
+		Width: 5, Height: 5,
+		TickMS: 100,
 		Layout: []string{
 			"WWWWW",
 			"WDRRW",
@@ -99,8 +99,8 @@ func TestChargeSlotsZeroIsUnlimited(t *testing.T) {
 func TestDuplicateDepotIDRejected(t *testing.T) {
 	base := func() *CityConfig {
 		return &CityConfig{
-			Name:     "dup",
-			GridSize: 5,
+			Name:  "dup",
+			Width: 5, Height: 5,
 			Layout: []string{
 				"WWWWW",
 				"WDRRW",

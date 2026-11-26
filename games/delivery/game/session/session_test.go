@@ -407,3 +407,60 @@ func TestPausedSessionSavesOnPause(t *testing.T) {
 		t.Fatalf("pause did not persist the session: %v", err)
 	}
 }
+
+// TestFirstTickStartsDurationClock pins the start of a fresh run: before any
+// tick the duration is zero, and the first completed tick (manual or clock)
+// starts it.
+func TestFirstTickStartsDurationClock(t *testing.T) {
+	city, cfg := testCity(t)
+	s, err := New("dur1", city, cfg, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Snapshot().DurationSeconds; got != 0 {
+		t.Fatalf("duration before first tick = %d, want 0", got)
+	}
+
+	s.Do(func(w *engine.World) { w.Advance() })
+	s.mu.Lock()
+	started, ticked := s.startedAt, s.tickedAt
+	s.mu.Unlock()
+	if started.IsZero() || ticked.IsZero() {
+		t.Fatalf("timing not recorded: started=%v ticked=%v", started, ticked)
+	}
+	if !ticked.Equal(started) {
+		t.Fatalf("first tick set started=%v ticked=%v, want equal", started, ticked)
+	}
+	if got := s.Snapshot().DurationSeconds; got != 0 {
+		t.Fatalf("duration after one tick = %d, want 0", got)
+	}
+}
+
+// TestSeededDurationSurvivesNextTick covers the reload path: the bounds come
+// from the tick log, so the next tick extends the run instead of restarting it.
+func TestSeededDurationSurvivesNextTick(t *testing.T) {
+	city, cfg := testCity(t)
+	s, err := New("dur2", city, cfg, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now().Add(-90 * time.Second)
+	s.seedTiming(start, start.Add(90*time.Second))
+	if got := s.Snapshot().DurationSeconds; got != 90 {
+		t.Fatalf("seeded duration = %d, want 90", got)
+	}
+
+	s.Do(func(w *engine.World) { w.Advance() })
+	s.mu.Lock()
+	gotStart, gotTicked := s.startedAt, s.tickedAt
+	s.mu.Unlock()
+	if !gotStart.Equal(start) {
+		t.Fatalf("startedAt = %v, want seeded %v", gotStart, start)
+	}
+	if !gotTicked.After(start.Add(90 * time.Second)) {
+		t.Fatalf("tickedAt = %v, want after the seeded end", gotTicked)
+	}
+	if got := s.Snapshot().DurationSeconds; got < 90 {
+		t.Fatalf("duration after tick = %d, want >= 90", got)
+	}
+}

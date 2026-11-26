@@ -1,6 +1,9 @@
 package engine
 
-import "fmt"
+import (
+	"fmt"
+	"maps"
+)
 
 // Save state.
 //
@@ -15,17 +18,43 @@ import "fmt"
 // district reveals, achievement flags and the order spawner's memory were all
 // lost across a reload while every individual setter looked correct.
 //
-// City mutations are NOT stored a second time. ImportState replays every growth
-// stage due by the saved tick, so there is exactly one description of what a
-// stage does: the city config.
+// City mutations are NOT stored a second time. ImportState replays the saved
+// tier log, so there is exactly one description of what a tier does: the city
+// config.
 
-// legacyEventMoved is the event type movement used to be stored under. It is no
-// longer emitted; ImportState drops it from saves written before that change.
-const legacyEventMoved = "car_moved"
+// SavedStateVersion is the version exportState writes.
+const SavedStateVersion = 10
+
+// legacyEventMoved and legacyEventSpawned are event types the feed used to
+// store. Neither is emitted any more — movement is visible on the map and the
+// order list already carries every spawn — so ImportState drops the rows older
+// saves still hold rather than displaying them forever.
+const (
+	legacyEventMoved   = "car_moved"
+	legacyEventSpawned = "order_spawned"
+)
 
 // SavedState is the restartable half of a World: everything that is not derived
 // from the city file.
 type SavedState struct {
+	// Version is the save shape: absent (0) means version 1, written before
+	// run state existed. Additive fields in older versions retain their zero
+	// values; new versions must remain loadable through ImportState.
+	Version int `json:"version,omitempty"`
+
+	// Mode, RunOver, EndReason and EndTick are the run state. A save without
+	// them is a standard run that is not over.
+	Mode      Mode   `json:"mode,omitempty"`
+	RunOver   bool   `json:"run_over,omitempty"`
+	EndReason string `json:"end_reason,omitempty"`
+	EndTick   int64  `json:"end_tick,omitempty"`
+
+	// FinalScore is the score recorded by EndRun. It is saved because it reads
+	// the fleet at end-of-run and must not move when the valuation rules do.
+	// A finished save written before the score existed carries 0 and
+	// ImportState recomputes it.
+	FinalScore int `json:"final_score,omitempty"`
+
 	// Tick is the number of completed ticks; a restore resumes at this tick.
 	Tick int64 `json:"tick"`
 	// Seed drives every deterministic decision, so a save without it cannot
@@ -43,12 +72,30 @@ type SavedState struct {
 	NextCarSeq int `json:"next_car_seq"`
 	OrderSeq   int `json:"order_seq"`
 
-	// PlacedChargers are the player-bought chargers, replayed after growth.
+	Builds    []Build    `json:"builds,omitempty"`
+	Contracts []Contract `json:"contracts,omitempty"`
+	// Legacy saves decode this once; new exports use Builds exclusively.
 	PlacedChargers []ChargerConfig `json:"placed_chargers,omitempty"`
 
-	// Growth is deliberately NOT stored: stage application is a pure function
-	// of the tick, so ImportState replays every stage due by the saved tick and
-	// derives districts, roads, licensed classes and chargers from the content.
+	// TierLog is the applied tiers in order. The city itself is not stored:
+	// ImportState replays the log over the fresh city, so there is one
+	// description of what a tier does (the city config). A save older than
+	// version 3 has no log; ImportState synthesizes it from the saved tick.
+	TierLog []TierApplied `json:"tier_log,omitempty"`
+
+	// TierEligibleSince is the council's clock for the next tier; nil when the
+	// tier is not eligible yet (or the save predates tiers).
+	TierEligibleSince *int64 `json:"tier_eligible_since,omitempty"`
+
+	// Relationship history is sparse: missing customers use the configured
+	// start value. Older saves have neither map.
+	Satisfaction    map[string]float64       `json:"satisfaction,omitempty"`
+	ChurnedUntil    map[string]int64         `json:"churned_until,omitempty"`
+	GlobalWindow    OutcomeWindow            `json:"global_window,omitempty"`
+	DistrictWindows map[string]OutcomeWindow `json:"district_windows,omitempty"`
+	Licenses        map[string]bool          `json:"licenses,omitempty"`
+	Rules           []DispatchRule           `json:"rules,omitempty"`
+	NextRuleSeq     int                      `json:"next_rule_seq,omitempty"`
 
 	// Order spawner memory. Without it a reload looks like a fresh city and
 	// re-raises the forced first order.
@@ -71,36 +118,61 @@ func (w *World) ExportState() SavedState { return w.exportState(true) }
 // The cash and reputation ledgers are append-only and projected per movement
 // (delivery_cash_entries, delivery_reputation_entries), so copying their whole
 // history into every tick would make storage quadratic in session length. The
-// retained event feed is a rolling log rather than state for the same reason.
-// What remains is everything that cannot be derived: cars, orders, balances,
-// counters and the order-spawner memory.
+// retained event feed is a rolling log rather than state for the same reason,
+// and terminal orders have their final rows in
+// delivery_order_history: repeating it in every later frame would make the
+// frame log grow with session age. What remains is everything that cannot be
+// derived: cars, live orders, balances, counters and the order-spawner memory.
 func (w *World) ExportFrame() SavedState { return w.exportState(false) }
 
-func (w *World) exportState(history bool) SavedState {
-	ledger := w.Ledger.clone(history)
+func (w *World) exportState(full bool) SavedState {
+	ledger := w.Ledger.clone(full)
 	s := SavedState{
+		Version:          SavedStateVersion,
+		Mode:             w.Mode,
+		RunOver:          w.RunOver,
+		EndReason:        w.EndReason,
+		EndTick:          w.EndTick,
+		FinalScore:       w.FinalScore,
 		Tick:             w.Tick,
 		Seed:             w.Seed,
 		Ledger:           &ledger,
 		Cars:             make([]*Car, len(w.Cars)),
-		Orders:           make([]*Order, len(w.Orders)),
+		Orders:           make([]*Order, 0, len(w.Orders)),
 		NextCarSeq:       w.NextCarSeq,
 		OrderSeq:         w.orderSeq,
-		PlacedChargers:   append([]ChargerConfig(nil), w.PlacedChargers...),
+		Builds:           cloneBuilds(w.Builds),
+		Contracts:        append([]Contract(nil), w.Contracts...),
+		TierLog:          append([]TierApplied(nil), w.TierLog...),
+		Satisfaction:     maps.Clone(w.satisfaction),
+		ChurnedUntil:     maps.Clone(w.churnedUntil),
+		GlobalWindow:     w.globalWindow.clone(),
+		DistrictWindows:  cloneDistrictWindows(w.districtWindows),
+		Licenses:         maps.Clone(w.Licenses),
+		Rules:            cloneDispatchRules(w.Rules),
+		NextRuleSeq:      w.NextRuleSeq,
 		NextEligibleTick: make(map[string]int64, len(w.spawn.NextEligibleTick)),
 		LastSpawnTick:    w.spawn.LastSpawnTick,
 		HasSpawned:       w.spawn.HasSpawned,
 		Events:           append([]Event(nil), w.Events...),
 	}
-	if !history {
+	if !full {
 		s.Events = nil
+	}
+	if w.tierEligibleSince >= 0 {
+		since := w.tierEligibleSince
+		s.TierEligibleSince = &since
 	}
 	for i, c := range w.Cars {
 		s.Cars[i] = c.Clone()
 	}
-	for i, o := range w.Orders {
+	for _, o := range w.Orders {
+		if !full && o.State.Terminal() {
+			continue
+		}
 		cp := *o
-		s.Orders[i] = &cp
+		cp.Kind = o.EffectiveKind()
+		s.Orders = append(s.Orders, &cp)
 	}
 	for k, v := range w.spawn.NextEligibleTick {
 		s.NextEligibleTick[k] = v
@@ -110,17 +182,34 @@ func (w *World) exportState(history bool) SavedState {
 
 // ImportState restores the mutable half of a world from a save. The city is
 // NOT part of SavedState: the caller must build it from the same city file
-// first, because growth, terrain and fog are reconstructed from that content.
+// first, because tiers, terrain and fog are reconstructed from that content.
 //
-// Most restored state is derived rather than trusted: growth stages due by
-// s.Tick are replayed, closure windows are re-derived from (Seed, Tick) and the
+// Most restored state is derived rather than trusted: tiers in
+// the tier log are replayed, closure windows are re-derived from (Seed, Tick) and the
 // current fog, Ledger.Months is rebuilt from Cash, each car's box load is
 // recomputed from its cargo, and NextCashSeq is backfilled for saves written
-// before the cash ledger existed. The error return is currently always nil.
+// before the cash ledger existed. It fails on a save newer than this server or with an unknown mode.
 func (w *World) ImportState(s SavedState) error {
-	if s.Ledger != nil {
-		w.Ledger = s.Ledger
+	if s.Version > SavedStateVersion {
+		return fmt.Errorf("save version %d is newer than this server supports (%d)", s.Version, SavedStateVersion)
 	}
+	w.Mode = s.Mode
+	if w.Mode == "" {
+		w.Mode = ModeStandard
+	}
+	if !w.Mode.Valid() {
+		return fmt.Errorf("save has unknown mode %q", s.Mode)
+	}
+	w.RunOver, w.EndReason, w.EndTick = s.RunOver, s.EndReason, s.EndTick
+	w.FinalScore = s.FinalScore
+	if w.RunOver {
+		w.Paused = true
+	}
+	if s.Ledger != nil {
+		ledger := s.Ledger.clone(true)
+		w.Ledger = &ledger
+	}
+	w.Ledger.migrateOperations()
 	if w.Ledger.DeliveriesByItem == nil {
 		w.Ledger.DeliveriesByItem = map[string]int{}
 	}
@@ -149,32 +238,75 @@ func (w *World) ImportState(s SavedState) error {
 	// backfills sessions written before the report existed.
 	w.Ledger.rebuildCashMonths(w.ticksPerMonth)
 	if s.Cars != nil {
-		w.Cars = s.Cars
+		w.Cars = make([]*Car, len(s.Cars))
+		for i, car := range s.Cars {
+			w.Cars[i] = car.Clone()
+		}
+	}
+	if s.Version < 7 {
+		for _, car := range w.Cars {
+			car.LastDayOdometer = car.StepsTaken
+			if class, ok := w.carClasses[car.ClassName]; ok {
+				car.Class.WagePerDay = class.WagePerDay
+				car.Class.MaintenancePerDay = class.MaintenancePerDay
+				car.Class.AgingSteps = class.AgingSteps
+			}
+		}
 	}
 	if s.Orders != nil {
-		w.Orders = s.Orders
+		w.Orders = make([]*Order, len(s.Orders))
+		for i, order := range s.Orders {
+			copy := *order
+			w.Orders[i] = &copy
+		}
 	}
+	for _, order := range w.Orders {
+		// V9 introduced specialized lifecycle timers. Older imported orders
+		// retain their quotes without inventing a pickup time or spoil deadline.
+		if order.Kind == "" || (s.Version < 9 && order.Kind != KindStandard && order.Kind != KindBulk) {
+			order.Kind = KindStandard
+		}
+	}
+	w.Licenses = maps.Clone(s.Licenses)
+	if w.Licenses == nil {
+		w.Licenses = map[string]bool{}
+	}
+	w.Rules = cloneDispatchRules(s.Rules)
+	w.NextRuleSeq = s.NextRuleSeq
+	if w.NextRuleSeq < 1 {
+		w.NextRuleSeq = 1
+	}
+	w.satisfaction = maps.Clone(s.Satisfaction)
+	w.churnedUntil = maps.Clone(s.ChurnedUntil)
+	w.Seed = s.Seed
 
 	w.Tick = s.Tick
 	w.NextCarSeq = s.NextCarSeq
 	w.orderSeq = s.OrderSeq
 
-	// The city is rebuilt, not restored: growth is a pure function of the tick,
-	// so replaying every stage due by this tick reproduces the same districts,
-	// roads, chargers and licensed classes. Events produced by the replay are
-	// overwritten when the saved log is restored below.
-	w.growthApplied = 0
-	w.buyableClasses = map[string]bool{}
-	w.applyGrowth()
-
-	// Player-bought chargers are not derivable from the tick, so replay them.
-	w.PlacedChargers = nil
-	for _, cfg := range s.PlacedChargers {
-		if _, err := w.installCharger(cfg); err != nil {
-			return fmt.Errorf("restore charger %q: %w", cfg.ID, err)
-		}
-		w.PlacedChargers = append(w.PlacedChargers, cfg)
+	// The city is rebuilt, not restored: replaying the tier log over the fresh
+	// city reproduces the same districts, roads, chargers, licensed classes
+	// and unlocked mechanics. A save from before tiers existed has no log, so
+	// one is synthesized from the saved tick.
+	w.Builds = nil
+	log := s.TierLog
+	if s.Version < 3 && len(log) == 0 {
+		log = w.legacyTierLog(s.Tick)
 	}
+	if err := w.replayTierLog(log); err != nil {
+		return err
+	}
+	w.restoreReputationWindows(s)
+	if s.TierEligibleSince != nil {
+		w.tierEligibleSince = *s.TierEligibleSince
+	}
+
+	if err := w.restoreBuilds(s.Builds, s.PlacedChargers); err != nil {
+		return err
+	}
+	w.Contracts = append([]Contract(nil), s.Contracts...)
+	w.contractOffers = nil
+	w.contractOfferMonth = -1
 
 	w.spawn.NextEligibleTick = orEmptyInt64(s.NextEligibleTick)
 	w.spawn.LastSpawnTick = s.LastSpawnTick
@@ -219,11 +351,12 @@ func (w *World) ImportState(s SavedState) error {
 	if s.Events != nil {
 		// Movement used to enter the feed, one entry per car per tick. It
 		// drowned the events a player can act on and is redundant with the car
-		// positions, so it is no longer emitted; drop the rows older saves
-		// still carry rather than displaying them forever.
+		// positions, so it is no longer emitted; the same is true of every
+		// order spawn, which the order list already carries. Drop the rows
+		// older saves still carry rather than displaying them forever.
 		kept := make([]Event, 0, len(s.Events))
 		for _, e := range s.Events {
-			if e.Type == legacyEventMoved {
+			if e.Type == legacyEventMoved || e.Type == legacyEventSpawned {
 				continue
 			}
 			kept = append(kept, e)
@@ -231,18 +364,22 @@ func (w *World) ImportState(s SavedState) error {
 		w.Events = kept
 	}
 
-	// Street works are derived from (seed, tick, chapter) rather than stored, so
-	// the in-memory cache has to be rebuilt for the restored tick. Skipping this
-	// made a save taken during road works reload with the street open, and the
-	// reloaded world diverged from the original on the next tick.
-	w.rebuildClosures()
+	// Derived schedules and routing memo are rebuilt for the restored clock.
+	w.rebuildDisruptions()
 
+	// A finished save written before FinalScore existed carries 0. Recompute it
+	// here, where the fleet and ledger are fully restored: RunOver refuses every
+	// mutation, so the value cannot drift after this point and a later release
+	// changing the valuation rules cannot rewrite it either.
+	if w.RunOver && w.FinalScore == 0 {
+		w.FinalScore = w.liveScore()
+	}
 	return nil
 }
 
-// GrantClasses licenses car classes without running the growth schedule. It
+// GrantClasses licenses car classes without running the tier ladder. It
 // exists for tests and tooling that need a progressed world directly; gameplay
-// reaches these states through scheduled growth.
+// reaches these states through tiers.
 func (w *World) GrantClasses(classes []string) {
 	for _, class := range classes {
 		w.buyableClasses[class] = true

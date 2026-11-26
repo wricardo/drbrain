@@ -20,7 +20,7 @@ func seedStatement(t *testing.T, s *Session) {
 			{Seq: 2, Tick: 100, Kind: engine.CashDelivery, Amount: 100, Balance: 600, CarID: "car_1", Memo: "month one"},
 			{Seq: 3, Tick: 700, Kind: engine.CashDelivery, Amount: 40, Balance: 640, CarID: "car_1", Memo: "month two a"},
 			{Seq: 4, Tick: 900, Kind: engine.CashTow, Amount: -60, Balance: 580, CarID: "car_2", Memo: "month two tow"},
-			{Seq: 5, Tick: 1300, Kind: engine.CashUpkeep, Amount: -20, Balance: 560, Memo: "month three"},
+			{Seq: 5, Tick: 1300, Kind: engine.CashMaintenance, Amount: -20, Balance: 560, Memo: "month three"},
 			{Seq: 6, Tick: 1900, Kind: engine.CashDelivery, Amount: 70, Balance: 630, CarID: "car_2", Memo: "month four"},
 		}
 	})

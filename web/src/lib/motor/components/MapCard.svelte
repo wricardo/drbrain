@@ -36,7 +36,7 @@
 	<div class="flex flex-wrap gap-1.5 text-xs">
 		<span class="rounded-full px-2 py-0.5 {badge[map.difficulty] ?? 'bg-slate-100 text-slate-700'}">{map.difficulty}</span>
 		{#if !map.builtin}
-			<span class="rounded-full bg-violet-100 text-violet-800 px-2 py-0.5" data-testid="player-map">player-made</span>
+			<span class="rounded-full bg-lime-100 text-lime-800 px-2 py-0.5" data-testid="player-map">player-made</span>
 		{/if}
 		{#if map.status === 'DRAFT'}
 			<span class="rounded-full bg-amber-100 text-amber-900 px-2 py-0.5" data-testid="map-draft">draft</span>

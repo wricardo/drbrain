@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -15,14 +16,11 @@ func TestAdvanceReturnsItsOwnEventsWhenTheLogIsFull(t *testing.T) {
 	w := tinyWorld(t)
 	car := w.Cars[0]
 
-	// Fill the retained log past its cap with real events. A fixed iteration
-	// count is required: the log trims back to max_events, so waiting for it to
-	// exceed the cap would never finish. A refused westward step off the depot
-	// emits exactly one blocked event per tick.
-	car.Pos = Position{1, 1}
+	// Fill the retained log past its cap. Blocked moves now report once per
+	// streak, so the log is filled directly: this test is about which events
+	// Advance returns, not about what produces them.
 	for range w.maxEvents + 50 {
-		_ = w.QueueMove(car.ID, West)
-		w.Advance()
+		w.emit(EventBlocked, car, "filler")
 	}
 	if len(w.Events) != w.maxEvents {
 		t.Fatalf("precondition: retained log is %d events, want it pinned at the %d cap",
@@ -30,6 +28,7 @@ func TestAdvanceReturnsItsOwnEventsWhenTheLogIsFull(t *testing.T) {
 	}
 
 	evs := func() []Event {
+		car.Pos = Position{1, 1}
 		_ = w.QueueMove(car.ID, West)
 		return w.Advance()
 	}()
@@ -45,15 +44,17 @@ func TestAdvanceReturnsItsOwnEventsWhenTheLogIsFull(t *testing.T) {
 	}
 }
 
-// TestImportDropsLegacyMovementEvents: sessions saved before movement left the
-// feed still carry car_moved rows. Reloading must not resurrect them in the
-// activity panel, while every event the player can act on survives.
-func TestImportDropsLegacyMovementEvents(t *testing.T) {
+// TestImportDropsLegacyFeedRows: sessions saved before movement and order
+// spawns left the feed still carry car_moved and order_spawned rows. Reloading
+// must not resurrect them in the activity panel, while every event the player
+// can act on survives.
+func TestImportDropsLegacyFeedRows(t *testing.T) {
 	w := tinyWorld(t)
 	saved := w.ExportState()
 	saved.Events = []Event{
 		{Tick: 1, Type: legacyEventMoved, Message: "S1 moved S"},
-		{Tick: 2, Type: EventBlocked, Message: "S1 has no battery left"},
+		{Tick: 2, Type: legacyEventSpawned, Message: "C wants 1× Pizza"},
+		{Tick: 3, Type: EventBlocked, Message: "S1 has no battery left"},
 	}
 
 	restored := tinyWorld(t)
@@ -62,37 +63,92 @@ func TestImportDropsLegacyMovementEvents(t *testing.T) {
 	}
 
 	if len(restored.Events) != 1 {
-		t.Fatalf("restored %d events, want the movement rows dropped", len(restored.Events))
+		t.Fatalf("restored %d events, want the movement and spawn rows dropped", len(restored.Events))
 	}
 	if restored.Events[0].Type != EventBlocked {
 		t.Fatalf("kept event = %q, want the blocked event", restored.Events[0].Type)
 	}
 }
 
-// TestReputationStaysClampedWhenGrowthGrantsIt: reputation is documented as
-// clamped to [0,5], and a scheduled grant is still an award. Without the clamp a
-// single generous stage pushed it to 23, which then made every reputation-gated
-// number meaningless.
-func TestReputationStaysClampedWhenGrowthGrantsIt(t *testing.T) {
-	city, cfg := shippedCity(t)
-	cfg.Growth = append([]GrowthConfig{{
-		ID:    "g_rep",
-		Tick:  0,
-		Title: "Reputation Boost",
-		Effects: []GrowthEffect{{
-			Type: EffectGrantRep,
-			Rep:  20,
-		}},
-	}}, cfg.Growth...)
-	w, err := NewWorldSeeded(city, cfg, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.Advance()
+// TestBlockedRowsCollapsePerStreak pins the feed's noise floor. A car refused
+// every tick for the same reason filled the capped ring with one car's
+// problem, hiding the deliveries and expiries behind it; the row must appear
+// once, come back when the reason changes, and come back after the car moves.
+func TestBlockedRowsCollapsePerStreak(t *testing.T) {
+	w := tinyWorld(t)
+	car := w.Cars[0]
+	car.Pos = Position{1, 1}
 
-	if w.Ledger.Reputation > w.maxReputation {
-		t.Fatalf("reputation = %v after a +20 growth grant, want clamped to %v",
-			w.Ledger.Reputation, w.maxReputation)
+	// The depot's west edge is water: a queued westward step is refused on
+	// every tick, and the queue is refilled each time so the car keeps trying.
+	blockedRows := func() int {
+		n := 0
+		for _, e := range w.Events {
+			if e.Type == EventBlocked {
+				n++
+			}
+		}
+		return n
+	}
+	for range 5 {
+		_ = w.QueueMove(car.ID, West)
+		w.Advance()
+	}
+	if got := blockedRows(); got != 1 {
+		t.Fatalf("blocked rows = %d after 5 identical refusals, want 1", got)
+	}
+	if car.RejectedSteps != 5 {
+		t.Fatalf("RejectedSteps = %d, want every refused step counted", car.RejectedSteps)
+	}
+
+	// A different obstacle is a different row: the message changes, so the
+	// player learns the car is now stuck on something else.
+	_ = w.QueueMove(car.ID, North)
+	w.Advance()
+	if got := blockedRows(); got != 2 {
+		t.Fatalf("blocked rows = %d after a different refusal, want 2", got)
+	}
+
+	// Driving resets the streak, so the next refusal reports again.
+	car.Pos = Position{2, 2}
+	_ = w.QueueMove(car.ID, West)
+	evs := w.Advance()
+	if len(evs) != 0 {
+		t.Fatalf("a successful step emitted %v, want nothing", evs)
+	}
+	_ = w.QueueMove(car.ID, West)
+	w.Advance()
+	if got := blockedRows(); got != 3 {
+		t.Fatalf("blocked rows = %d after moving then being refused, want 3", got)
+	}
+}
+
+// TestExpiredRowNamesTheCustomerAndBothCosts: the expiry row is the only place
+// a player learns an order was lost, so it must carry who it was for, how much,
+// and what the miss cost. The order is terminal by then and gone from the live
+// list, so nothing else in the snapshot says whose it was.
+func TestExpiredRowNamesTheCustomerAndBothCosts(t *testing.T) {
+	w := orderWorld(t)
+	w.Advance()
+	o := firstOrder(t, w)
+	o.Quantity = 3
+
+	w.Tick = o.DeadlineTick + 1
+	w.expireOrders()
+
+	var row *Event
+	for i := range w.Events {
+		if w.Events[i].Type == EventExpired {
+			row = &w.Events[i]
+		}
+	}
+	if row == nil {
+		t.Fatal("no expiry row")
+	}
+	for _, want := range []string{"Cust", "3×", "Pizza", fmt.Sprintf("-$%d", o.Penalty), "rep -"} {
+		if !strings.Contains(row.Message, want) {
+			t.Errorf("expiry message %q is missing %q", row.Message, want)
+		}
 	}
 }
 

@@ -9,7 +9,8 @@ const snapshot = {
 	paused: true,
 	city: {
 		name: 'DrBrain City',
-		gridSize: 5,
+		width: 5,
+		height: 5,
 		rows: ['.....', '..K..', '.....', '.D.C.', '..H..'],
 		hiddenTiles: 0,
 		kitchens: [{ id: 'k1', name: 'Pizza Palace', x: 2, y: 1 }],
@@ -20,7 +21,8 @@ const snapshot = {
 	cars: [{ id: 'car1', name: 'Scooter One', className: 'scooter', x: 1, y: 3, battery: 20, maxBattery: 24 }],
 	orders: [{ id: 'o1', itemName: 'Pizza', quantity: 2, state: 'ASSIGNED', ticksLeft: -3, reward: 50 }],
 	ledger: { money: 120, reputation: 3.5, deliveries: 4 },
-	growth: [{ id: 'g1', tick: 180, title: 'Corner Charger', done: false }]
+	tier: 0,
+	tiers: [{ id: 't1', index: 1, title: 'Corner Charger', applied: false }]
 };
 
 const prompt = (over: Partial<PromptSession> = {}, opts: PromptOptions = { ownerToken: 'tok-secret', canPlay: true }) =>
@@ -51,27 +53,11 @@ describe('buildSessionPrompt', () => {
 		expect(p).toContain('buyCar');
 		expect(p).toContain('saveSession');
 		expect(p).toContain('deliverySession');
-	});
-
-	it('includes a game manual instead of the current state', () => {
-		const p = prompt();
-
-		expect(p).toContain('Game manual');
-		expect(p).toContain('pickup is automatic');
-		expect(p).toContain('NORTH = y-1');
-		expect(p).toContain('freeBoxes');
-		expect(p).toContain('STRANDED');
-		expect(p).toContain('How to play');
-
-		expect(p).not.toContain('at tick 42');
-		expect(p).not.toContain('Money: $120');
-		expect(p).not.toContain('DrBrain City');
-		expect(p).not.toContain('Pizza Palace at (2,1)');
-		expect(p).not.toContain('Rosa at (2,4)');
-		expect(p).not.toContain('Scooter One');
-		expect(p).not.toContain('o1:');
-		expect(p).not.toContain('Next growth: Corner Charger');
-		expect(p).not.toContain('y 0  .....');
+		expect(p).toContain('spoilTick batchId');
+		expect(p).toContain('batches { id members delivered onTime bonus }');
+		expect(p).toContain('ordersSpoiled');
+		expect(p).toContain('RESTRICTED');
+		expect(p).toContain('terminal SPOILED');
 	});
 
 	it('omits the credential and marks a spectator prompt read-only', () => {

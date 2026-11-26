@@ -51,8 +51,14 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.AdminDeleteResult
   Delivery_AnalyticsMetric:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.AnalyticsMetric
+  Delivery_BatchView:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.BatchView
+  Delivery_CalendarView:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.CalendarView
   Delivery_CarClassView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.CarClassView
+  Delivery_CarCostView:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.CarCostView
   Delivery_CarLedgerView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.CarLedgerView
   Delivery_CarState:
@@ -85,12 +91,18 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.CreateSessionResult
   Delivery_Direction:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.Direction
+  Delivery_DispatchPick:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.DispatchPick
+  Delivery_DispatchRule:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.DispatchRule
+  Delivery_DistrictView:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.DistrictView
+  Delivery_EconomyView:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.EconomyView
   Delivery_EventFeed:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.EventFeed
   Delivery_EventView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.EventView
-  Delivery_GrowthView:
-    model: github.com/wricardo/drbrain/games/delivery/graph/model.GrowthView
   Delivery_Health:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.Health
   Delivery_ItemCount:
@@ -104,14 +116,24 @@ models:
         resolver: true
       cars:
         resolver: true
+  Delivery_License:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.License
+  Delivery_Mode:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.Mode
+  Delivery_ModifierView:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.ModifierView
   Delivery_MonthCategoryView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.MonthCategoryView
   Delivery_MonthView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.MonthView
+  Delivery_OrderKind:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.OrderKind
   Delivery_OrderState:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.OrderState
   Delivery_OrderView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.OrderView
+  Delivery_Point:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.Point
   Delivery_PointView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.PointView
   Delivery_Query:
@@ -129,6 +151,8 @@ models:
         resolver: true
       metricHistory:
         resolver: true
+      tickDurations:
+        resolver: true
       session:
         resolver: true
       tickSnapshots:
@@ -141,6 +165,8 @@ models:
         resolver: true
   Delivery_RejectReason:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.RejectReason
+  Delivery_RuleInput:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.RuleInput
   Delivery_SessionClaimInput:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.SessionClaimInput
   Delivery_SessionClaimResult:
@@ -162,6 +188,8 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.TickOrder
   Delivery_TickSnapshot:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.TickSnapshot
+  Delivery_TierView:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.TierView
   Delivery_ValuePoint:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.ValuePoint
   Delivery_ValueSeries:

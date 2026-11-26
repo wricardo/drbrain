@@ -22,10 +22,10 @@ func tinyWorld(t *testing.T) *World {
 		"WWWWWWW",
 	}
 	cfg := completeConfig(&CityConfig{
-		Name:     "tiny",
-		GridSize: 7,
-		TickMS:   100,
-		Layout:   rows,
+		Name:  "tiny",
+		Width: 7, Height: 7,
+		TickMS: 100,
+		Layout: rows,
 		Legend: map[string]string{
 			"W": "water", "R": "road", "D": "depot",
 			"C": "charger", "G": "ground", "K": "kitchen", "H": "house",
@@ -303,7 +303,7 @@ func TestGroundCostsExtraBattery(t *testing.T) {
 		"WWWWWWW",
 	}
 	cfg := completeConfig(&CityConfig{
-		Name: "g", GridSize: 7,
+		Name: "g", Width: 7, Height: 7,
 		Layout: rows,
 		Legend: map[string]string{"W": "water", "R": "road", "D": "depot", "G": "ground"},
 		Depots: []DepotConfig{{ID: "d1", Pos: Position{1, 1}}},
@@ -591,7 +591,7 @@ func TestRenderShowsCarsAsDigits(t *testing.T) {
 
 func TestNewWorldRejectsCarOnImpassableTile(t *testing.T) {
 	cfg := completeConfig(&CityConfig{
-		Name: "bad", GridSize: 5,
+		Name: "bad", Width: 5, Height: 5,
 		Layout: []string{"WWWWW", "WDRRW", "WRRRW", "WRRRW", "WWWWW"},
 		Legend: map[string]string{"W": "water", "R": "road", "D": "depot"},
 		Depots: []DepotConfig{{ID: "d1", Pos: Position{1, 1}}},

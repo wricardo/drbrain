@@ -51,8 +51,9 @@ const (
 	RejectOffGrid      RejectReason = "off_grid"
 	RejectBlocked      RejectReason = "blocked" // water, building, unexplored
 	RejectNoBattery    RejectReason = "no_battery"
-	RejectClosed       RejectReason = "closed"   // street works
-	RejectOccupied     RejectReason = "occupied" // another car holds the tile
+	RejectClosed       RejectReason = "closed"     // street works
+	RejectRestricted   RejectReason = "restricted" // class or peak access rule
+	RejectOccupied     RejectReason = "occupied"   // another car holds the tile
 )
 
 // Car is one deliverable vehicle, driven manually by the player.
@@ -123,8 +124,28 @@ type Car struct {
 	// player's benefit. It is cleared on a successful move.
 	LastReject RejectReason
 
+	// rejectAnnounced is the blocker the feed has already reported for the
+	// current streak. A car stuck on the same obstacle is refused every tick,
+	// and one row per tick buried every other event, so a rejection is
+	// reported once per distinct reason message. Cleared with LastReject;
+	// deliberately not saved, so a reloaded session re-announces the state it
+	// resumed in.
+	rejectAnnounced string
+
+	// RejectedSteps counts every refused step, including the repeats the feed
+	// collapses into one row. Tools that measure how often the engine refuses a
+	// planned move need the count, not the feed.
+	RejectedSteps int `json:"-"`
+
 	// StepsTaken counts successful moves, used by the sim harness.
 	StepsTaken int
+	// LastDayOdometer prevents charging maintenance for days without motion.
+	LastDayOdometer int `json:"last_day_odometer,omitempty"`
+	// WaitingAt records an assigned-order arrival, not mere kitchen occupancy.
+	WaitingAt    *Position  `json:"waiting_at,omitempty"`
+	Stops        []Position `json:"stops,omitempty"`
+	AutoRun      bool       `json:"auto_run,omitempty"`
+	AutoCharging bool       `json:"auto_charging,omitempty"`
 }
 
 // State reports the car's coarse status.
@@ -154,11 +175,6 @@ func (c *Car) State(city *City) CarState {
 // slot.
 func (c *Car) Full() bool { return c.Battery >= c.Class.MaxBattery }
 
-// CarResalePercent is the share of the purchase price a player gets back when
-// selling a vehicle. The loss is the point: buying and flipping must not be a
-// money loop.
-const CarResalePercent = 70
-
 // PaidPrice is what the player paid, with free authored/starter cars reported
 // as 0 rather than the internal "not bought" sentinel.
 func (c *Car) PaidPrice() int {
@@ -166,17 +182,6 @@ func (c *Car) PaidPrice() int {
 		return 0
 	}
 	return c.PurchasePrice
-}
-
-// SaleValue is the cash returned by selling this car: CarResalePercent of what
-// the player paid, rounded down to whole dollars. Starter, granted and legacy
-// cars with no recorded price are worth nothing: the class list price is not
-// evidence of a payment.
-func (c *Car) SaleValue() int {
-	if c.PurchasePrice <= 0 {
-		return 0
-	}
-	return c.PurchasePrice * CarResalePercent / 100
 }
 
 // Load is how many boxes the car is carrying right now.
@@ -275,6 +280,8 @@ func NewCar(id, name, class string, pos Position, classes map[string]CarClassCon
 	if cc.StepCost <= 0 {
 		cc.StepCost = 1
 	}
+	cc.RestrictedTerrain = append([]string(nil), cc.RestrictedTerrain...)
+	cc.PeakBannedDistricts = append([]string(nil), cc.PeakBannedDistricts...)
 	return &Car{
 		ID:            id,
 		Name:          name,
@@ -286,12 +293,19 @@ func NewCar(id, name, class string, pos Position, classes map[string]CarClassCon
 	}, nil
 }
 
-// Clone returns a deep copy so a save or a snapshot cannot be mutated by the
-// next tick. Cargo is copied; Class is a value and comes along with the struct.
+// Clone returns a deep copy so a save or snapshot cannot be mutated by the
+// next tick. Cargo, route queues and class restrictions are copied.
 func (c *Car) Clone() *Car {
 	out := *c
+	out.Class.RestrictedTerrain = append([]string(nil), c.Class.RestrictedTerrain...)
+	out.Class.PeakBannedDistricts = append([]string(nil), c.Class.PeakBannedDistricts...)
 	out.Cargo = append([]string(nil), c.Cargo...)
 	out.MoveQueue = append([]Direction(nil), c.MoveQueue...)
+	out.Stops = append([]Position(nil), c.Stops...)
+	if c.WaitingAt != nil {
+		pos := *c.WaitingAt
+		out.WaitingAt = &pos
+	}
 	return &out
 }
 
@@ -338,4 +352,7 @@ func (c *Car) popMove() Direction {
 func (c *Car) clearMoves() {
 	c.QueuedMove = ""
 	c.MoveQueue = nil
+	// Clearing the plan is a fresh intent, so the next refusal is announced
+	// again even if it repeats the message the feed already reported.
+	c.rejectAnnounced = ""
 }

@@ -18,14 +18,13 @@ import (
 
 func testCity(name string, withDepot bool) *engine.CityConfig {
 	cfg := &engine.CityConfig{
-		Name:                name,
-		GridSize:            5,
+		Name:  name,
+		Width: 5, Height: 5,
 		TickMS:              300,
 		GroundExtraStepCost: 1,
 		TicksPerMonth:       600,
 		MaxEvents:           500,
 		MaxReputation:       5,
-		MaxChapter:          5,
 		AutosaveTicks:       60,
 		Layout: []string{
 			".....",
@@ -39,24 +38,33 @@ func testCity(name string, withDepot bool) *engine.CityConfig {
 			"#": "building",
 			"D": "depot",
 		},
+		Pressure: engine.PressureConfig{
+			AlphaPerMonth:    0.25,
+			MaxSpawnsPerTick: 1,
+			Curves: engine.CurvesConfig{
+				TargetPerCustomer: engine.Curve{Base: 0.75, PerP: 0, Min: 0.75, Max: 0.75},
+				CooldownScale:     engine.Curve{Base: 1, PerP: -0.5, Min: 0.5, Max: 1},
+				DeadlineSlack:     engine.Curve{Base: 2, PerP: 0, Min: 2, Max: 2},
+				RewardMultiplier:  engine.Curve{Base: 1, PerP: 0, Min: 1, Max: 1},
+				CostMultiplier:    engine.Curve{Base: 1, PerP: 0, Min: 1, Max: 1},
+				DisruptionRate:    engine.Curve{Base: 1, PerP: 0, Min: 1, Max: 1},
+			},
+		},
+		OrderKinds: map[engine.OrderKind]engine.OrderKindConfig{
+			"standard": {Weight: engine.Curve{Base: 1, Min: 1, Max: 1}, MinSize: 1, MaxSize: 1, DeadlineMult: 1, PayMult: 1},
+		},
 		Orders: engine.OrdersConfig{
-			MaxActiveOrders:          6,
-			TargetOrdersPerCustomer:  0.75,
-			MinSpawnGapTicks:         12,
-			DeadlineSlack:            2,
-			RewardBulkBase:           0.6,
-			RewardBulkPerBox:         0.4,
-			ExpireFineDivisor:        4,
-			MinRouteTicks:            5,
-			MinDeadlineTicks:         10,
-			UnreachableLegTicks:      20,
-			LatePayMultiplier:        0.6,
-			RampTicks:                2400,
-			CustomerCooldownMinScale: 0.5,
+			MinSpawnGapTicks:    12,
+			RewardBulkBase:      0.6,
+			RewardBulkPerBox:    0.4,
+			ExpireFineDivisor:   4,
+			MinRouteTicks:       5,
+			MinDeadlineTicks:    10,
+			UnreachableLegTicks: 20,
+			LatePayMultiplier:   0.6,
 		},
 		Charging: engine.ChargingConfig{DepotRate: 6, ChargerRate: 2},
-		Fleet:    &engine.FleetConfig{UpkeepBoxDivisor: 4, UpkeepPerBoxPerInterval: 1, DefaultUpkeepPerInterval: 1},
-		Closures: &engine.ClosureConfig{},
+		Fleet:    &engine.FleetConfig{},
 	}
 	if withDepot {
 		cfg.Depots = []engine.DepotConfig{
@@ -123,7 +131,7 @@ func TestBuiltinListAndDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if entry.Name != "Default City" || entry.Config.GridSize != 5 {
+	if entry.Name != "Default City" || entry.Config.Width != 5 {
 		t.Fatalf("get city = %+v", entry)
 	}
 	if _, err := m.Get("Alpha", ""); !errors.Is(err, ErrNotFound) {

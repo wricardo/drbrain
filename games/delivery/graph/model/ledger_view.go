@@ -16,12 +16,16 @@ type LedgerView struct {
 	Money int
 	// Lifetime earnings; never decreases. Achievements read this, not money.
 	MoneyEarned int
-	// 0-5, clamped. Grants and deliveries cannot push it past the scale.
+	// Display aggregate: max_reputation times the global rolling service rate.
 	Reputation float64
 	// On-time deliveries only. A late delivery increments LateDeliveries instead.
 	Deliveries     int
 	LateDeliveries int
 	ExpiredOrders  int
+	// Orders deliberately refused before pickup; distinct from expiry.
+	DeclinedOrders int
+	// Cold cargo lost after its safe delivery tick.
+	OrdersSpoiled int
 	// Every order ever raised, including the ones that later expired.
 	OrdersSpawned int
 	// Consecutive on-time deliveries. Both a late delivery and an expiry reset it to 0.
@@ -29,16 +33,10 @@ type LedgerView struct {
 	Tows         int
 	// Delivered ORDERS per item, not boxes: a two-box delivery adds 1.
 	DeliveriesByItem []*ItemCount
-	// Lifetime fleet running cost paid, cumulative. Zero when the map disables
-	// upkeep. Not subtracted from moneyEarned: upkeep is a cost, not negative
-	// income, and progression is measured by the city's own growth schedule.
-	UpkeepPaid int
+	// Lifetime wages, maintenance and rent paid.
+	OperationsPaid int
 	// Lifetime spend on tows, cumulative.
 	TowFees int
-	// What the fleet would be charged on the next upkeep interval.
-	UpkeepDue int
-	// PayMultiplier is the share of a quoted reward this standing collects.
-	PayMultiplier float64
 	// CashEntries is the snapshot's bounded statement window, newest first.
 	CashEntries []*CashEntryView
 	// Length of one accounting month in simulation ticks.

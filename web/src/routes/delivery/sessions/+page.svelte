@@ -244,6 +244,11 @@
 								<a class="font-semibold text-[var(--db-accent)] underline" href={`/delivery?city=${encodeURIComponent(s.id)}`}>
 									{mine ? 'Play' : 'Watch'}
 								</a>
+								<a
+									class="ml-2 text-faint underline hover:text-body"
+									href={`/delivery/replay/${encodeURIComponent(s.id)}`}
+									title="Rewatch the recorded run from its first tick">Rewatch</a
+								>
 							</td>
 						</tr>
 					{/each}

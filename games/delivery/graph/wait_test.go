@@ -58,4 +58,12 @@ func TestWaitUntilMutation(t *testing.T) {
 	if waited.WaitUntil.Paused {
 		t.Fatal("snapshot reports paused after a successful wait on a running clock")
 	}
+
+	// A finished run can never reach a future tick. That is GAME_OVER, not a
+	// pause the player is told to resume.
+	mustQuery(t, ts, `mutation { retire(id: "`+id+`", ownerToken: "`+tok+`") { runOver } }`, nil, nil)
+	res = query(t, ts, `mutation { waitUntil(id: "`+id+`", ticks: 1, ownerToken: "`+tok+`") { tick } }`, nil)
+	if code := cityErrCode(res); code != codeGameOver {
+		t.Fatalf("wait on a finished run code = %q, want %s", code, codeGameOver)
+	}
 }

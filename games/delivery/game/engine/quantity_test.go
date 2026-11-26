@@ -5,10 +5,20 @@ import (
 	"testing"
 )
 
-// quantityWorld builds a small city with a configurable fleet and quantity
-// bands, so the roll can be tested without driving a real playthrough.
-func quantityWorld(t *testing.T, cap int, bands []QuantityBandConfig) *World {
+// quantityWorld isolates order size and hold accounting from a full playthrough.
+func quantityWorld(t *testing.T, cap int, kinds map[OrderKind]OrderKindConfig) *World {
 	t.Helper()
+	// City validation requires a standard entry. Bulk-only tests remove it
+	// from the draw only after constructing a valid city.
+	validKinds := map[OrderKind]OrderKindConfig{
+		KindStandard: {
+			Weight:  Curve{Base: 1, Min: 1, Max: 1},
+			MinSize: 1, MaxSize: 1, DeadlineMult: 1, PayMult: 1,
+		},
+	}
+	for kind, settings := range kinds {
+		validKinds[kind] = settings
+	}
 	rows := []string{
 		"WWWWWWW",
 		"WRRRRRW",
@@ -19,10 +29,10 @@ func quantityWorld(t *testing.T, cap int, bands []QuantityBandConfig) *World {
 		"WWWWWWW",
 	}
 	cfg := completeConfig(&CityConfig{
-		Name:     "qty",
-		GridSize: 7,
-		TickMS:   100,
-		Layout:   rows,
+		Name:  "qty",
+		Width: 7, Height: 7,
+		TickMS: 100,
+		Layout: rows,
 		Legend: map[string]string{
 			"W": "water", "R": "road", "D": "depot", "K": "kitchen", "H": "house",
 		},
@@ -37,17 +47,16 @@ func quantityWorld(t *testing.T, cap int, bands []QuantityBandConfig) *World {
 			"scooter": {Capacity: cap, MaxBattery: 20, StepCost: 1, Price: 0},
 		},
 		InitialCars: []InitialCarConfig{{Class: "scooter", Name: "S1", Pos: Position{1, 2}}},
+		OrderKinds:  validKinds,
 		Orders: OrdersConfig{
-			MaxActiveOrders:         4,
-			TargetOrdersPerCustomer: 1.0,
-			RampTicks:               100,
-			MinSpawnGapTicks:        1,
-			DeadlineSlack:           3.0,
-			RewardBase:              map[string]int{"pizza": 40},
-			QuantityBands:           bands,
+			MinSpawnGapTicks: 1,
+			RewardBase:       map[string]int{"pizza": 40},
 		},
 		Charging: ChargingConfig{DepotRate: 5, ChargerRate: 2},
 	})
+	cfg.Pressure.AlphaPerMonth = float64(cfg.TicksPerMonth)
+	cfg.Pressure.Curves.TargetPerCustomer = Curve{Base: 1, Min: 1, Max: 1}
+	cfg.Pressure.Curves.DeadlineSlack = Curve{Base: 3, Min: 3, Max: 3}
 	city, err := NewCity(cfg)
 	if err != nil {
 		t.Fatalf("city: %v", err)
@@ -56,167 +65,84 @@ func quantityWorld(t *testing.T, cap int, bands []QuantityBandConfig) *World {
 	if err != nil {
 		t.Fatalf("world: %v", err)
 	}
+	if _, standard := kinds[KindStandard]; !standard {
+		delete(w.orderKindsCfg, KindStandard)
+	}
 	return w
 }
 
-var testBands = []QuantityBandConfig{
-	{MinSize: 1, MaxSize: 3, FromProgress: 0, Weight: 70},
-	{MinSize: 4, MaxSize: 10, FromProgress: 0.2, Weight: 25},
-	{MinSize: 12, MaxSize: 24, FromProgress: 0.4, Weight: 6},
-	{MinSize: 30, MaxSize: 40, FromProgress: 0.8, Weight: 8},
+func testOrderKinds() map[OrderKind]OrderKindConfig {
+	return map[OrderKind]OrderKindConfig{
+		KindStandard: {
+			Weight:  Curve{Base: 10, Min: 10, Max: 10},
+			MinSize: 1, MaxSize: 3, DeadlineMult: 1, PayMult: 1,
+		},
+		KindBulk: {
+			Mechanic: MechBulk, Weight: Curve{Base: 1, PerP: 1, Min: 1, Max: 10},
+			MinSize: 5, MaxSize: 40, DeadlineMult: 1.3, PayMult: 1,
+		},
+	}
 }
 
-// TestQuantityMayExceedTheFleet is the demand signal: a city can offer a job
-// bigger than anything in the current fleet, and the assignment path will
-// refuse it until the player upgrades. That pending order is what makes the
-// van/truck ladder a decision rather than an optional purchase.
+// Demand may exceed the fleet, but assignment must still reserve the full load.
 func TestQuantityMayExceedTheFleet(t *testing.T) {
-	w := quantityWorld(t, 4, testBands)
-	var cu Customer
-	for _, c := range w.City.Customers {
-		cu = c
+	kinds := testOrderKinds()
+	delete(kinds, KindStandard)
+	w := quantityWorld(t, 4, kinds)
+	if !w.spawnOneFor(w.City.Customers[0]) {
+		t.Fatal("bulk order did not spawn")
 	}
-	w.Tick = 40
-
-	sawOversized := false
-	for seed := uint64(0); seed < 3000; seed++ {
-		w.Seed = seed
-		q := w.rollQuantity(cu)
-		if q < 1 {
-			t.Fatalf("rolled a non-positive quantity %d", q)
-		}
-		if q > 4 {
-			sawOversized = true
-		}
+	o := w.Orders[0]
+	if o.Kind != KindBulk || o.Boxes() <= w.Cars[0].Class.Capacity {
+		t.Fatalf("bulk order = %s/%d boxes, want more than scooter capacity", o.Kind, o.Boxes())
 	}
-	if !sawOversized {
-		t.Fatal("a 4-box fleet never saw an oversized order; demand is still fleet-gated")
+	if err := w.AssignOrder(o.ID, w.Cars[0].ID); err == nil {
+		t.Fatal("oversized bulk order was assigned")
+	}
+	w.Cars[0].Class.Capacity = 40
+	if err := w.AssignOrder(o.ID, w.Cars[0].ID); err != nil {
+		t.Fatalf("upgraded fleet cannot take bulk order: %v", err)
 	}
 }
 
-// TestQuantityBandsAreProgressGated proves the escalation: a new player only
-// sees scooter-sized work, and the larger bands open as a percentage of the
-// tick ramp rather than at chapter boundaries.
-func TestQuantityBandsAreProgressGated(t *testing.T) {
-	w := quantityWorld(t, 40, testBands)
-	var cu Customer
-	for _, c := range w.City.Customers {
-		cu = c
-	}
-
-	maxAt := func(progress float64) int {
-		w.Tick = int64(progress * float64(w.ordersCfg.RampTicks))
-		biggest := 0
-		for seed := uint64(0); seed < 3000; seed++ {
+func TestBulkSizeUsesPressureBoundNotFleetCapacity(t *testing.T) {
+	kinds := testOrderKinds()
+	delete(kinds, KindStandard)
+	bulk := kinds[KindBulk]
+	bulk.SizeByP = &Curve{Base: 8, PerP: 4, Min: 8, Max: 40}
+	kinds[KindBulk] = bulk
+	w := quantityWorld(t, 4, kinds)
+	cu := w.City.Customers[0]
+	for _, tc := range []struct {
+		tick  int64
+		upper int
+	}{{0, 8}, {3, 20}, {20, 40}} {
+		w.Tick = tc.tick
+		seenUpper := false
+		for seed := uint64(0); seed < 2000; seed++ {
 			w.Seed = seed
-			if q := w.rollQuantity(cu); q > biggest {
-				biggest = q
+			kind, size, ok := w.rollOrderKind(cu)
+			if !ok || kind != KindBulk || size < bulk.MinSize || size > tc.upper {
+				t.Fatalf("tick %d: rolled %s/%d/%t, want bulk in %d..%d", tc.tick, kind, size, ok, bulk.MinSize, tc.upper)
 			}
+			seenUpper = seenUpper || size == tc.upper
 		}
-		return biggest
-	}
-
-	if got := maxAt(0); got > 3 {
-		t.Errorf("0%% ramp saw a %d-box order, want at most 3", got)
-	}
-	if got := maxAt(0.2); got < 4 || got > 10 {
-		t.Errorf("20%% ramp largest = %d, want in 4..10", got)
-	}
-	if got := maxAt(0.4); got < 12 || got > 24 {
-		t.Errorf("40%% ramp largest = %d, want in 12..24", got)
-	}
-	if got := maxAt(0.7); got > 24 {
-		t.Errorf("70%% ramp saw a %d-box truck order before the late band", got)
-	}
-	if got := maxAt(0.8); got < 30 {
-		t.Errorf("80%% ramp largest = %d, want at least 30", got)
-	}
-}
-
-// TestEarlyWeightKeepsBandsAvailableBeforeTheirGate proves the floor contract:
-// a band with a positive EarlyWeight can roll from the first tick at a small
-// share, and its full Weight still takes over at FromProgress.
-func TestEarlyWeightKeepsBandsAvailableBeforeTheirGate(t *testing.T) {
-	bands := []QuantityBandConfig{
-		{MinSize: 1, MaxSize: 3, Weight: 40},
-		{MinSize: 30, MaxSize: 40, FromProgress: 0.5, EarlyWeight: 1, Weight: 1000},
-	}
-	w := quantityWorld(t, 40, bands)
-	var cu Customer
-	for _, c := range w.City.Customers {
-		cu = c
-	}
-
-	counts := func(progress float64) (small, big int) {
-		w.Tick = int64(progress * float64(w.ordersCfg.RampTicks))
-		for seed := uint64(0); seed < 3000; seed++ {
-			w.Seed = seed
-			if q := w.rollQuantity(cu); q >= 30 {
-				big++
-			} else {
-				small++
-			}
-		}
-		return small, big
-	}
-
-	small0, big0 := counts(0)
-	if big0 == 0 {
-		t.Fatal("early_weight band never rolled at progress 0; the range is still gated")
-	}
-	if big0*20 > small0 {
-		t.Fatalf("early_weight band is %d/%d rolls at progress 0; want a rare floor, under 5%%", big0, small0+big0)
-	}
-
-	_, big1 := counts(0.5)
-	if big1 < big0*10 {
-		t.Fatalf("gate did not escalate the band: %d rolls before, %d after", big0, big1)
-	}
-}
-
-// TestQuantityBandKeepsItsFullRange proves ramp eligibility does not clamp a
-// band down to the current hold: when the 12-24 band is live it can ask for 24
-// boxes even if the player has only a scooter.
-func TestQuantityBandKeepsItsFullRange(t *testing.T) {
-	w := quantityWorld(t, 4, testBands)
-	var cu Customer
-	for _, c := range w.City.Customers {
-		cu = c
-	}
-	w.Tick = 40
-
-	biggest := 0
-	for seed := uint64(0); seed < 4000; seed++ {
-		w.Seed = seed
-		if q := w.rollQuantity(cu); q > biggest {
-			biggest = q
+		if !seenUpper {
+			t.Fatalf("tick %d never reached pressure size bound %d", tc.tick, tc.upper)
 		}
 	}
-	if biggest <= 4 || biggest > 24 {
-		t.Fatalf("largest 12-24 band roll = %d, want in 5..24", biggest)
-	}
-}
-
-// TestNoBandsMeansOneBox keeps a map without a quantity table behaving exactly
-// as it did before quantities existed.
-func TestNoBandsMeansOneBox(t *testing.T) {
-	w := quantityWorld(t, 40, nil)
-	var cu Customer
-	for _, c := range w.City.Customers {
-		cu = c
-	}
-	for tick := int64(0); tick < 200; tick++ {
-		w.Tick = tick
-		if q := w.rollQuantity(cu); q != 1 {
-			t.Fatalf("quantity = %d with no bands, want 1", q)
-		}
+	// A curve below min_size collapses the range to the configured minimum.
+	bulk.SizeByP = &Curve{Base: 1, Min: 1, Max: 1}
+	w.orderKindsCfg[KindBulk] = bulk
+	if _, size, ok := w.rollOrderKind(cu); !ok || size != bulk.MinSize {
+		t.Fatalf("size below minimum: got %d/%t", size, ok)
 	}
 }
 
 // TestBulkRewardIsSublinear is the economic guard. Linear pay per box makes
 // bulk strictly better, which turns "which order do I take?" into a non-question.
 func TestBulkRewardIsSublinear(t *testing.T) {
-	w := quantityWorld(t, 40, testBands)
+	w := quantityWorld(t, 40, testOrderKinds())
 	kitchen, customer := Position{2, 2}, Position{5, 2}
 
 	one := w.rewardFor("pizza", kitchen, customer, 1)
@@ -284,22 +210,17 @@ func TestBoxLoadTracksPickupAndDropoff(t *testing.T) {
 	}
 }
 
-// TestShippedCitiesDoNotAskForWhatTheStartingFleetCannotCarry holds every shipped
-// city to the rule the truck band already followed: a band whose smallest order
-// does not fit the starting cars must not be in the draw before its gate.
-//
-// The cities start with one scooter (4 boxes) and $0, and a van costs $600. An
-// early_weight on the 5 to 10 or 13 to 24 box band let an order of that size roll
-// in the first 400 ticks, when nothing that could carry it could yet be bought
-// inside its 25 to 35 tick window, so it could only expire (about one run in
-// two). Both gates sit after the point a good run has earned a van's price.
 func TestShippedCitiesDoNotAskForWhatTheStartingFleetCannotCarry(t *testing.T) {
 	paths, err := filepath.Glob(filepath.Join("..", "..", "maps", "*.json"))
 	if err != nil || len(paths) == 0 {
 		t.Fatalf("no shipped cities found: %v", err)
 	}
 	for _, path := range paths {
-		_, cfg, err := CityFromFile(path)
+		city, cfg, err := CityFromFile(path)
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		w, err := NewWorldSeeded(city, cfg, 1)
 		if err != nil {
 			t.Fatalf("%s: %v", path, err)
 		}
@@ -307,10 +228,13 @@ func TestShippedCitiesDoNotAskForWhatTheStartingFleetCannotCarry(t *testing.T) {
 		for _, c := range cfg.InitialCars {
 			startCap = max(startCap, cfg.CarClasses[c.Class].Capacity)
 		}
-		for _, b := range cfg.Orders.QuantityBands {
-			if b.MinSize > startCap && b.EarlyWeight != 0 {
-				t.Errorf("%s: band %d-%d boxes has early_weight %d but the starting fleet carries %d",
-					filepath.Base(path), b.MinSize, b.MaxSize, b.EarlyWeight, startCap)
+		for kind, settings := range cfg.OrderKinds {
+			if settings.Weight.At(w.Pressure()) <= 0 || !w.kindEligible(kind, settings, w.City.Customers[0]) {
+				continue
+			}
+			if settings.MaxSize > startCap {
+				t.Errorf("%s: opening kind %s allows %d boxes but starting fleet carries %d",
+					filepath.Base(path), kind, settings.MaxSize, startCap)
 			}
 		}
 	}

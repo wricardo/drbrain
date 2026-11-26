@@ -1,9 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/stores';
 	import { onMount } from 'svelte';
-	import { initTheme } from '$lib/motor/stores/theme';
-	import { applyTheme } from '$lib/motor/theme';
-	import ThemeToggle from '$lib/motor/components/ThemeToggle.svelte';
 	import ClaimBanner from '$lib/motor/components/ClaimBanner.svelte';
 
 	import GameNav from '@drbrain/ui/components/GameNav.svelte';
@@ -35,20 +32,17 @@
 	}
 
 
-	// Loads the saved theme and follows the OS setting while the choice is System.
-	// Dark mode belongs to Motor only: every other game is light, so reset the
-	// document when this layout is torn down (navigating out of /motor).
 	onMount(() => {
-		const stop = initTheme();
+		// The header and footer live outside this div, so the green brand tokens are set on <html>.
+		document.documentElement.setAttribute('data-game', 'motor');
 		return () => {
-			stop();
-			applyTheme('light');
+			document.documentElement.removeAttribute('data-game');
 		};
 	});
 </script>
 
 <div class="suite-game" data-game="motor">
-	<GameNav {game} tabs={navItems} active={(href) => isActive(href, $page.url.pathname)}><ThemeToggle /></GameNav>
+	<GameNav {game} tabs={navItems} active={(href) => isActive(href, $page.url.pathname)} />
 	<ClaimBanner />
 	{@render children()}
 </div>

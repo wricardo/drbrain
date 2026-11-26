@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from './api';
-import { defaultSelection, sessionLabel } from './analytics';
+import { MAX_SESSIONS, selectionFromParam, sessionLabel } from './analytics';
+import { formatDuration } from './analytics-format';
 
 function save(id: string, overrides: Partial<SessionSummary> = {}): SessionSummary {
 	return {
@@ -38,21 +39,18 @@ describe('analytics labels', () => {
 		).toBe('Van rush');
 	});
 
-	it('prefers progressed sessions and caps the default overlay', () => {
-		const saves = [
-			save('empty-1'),
-			save('played-1', { tick: 40, money: 100 }),
-			save('played-2', { tick: 10, money: 5 }),
-			save('played-3', { tick: 20 }),
-			save('played-4', { tick: 30 }),
-			save('played-5', { tick: 50 }),
-			save('played-6', { tick: 60 })
-		];
-		expect(defaultSelection(saves, 3)).toEqual(['played-1', 'played-2', 'played-3']);
+	it('selects nothing without a sessions parameter', () => {
+		expect(selectionFromParam(null)).toEqual([]);
+		expect(selectionFromParam('')).toEqual([]);
 	});
 
-	it('falls back to the newest saves when everything is at tick 0', () => {
-		expect(defaultSelection([save('a'), save('b')], 1)).toEqual(['a']);
+	it('parses the sessions parameter, ignoring blanks and duplicates', () => {
+		expect(selectionFromParam(' a, b ,,a,c ')).toEqual(['a', 'b', 'c']);
+	});
+
+	it('caps the parsed selection', () => {
+		expect(selectionFromParam('a,b,c,d', 2)).toEqual(['a', 'b']);
+		expect(selectionFromParam('a,b,c,d,e,f,g')).toHaveLength(MAX_SESSIONS);
 	});
 });
 
@@ -62,5 +60,49 @@ describe('analytics chart coverage', () => {
 		const metrics = [...OVERVIEW_CHARTS, ...ORDER_CHARTS, ...MONEY_CHARTS].map((c) => c.metric);
 		expect([...metrics].sort()).toEqual(Object.keys(emptyMetrics()).sort());
 		expect(new Set(metrics).size).toBe(metrics.length);
+	});
+});
+
+describe('analytics headings', () => {
+	it('sums counters but takes the highest latest value for levels', async () => {
+		const { latestSeriesMax, latestSeriesTotal, latestSeriesValue } = await import('./analytics');
+		const series = (a: number, b: number) => [
+			{ sessionId: 's1', cityId: 'city', points: [{ tick: 1, value: a }] },
+			{ sessionId: 's2', cityId: 'city', points: [{ tick: 1, value: b }] }
+		];
+		const total = {
+			metric: 'DELIVERIES' as const,
+			id: 'deliveries',
+			title: 'Deliveries',
+			description: ''
+		};
+		const level = { ...total, id: 'streak', metric: 'STREAK' as const, level: true };
+		expect(latestSeriesTotal(series(3, 4))).toBe(7);
+		expect(latestSeriesMax(series(3, 4))).toBe(4);
+		expect(latestSeriesValue(total, series(3, 4))).toBe(7);
+		expect(latestSeriesValue(level, series(3, 4))).toBe(4);
+	});
+
+	it('marks every per-tick level chart, and no cumulative counter', async () => {
+		const { MONEY_CHARTS, ORDER_CHARTS, OVERVIEW_CHARTS } = await import('./analytics');
+		const levels = [...OVERVIEW_CHARTS, ...ORDER_CHARTS, ...MONEY_CHARTS]
+			.filter((c) => c.level)
+			.map((c) => c.metric)
+			.sort();
+		expect(levels).toEqual(['MONEY', 'ORDERS_CARRYING', 'ORDERS_OPEN', 'ORDERS_UNASSIGNED', 'REPUTATION', 'STREAK']);
+	});
+});
+
+describe('formatDuration', () => {
+	it('formats seconds, minutes and hours compactly', () => {
+		expect(formatDuration(0)).toBe('0s');
+		expect(formatDuration(45.4)).toBe('45s');
+		expect(formatDuration(65)).toBe('1m 05s');
+		expect(formatDuration(3600)).toBe('1h 00m');
+		expect(formatDuration(7325)).toBe('2h 02m');
+	});
+
+	it('never shows a negative duration', () => {
+		expect(formatDuration(-12)).toBe('0s');
 	});
 });

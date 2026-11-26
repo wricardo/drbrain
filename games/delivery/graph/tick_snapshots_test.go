@@ -11,19 +11,19 @@ import (
 	"github.com/wricardo/drbrain/platform/pgdb/pgtest"
 )
 
-// newSnapshotServer wires a manager with the tick log enabled and returns the
-// live session so a test can advance the world directly.
+// newSnapshotServer wires a manager and returns the live session so a test can
+// advance the world directly.
 func newSnapshotServer(t *testing.T) (*httptest.Server, *session.Session) {
 	t.Helper()
 	pool := pgtest.Pool(t)
 	cat := newCityCatalog(t, pool)
-	mgr, err := session.NewManagerWithOptions(cat, pool, session.ManagerOptions{TickSnapshots: 50})
+	mgr, err := session.NewManager(cat, pool)
 	if err != nil {
 		t.Fatalf("manager: %v", err)
 	}
 	t.Cleanup(func() { _ = mgr.Close() })
 
-	sess, _, err := mgr.Create("snap-gql", 3, "", "city")
+	sess, _, err := mgr.Create("snap-gql", 3, "", "city", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -40,12 +40,13 @@ func newSnapshotServer(t *testing.T) (*httptest.Server, *session.Session) {
 
 // tickSnapshotJSON is the wire shape of one frame.
 type tickSnapshotJSON struct {
-	SessionID  string
-	Tick       int
-	RecordedAt time.Time
-	Money      int
-	Reputation float64
-	Cars       []struct {
+	SessionID       string
+	Tick            int
+	RecordedAt      time.Time
+	DurationSeconds int
+	Money           int
+	Reputation      float64
+	Cars            []struct {
 		ID      string
 		X       int
 		Y       int
@@ -55,6 +56,15 @@ type tickSnapshotJSON struct {
 		ID    string
 		State string
 	}
+	City struct {
+		Name   string
+		Width  int
+		Height int
+		Rows   []string
+	}
+	Closures []struct {
+		ID string
+	}
 }
 
 const tickSnapshotsQuery = `query ($sessionId: ID!, $fromTick: Int, $toTick: Int, $afterTick: Int, $limit: Int) {
@@ -62,10 +72,13 @@ const tickSnapshotsQuery = `query ($sessionId: ID!, $fromTick: Int, $toTick: Int
 		sessionId
 		tick
 		recordedAt
+		durationSeconds
 		money
 		reputation
 		cars { id x y battery }
 		orders { id state }
+		city { name width height rows }
+		closures { id }
 	}
 }`
 
@@ -119,6 +132,20 @@ func TestTickSnapshotsQuery(t *testing.T) {
 	if first.Cars[0].ID == "" || first.Cars[0].Battery < 0 {
 		t.Fatalf("car = %+v", first.Cars[0])
 	}
+	if first.City.Name == "" || first.City.Width <= 0 || len(first.City.Rows) != first.City.Height {
+		t.Fatalf("frame city = %+v", first.City)
+	}
+	if first.City.Rows[0] == "" {
+		t.Fatal("frame city has empty rows")
+	}
+	if first.DurationSeconds != 0 {
+		t.Fatalf("first frame duration = %d, want 0", first.DurationSeconds)
+	}
+	for i := 1; i < len(rows); i++ {
+		if rows[i].DurationSeconds < rows[i-1].DurationSeconds {
+			t.Fatalf("durations went backwards at tick %d", rows[i].Tick)
+		}
+	}
 
 	// Inclusive tick window.
 	rows = readSnapshots(t, ts, map[string]any{"sessionId": sess.ID, "fromTick": 2, "toTick": 4})
@@ -147,6 +174,61 @@ func TestTickSnapshotsQuery(t *testing.T) {
 		res := query(t, ts, tickSnapshotsQuery, vars)
 		if len(res.Errors) == 0 {
 			t.Fatalf("args %v were accepted", vars)
+		}
+	}
+}
+
+// TestTickDurationsQuery covers the analytics timing series end to end: one
+// point per recorded tick, anchored at tick 0, with seconds since the first
+// frame as the value.
+func TestTickDurationsQuery(t *testing.T) {
+	ts, sess := newSnapshotServer(t)
+	if err := sess.Save(); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+
+	const q = `query ($ids: [ID!]) {
+		tickDurations(ids: $ids) {
+			sessionId cityId points { tick value }
+		}
+	}`
+	var out struct {
+		TickDurations []struct {
+			SessionID string
+			CityID    string
+			Points    []struct {
+				Tick  int
+				Value float64
+			}
+		}
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		res := query(t, ts, q, map[string]any{"ids": []string{sess.ID}})
+		if len(res.Errors) > 0 {
+			t.Fatalf("tickDurations: %v", res.Errors)
+		}
+		if err := json.Unmarshal(res.Data, &out); err != nil {
+			t.Fatal(err)
+		}
+		if len(out.TickDurations) == 1 && len(out.TickDurations[0].Points) == 6 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(out.TickDurations) != 1 {
+		t.Fatalf("series = %+v, want one session", out.TickDurations)
+	}
+	series := out.TickDurations[0]
+	if series.SessionID != sess.ID || series.CityID != "city" {
+		t.Fatalf("series identity = %+v", series)
+	}
+	for want, point := range series.Points {
+		if point.Tick != want {
+			t.Fatalf("point %d tick = %d, want %d", want, point.Tick, want)
+		}
+		if point.Value < 0 {
+			t.Fatalf("point %d value = %v, want >= 0", want, point.Value)
 		}
 	}
 }

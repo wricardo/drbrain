@@ -122,7 +122,7 @@
 		>
 			{#each { length: height } as _, y (y)}
 				{#each { length: width } as __, x (x)}
-					<rect x={x * CELL} y={y * CELL} width={CELL} height={CELL} fill={(x + y) % 2 === 0 ? '#eef2ff' : '#e0e7ff'} />
+					<rect x={x * CELL} y={y * CELL} width={CELL} height={CELL} fill={(x + y) % 2 === 0 ? 'var(--board-tile-a)' : 'var(--board-tile-b)'} />
 				{/each}
 			{/each}
 
@@ -132,26 +132,26 @@
 					{@const kind = tileKind(glyph)}
 					{#if kind !== 'void'}
 						<g aria-hidden="true" data-testid="tile-{kind}">
-							<rect x={x * CELL + 3} y={y * CELL + 3} width={CELL - 6} height={CELL - 6} rx="9" fill="#cbd5e1" stroke="#94a3b8" stroke-width="1.5" />
-							<rect x={x * CELL + 7} y={y * CELL + 7} width={CELL - 22} height="6" rx="3" fill="#f1f5f9" opacity="0.8" />
+							<rect x={x * CELL + 3} y={y * CELL + 3} width={CELL - 6} height={CELL - 6} rx="9" fill="var(--board-wall)" stroke="var(--board-wall-edge)" stroke-width="1.5" />
+							<rect x={x * CELL + 7} y={y * CELL + 7} width={CELL - 22} height="6" rx="3" fill="var(--board-wall-shine)" opacity="0.8" />
 							{#if kind === 'start'}
-								<circle cx={cx(x)} cy={cy(y)} r="12" fill="none" stroke="#4f46e5" stroke-width="3" />
-								<text x={cx(x)} y={cy(y) + 5.5} text-anchor="middle" font-size="15" font-weight="800" fill="#312e81">S</text>
+								<circle cx={cx(x)} cy={cy(y)} r="12" fill="none" stroke="var(--board-start)" stroke-width="3" />
+								<text x={cx(x)} y={cy(y) + 5.5} text-anchor="middle" font-size="15" font-weight="800" fill="var(--board-start-ink)">S</text>
 							{:else if kind === 'finish'}
 								<Cookie cx={cx(x)} cy={cy(y)} r={13} />
 							{:else if kind === 'up'}
 								<polygon
 									points="{cx(x)},{cy(y) - 12} {cx(x) + 11},{cy(y) + 8} {cx(x) - 11},{cy(y) + 8}"
-									fill="#2563eb"
-									stroke="#fff"
+									fill="var(--board-up)"
+									stroke="var(--board-miner-outline)"
 									stroke-width="2"
 									stroke-linejoin="round"
 								/>
 							{:else if kind === 'down'}
 								<polygon
 									points="{cx(x)},{cy(y) + 12} {cx(x) + 11},{cy(y) - 8} {cx(x) - 11},{cy(y) - 8}"
-									fill="#e11d48"
-									stroke="#fff"
+									fill="var(--board-down)"
+									stroke="var(--board-miner-outline)"
 									stroke-width="2"
 									stroke-linejoin="round"
 								/>
@@ -186,7 +186,7 @@
 			{/each}
 
 			{#each trail as p (`${p.x},${p.y}`)}
-				<circle cx={cx(p.x)} cy={cy(p.y)} r="5" fill="#6366f1" opacity="0.35" aria-hidden="true" />
+				<circle cx={cx(p.x)} cy={cy(p.y)} r="5" fill="var(--board-trail)" opacity="var(--board-trail-opacity)" aria-hidden="true" />
 			{/each}
 
 			{#each taps as t (t.d)}
@@ -197,7 +197,7 @@
 					width={CELL}
 					height={CELL}
 					rx="9"
-					fill="#6366f1"
+					fill="var(--board-trail)"
 					fill-opacity="0.001"
 					class="tap"
 					data-testid="tap-{t.d.toLowerCase()}"
@@ -214,7 +214,7 @@
 						height={CELL - 4}
 						rx="8"
 						fill="none"
-						stroke="#e11d48"
+						stroke="var(--board-bump)"
 						stroke-width="3"
 						aria-hidden="true"
 						data-testid="bump"
@@ -225,8 +225,8 @@
 						<g style="transform: rotate({angle}deg); transition: transform 120ms ease-out">
 							<polygon
 								points="0,-15 12,12 0,6 -12,12"
-								fill="#4338ca"
-								stroke="#fff"
+								fill="var(--board-miner)"
+								stroke="var(--board-miner-outline)"
 								stroke-width="2"
 								stroke-linejoin="round"
 								transform={onStairs ? 'scale(0.7)' : undefined}

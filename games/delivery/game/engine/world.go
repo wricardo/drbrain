@@ -12,20 +12,12 @@ import (
 // tick (resolving queued moves, charging). Nothing else mutates the world,
 // which keeps simulation reproducible.
 //
-// Reproducibility rests on a derived, not stored, model: closures and order
-// jitter are pure functions of (seed, tick, chapter). w.closures is only a
-// cache of what has been announced — ExportState does not save it, and
-// ImportState calls rebuildClosures to re-derive the window around the restored
-// tick. A save taken during street works therefore reloads with the same
-// closure on the same tiles and stays in step, and a replay from the seed
-// reaches the same streets on the same ticks. Verified at tick 802:
-// cl_801 on [(15,2) (15,3) (15,4)] on both sides, identical one tick later.
-//
-// Because the derivation consults reachability (closureIsSafe), fog is an input
-// to it: two worlds with different revealed areas can derive different closures
-// at the same tick, which matters when comparing a probe's results.
+// Disruptions are derived from the seed, historical tier/build decisions and
+// window clock. Their transient caches are rebuilt on load; accepted contracts
+// and player builds are saved decisions. A replay must not consult today's
+// mutable topology to redraw an already-announced disruption.
 type World struct {
-	// City is the session's terrain and static entities. Scheduled growth
+	// City is the session's terrain and static entities. Applying a tier
 	// mutates it (revealing districts, rewriting tiles); the source CityConfig
 	// is never changed.
 	City *City
@@ -36,10 +28,35 @@ type World struct {
 
 	// carClasses is the catalogue this world was built from, so buying a car
 	// does not need the original config.
-	carClasses map[string]CarClassConfig
+	carClasses   map[string]CarClassConfig
+	routeCache   routeMemo
+	topoVersion  uint64
+	ascensionCfg *AscensionConfig
+	ascension    ascensionState
 
 	// Tick is the number of ticks advanced so far. It starts at 0.
 	Tick int64
+
+	// Mode is how this run treats failure; see Mode. Set at tick 0 only.
+	Mode Mode
+
+	// RunOver is true once the run has ended; EndReason is one of the End*
+	// constants and EndTick the tick it ended on. A finished world never
+	// advances and rejects every mutation with ErrRunOver.
+	RunOver   bool
+	EndReason string
+	EndTick   int64
+
+	// FinalScore is the score frozen when the run ended. It is saved, because
+	// the score reads the fleet and the ledger as they stood at EndRun and a
+	// later recompute after any change to those rules would silently rewrite
+	// history. Score() returns it once RunOver.
+	FinalScore int
+
+	// startMoney is the map's opening balance. The score's cash term is a
+	// delta from it, not the absolute balance: starting money is capital, not
+	// an achievement.
+	startMoney int
 
 	// Paused stops Advance from doing anything. Commands are still accepted
 	// while paused so a player can set up a move before resuming.
@@ -52,9 +69,8 @@ type World struct {
 	// NextCarSeq is the counter behind generated car ids.
 	NextCarSeq int
 
-	// PlacedChargers are the chargers the player bought with BuyCharger. They
-	// are saved because, unlike growth chargers, nothing can re-derive them.
-	PlacedChargers []ChargerConfig
+	// Builds are saved player decisions, replayed after tier effects on restore.
+	Builds []Build
 
 	// Orders holds every order ever raised this session, in creation order.
 	Orders []*Order
@@ -76,11 +92,51 @@ type World struct {
 	// ordersCfg is the pacing/economy table this world was built with.
 	ordersCfg OrdersConfig
 
-	// closuresCfg is the street-works pacing table.
-	closuresCfg ClosureConfig
+	// pressureCfg drives all intensity curves from tier and time in tier.
+	pressureCfg          PressureConfig
+	reputationCfg        *ReputationConfig
+	calendarCfg          *CalendarConfig
+	economyCfg           *EconomyConfig
+	creditCfg            *CreditConfig
+	automationCfg        *AutomationConfig
+	proceduralCfg        *ProceduralConfig
+	orderKindsCfg        map[OrderKind]OrderKindConfig
+	authoredTierCount    int
+	proceduralWidth      int
+	proceduralHeight     int
+	proceduralBase       *City
+	infrastructureCfg    *InfrastructureConfig
+	contractsCfg         *ContractsConfig
+	contractsBaseCity    *City
+	Contracts            []Contract
+	contractOffers       []ContractOffer
+	contractOfferMonth   int64
+	disruptionsCfg       *DisruptionsConfig
+	disruptionBase       *City
+	disruptions          []Disruption
+	disruptionWindow     int64
+	disruptionCacheValid bool
+	disruptionBuildCount int
+	disruptionTierCount  int
+	disruptionCaps       disruptionCapState
+	// Licenses records one-time automation purchases.
+	Licenses          map[string]bool
+	Rules             []DispatchRule
+	NextRuleSeq       int
+	customerDistricts map[string]string
+	districtNames     []string
+	districtCustomers map[string][]string
+	districtWindows   map[string]OutcomeWindow
+	globalWindow      OutcomeWindow
+
+	satisfactionCfg *SatisfactionConfig
+	// Missing entries use the starting satisfaction, including customers
+	// introduced by later tiers. Both maps are saved relationship history.
+	satisfaction map[string]float64
+	churnedUntil map[string]int64
 
 	// closures holds the closures that have started and not yet expired.
-	// They are re-derived from (seed, tick, chapter) rather than read from a
+	// They are re-derived from (seed, tick, tier) rather than read from a
 	// save, so this slice is a cache of what has already been announced, not
 	// authoritative game state.
 	closures []Closure
@@ -97,24 +153,29 @@ type World struct {
 	// maxReputation is the top of the reputation scale.
 	maxReputation float64
 
-	// maxChapter caps the chapter index used by tuning tables.
-	maxChapter int
-
 	// autosaveTicks is how many ticks may pass between background saves.
 	autosaveTicks int64
 
-	// growth is the city's expansion schedule, copied from the config at
-	// construction so a running world never reads back from the CityConfig.
-	growth []GrowthConfig
+	// tiers is the progression ladder, copied from the config at construction
+	// so a running world never reads back from the CityConfig.
+	tiers []TierConfig
 
-	// growthApplied is how many stages at the head of growth have applied. It is
-	// derived, not saved: ImportState replays every stage whose tick has been
-	// reached, so a reload lands on the same city without a second source of
-	// truth in the save file.
-	growthApplied int
+	// TierLog is the tiers applied so far, in order. It is SAVED (C3): whether
+	// a tier was bought or forced, and when, cannot be derived from the tick
+	// now that the player can pull tiers forward.
+	TierLog []TierApplied
 
-	// buyableClasses is the car classes licensed by growth stages so far. Also
-	// derived from the replayed schedule; it gates requires_grant classes only.
+	// tierEligibleSince is the tick the next tier first became eligible, or -1.
+	// It is the council's clock. Eligibility depends on history (deliveries,
+	// reputation), so it is saved rather than re-derived.
+	tierEligibleSince int64
+
+	// unlocked is the mechanics unlocked by applied tiers; derived from the
+	// tier log on import.
+	unlocked map[Mechanic]bool
+
+	// buyableClasses is the car classes licensed by tiers so far. Also
+	// derived from the replayed tier log; it gates requires_grant classes only.
 	buyableClasses map[string]bool
 
 	// Events accumulates what happened, newest last, for the player's feed.
@@ -129,7 +190,8 @@ type World struct {
 	// tickHook, when set, runs once after every completed tick. The session
 	// installs it to record a per-tick snapshot without teaching the engine
 	// about storage; production sessions leave it nil.
-	tickHook func()
+	tickHook    func()
+	outcomeHook func(Outcome)
 }
 
 // Event is one thing that happened in the world, for the client feed.
@@ -147,19 +209,40 @@ type Event struct {
 
 // Event type names.
 const (
-	EventBlocked       = "car_blocked"
-	EventCharged       = "car_charged"
-	EventStranded      = "car_stranded"
-	EventBoughtCar     = "car_bought"
-	EventBoughtCharger = "charger_bought"
-	EventSoldCar       = "car_sold"
-	EventPickedUp      = "order_picked_up"
-	EventDelivered     = "order_delivered"
-	EventExpired       = "order_expired"
-	EventSpawned       = "order_spawned"
-	EventGrowth        = "city_growth"
-	EventClosure       = "closure_started"
-	EventClosureEnd    = "closure_ended"
+	EventBlocked             = "car_blocked"
+	EventTowed               = "car_towed"
+	EventStranded            = "car_stranded"
+	EventBoughtCar           = "car_bought"
+	EventBoughtCharger       = "charger_bought"
+	EventSoldCar             = "car_sold"
+	EventPickedUp            = "order_picked_up"
+	EventDelivered           = "order_delivered"
+	EventExpired             = "order_expired"
+	EventSpoiled             = "order_spoiled"
+	EventBatchBonus          = "batch_bonus"
+	EventTransfer            = "order_transferred"
+	EventDeclined            = "order_declined"
+	EventTier                = "tier_applied"
+	EventTierForced          = "tier_forced"
+	EventTierWarning         = "tier_warning"
+	EventRunOver             = "run_over"
+	EventCustomerChurned     = "customer_churned"
+	EventCustomerReturned    = "customer_returned"
+	EventCustomerWonBack     = "customer_won_back"
+	EventOperatingBill       = "operating_bill"
+	EventInterest            = "interest_charged"
+	EventBankruptcyWarning   = "bankruptcy_warning"
+	EventAutopilotStuck      = "autopilot_stuck"
+	EventLicenseBought       = "license_bought"
+	EventDispatcherRule      = "dispatcher_rule_changed"
+	EventBuiltInfrastructure = "infrastructure_built"
+	EventContractAccepted    = "contract_accepted"
+	EventContractSettled     = "contract_settled"
+	EventContractOffered     = "contract_offered"
+	EventContractPenalty     = "contract_penalty"
+	EventDisruptionAnnounced = "disruption_announced"
+	EventDisruptionStarted   = "disruption_started"
+	EventDisruptionEnded     = "disruption_ended"
 )
 
 // NewWorld builds a world with the fixed default seed, for tests and tooling
@@ -190,22 +273,111 @@ func NewWorldSeeded(city *City, cfg *CityConfig, seed uint64) (*World, error) {
 	if err := cfg.validateRewardCoverage(); err != nil {
 		return nil, err
 	}
+	return newWorld(city, cfg, seed, true)
+}
+
+// NewWorldRestore builds a world for an already-validated city config, e.g.
+// replaying a recorded frame or loading a save. It skips the tier-schedule
+// reachability proof, which clones and floods the whole city once per tier and
+// dominates the cost of rebuilding a world; that proof already ran when the
+// session was created and cannot change for an immutable config.
+//
+// Callers must not use it for untrusted configs: NewWorldSeeded is the
+// validation gate.
+func NewWorldRestore(city *City, cfg *CityConfig, seed uint64) (*World, error) {
+	if err := cfg.validate(); err != nil {
+		return nil, err
+	}
+	return newWorld(city, cfg, seed, false)
+}
+
+func newWorld(city *City, cfg *CityConfig, seed uint64, validateSchedule bool) (*World, error) {
 	w := &World{
-		City:           city,
-		Speed:          1,
-		carClasses:     cfg.CarClasses,
-		Ledger:         newStartLedger(cfg),
-		Seed:           seed,
-		ordersCfg:      cfg.Orders,
-		closuresCfg:    *cfg.Closures,
-		fleet:          *cfg.Fleet,
-		ticksPerMonth:  int64(cfg.TicksPerMonth),
-		maxEvents:      cfg.MaxEvents,
-		maxReputation:  cfg.MaxReputation,
-		maxChapter:     cfg.MaxChapter,
-		autosaveTicks:  int64(cfg.AutosaveTicks),
-		growth:         append([]GrowthConfig(nil), cfg.Growth...),
-		buyableClasses: map[string]bool{},
+		City:              city,
+		Speed:             1,
+		Mode:              ModeStandard,
+		carClasses:        make(map[string]CarClassConfig, len(cfg.CarClasses)),
+		Ledger:            newStartLedger(cfg),
+		startMoney:        cfg.StartMoney,
+		Seed:              seed,
+		ordersCfg:         cfg.Orders,
+		pressureCfg:       cfg.Pressure,
+		fleet:             *cfg.Fleet,
+		ticksPerMonth:     int64(cfg.TicksPerMonth),
+		maxEvents:         cfg.MaxEvents,
+		maxReputation:     cfg.MaxReputation,
+		autosaveTicks:     int64(cfg.AutosaveTicks),
+		tiers:             append([]TierConfig(nil), cfg.Tiers...),
+		buyableClasses:    map[string]bool{},
+		unlocked:          map[Mechanic]bool{},
+		tierEligibleSince: -1,
+	}
+	for name, class := range cfg.CarClasses {
+		class.RestrictedTerrain = append([]string(nil), class.RestrictedTerrain...)
+		class.PeakBannedDistricts = append([]string(nil), class.PeakBannedDistricts...)
+		w.carClasses[name] = class
+	}
+	w.ascensionCfg = cloneAscensionConfig(cfg.Ascension)
+	w.infrastructureCfg = cloneInfrastructureConfig(cfg.Infrastructure)
+	w.disruptionsCfg = cloneDisruptionsConfig(cfg.Disruptions)
+	w.contractOfferMonth = -1
+	if cfg.Contracts != nil {
+		settings := *cfg.Contracts
+		w.contractsCfg = &settings
+	}
+	if cfg.Contracts != nil || cfg.Disruptions != nil || cfg.Procedural != nil {
+		// Historical schedules and district recipes share an immutable baseline.
+		baseline := city.Clone()
+		w.contractsBaseCity, w.disruptionBase, w.proceduralBase = baseline, baseline, baseline
+	}
+	if cfg.Satisfaction != nil {
+		settings := *cfg.Satisfaction
+		w.satisfactionCfg = &settings
+	}
+	if cfg.Reputation != nil {
+		settings := *cfg.Reputation
+		w.reputationCfg = &settings
+	}
+	if cfg.Calendar != nil {
+		settings := *cfg.Calendar
+		settings.DemandCurve = append([][2]float64(nil), cfg.Calendar.DemandCurve...)
+		w.calendarCfg = &settings
+	}
+	if cfg.Economy != nil {
+		settings := *cfg.Economy
+		w.economyCfg = &settings
+	}
+	if cfg.Credit != nil {
+		settings := *cfg.Credit
+		w.creditCfg = &settings
+	}
+	if cfg.Automation != nil {
+		settings := *cfg.Automation
+		w.automationCfg = &settings
+	}
+	if cfg.Procedural != nil {
+		settings := *cfg.Procedural
+		w.proceduralCfg = &settings
+	}
+	w.authoredTierCount = len(cfg.Tiers)
+	w.proceduralWidth, w.proceduralHeight = cfg.Width, cfg.Height
+	for _, tier := range cfg.Tiers {
+		for _, effect := range tier.Effects {
+			if effect.Type == EffectGrowGrid {
+				w.proceduralWidth = max(w.proceduralWidth, effect.Width)
+				w.proceduralHeight = max(w.proceduralHeight, effect.Height)
+			}
+		}
+	}
+	w.Licenses = map[string]bool{}
+	w.NextRuleSeq = 1
+	w.orderKindsCfg = make(map[OrderKind]OrderKindConfig, len(cfg.OrderKinds))
+	for kind, rule := range cfg.OrderKinds {
+		if rule.SizeByP != nil {
+			curve := *rule.SizeByP
+			rule.SizeByP = &curve
+		}
+		w.orderKindsCfg[kind] = rule
 	}
 	w.spawn.NextEligibleTick = map[string]int64{}
 
@@ -234,19 +406,33 @@ func NewWorldSeeded(city *City, cfg *CityConfig, seed uint64) (*World, error) {
 		w.Cars = append(w.Cars, car)
 	}
 	w.NextCarSeq = len(cfg.InitialCars) + 1
-	if err := w.validateGrowthSchedule(); err != nil {
+	if validateSchedule {
+		if err := w.validateTierSchedule(); err != nil {
+			return nil, err
+		}
+	}
+	// Tier 0 is the free starting rung: it applies at tick 0, before anyone
+	// can act, and is part of the log like every other tier.
+	if len(w.tiers) > 0 {
+		if err := w.applyTier(0, tierApplyOpts{quiet: true}); err != nil {
+			return nil, err
+		}
+	}
+	w.rebuildCustomerDistricts()
+	w.Ledger.Reputation = w.maxReputation * w.reputationSettings().InitialRate
+	w.Ledger.ReputationEntries[0].Delta = w.Ledger.Reputation
+	w.Ledger.ReputationEntries[0].Balance = w.Ledger.Reputation
+	if err := w.ensureNextProceduralTier(); err != nil {
 		return nil, err
 	}
+	w.rebuildDisruptions()
 	return w, nil
 }
 
-// newStartLedger is the opening ledger: the map's starting money and full
-// standing. A fleet starts at the top of the reputation scale
-// (max_reputation, 5 on the shipped maps), so the first deliveries pay in full
-// and every expiry or late dropoff spends the standing the pay ladder reads.
+// newStartLedger creates the opening cash and service aggregate.
 func newStartLedger(cfg *CityConfig) *Ledger {
 	l := NewLedger(cfg.StartMoney)
-	l.Reputation = cfg.MaxReputation
+	l.Reputation = cfg.MaxReputation * 0.9
 	l.ReputationEntries = append(l.ReputationEntries, ReputationEntry{
 		Seq:     0,
 		Tick:    0,
@@ -273,6 +459,11 @@ func (w *World) MaxEvents() int { return w.maxEvents }
 // subject to the same lock the caller holds. It must be quick and must not
 // mutate the world; nil removes it.
 func (w *World) SetTickHook(fn func()) { w.tickHook = fn }
+
+// SetOutcomeHook observes terminal transitions at their actual tick. Tooling
+// may classify service by calendar phase without retaining or rescanning orders.
+// The callback must not mutate the world; nil removes it.
+func (w *World) SetOutcomeHook(fn func(Outcome)) { w.outcomeHook = fn }
 
 // AutosaveTicks returns how many world ticks may pass between background saves.
 func (w *World) AutosaveTicks() int64 { return w.autosaveTicks }
@@ -314,12 +505,18 @@ const MaxQueuedMoves = 64
 // to). The two early exits are caller bugs or contract limits: an unknown car
 // or direction, and a full queue.
 func (w *World) QueueMove(carID string, dir Direction) error {
+	if err := w.guard(); err != nil {
+		return err
+	}
 	car, ok := w.Car(carID)
 	if !ok {
 		return fmt.Errorf("%w %q", ErrNoCar, carID)
 	}
 	if !dir.Valid() {
 		return fmt.Errorf("bad direction %q", dir)
+	}
+	if car.AutoRun || len(car.Stops) > 0 {
+		cancelAutomation(car)
 	}
 	if car.pendingMoveCount() >= MaxQueuedMoves {
 		return fmt.Errorf("%w: %d steps already queued", ErrMoveQueueFull, MaxQueuedMoves)
@@ -336,11 +533,14 @@ func (w *World) QueueMove(carID string, dir Direction) error {
 // the next tick. It is the replanning primitive: without it a client that
 // preloaded a route could not cancel it as traffic or closures change.
 func (w *World) ClearMoves(carID string) error {
+	if err := w.guard(); err != nil {
+		return err
+	}
 	car, ok := w.Car(carID)
 	if !ok {
 		return fmt.Errorf("%w %q", ErrNoCar, carID)
 	}
-	car.clearMoves()
+	cancelAutomation(car)
 	return nil
 }
 
@@ -348,20 +548,19 @@ func (w *World) ClearMoves(carID string) error {
 // world does nothing and returns nil.
 //
 // The order is fixed so a replay of (seed, commands) reproduces the world:
-//  1. plan every car's queued move, then resolve the fleet together in car id
-//     order (a follower may enter a vacated tile; a swap is refused)
-//  2. run pickups/dropoffs for cars that actually moved
-//  3. charge cars on charging tiles, assigning depot charge slots in car id order
-//  4. apply city growth due this tick, before spawning, so a district revealed
-//     now can raise work on the same tick
-//  5. spawn due orders
-//  6. expire overdue orders
-//  7. retire and start street works, after movement, so a closure announced
-//     now cannot retroactively refuse a move already committed
-//  8. bill fleet upkeep, after movement and charging, so a car that parks this
-//     tick is free for it, then increment Tick
+//  1. replan automatic routes
+//  2. plan and resolve moves in car id order
+//  3. run arrival/waiting pickups, dropoffs and cargo checks
+//  4. charge cars, assigning depot slots in car id order
+//  5. apply council tiers before spawning
+//  6. spawn due orders
+//  7. expire overdue orders and maintain customer relationships
+//  8. retire and start street works
+//  9. bill daily operations, monthly rent and interest
+//
+// 11. check bankruptcy at month boundaries, then increment Tick
 func (w *World) Advance() []Event {
-	if w.Paused {
+	if w.RunOver || w.Paused {
 		return nil
 	}
 	// Events are captured as they are emitted rather than sliced off the log at
@@ -369,8 +568,11 @@ func (w *World) Advance() []Event {
 	// silently returned nothing once the trim point passed the tick's first
 	// event.
 	w.currentTickEvents = w.currentTickEvents[:0]
+	// 1. Automation proposes moves before the shared movement resolver.
+	w.stepDispatcher()
+	w.stepAutopilot()
 
-	// 1. Moves. Sorting by id (not slice order) makes the result independent
+	// 2. Moves. Sorting by id (not slice order) makes the result independent
 	// of how cars were appended, so buying a car never changes how existing
 	// cars behave on the same tick.
 	ordered := make([]*Car, len(w.Cars))
@@ -390,14 +592,18 @@ func (w *World) Advance() []Event {
 	}
 	moved := w.resolveMoves(plans)
 
-	// 2. Pickups and dropoffs, only for cars that actually moved. A car parked
+	// 3. Arrival work runs only for cars that actually moved. A car parked
 	// on a kitchen with a freshly assigned order collects on its next step,
 	// not by standing still — otherwise assignment alone would complete work.
+	w.stepKitchenStrikes()
 	for _, car := range moved {
+		w.markKitchenArrival(car)
 		w.resolveTileInteractions(car)
 	}
+	w.resolveWaitingKitchens()
+	w.stepOrderKinds()
 
-	// 3. Charging. A car on a charging tile regains charge over ticks rather
+	// 4. Charging. A car on a charging tile regains charge over ticks rather
 	// than instantly, which is what forces planning instead of teleporting
 	// home for free. A depot with fewer charge slots than parking spaces serves
 	// only the first slots drivers in car id order; the rest stay put and gain
@@ -408,23 +614,28 @@ func (w *World) Advance() []Event {
 		w.chargeCar(car, charged)
 	}
 
-	// 3b. City growth: stages due at or before this tick apply before orders are
-	// spawned, so a district revealed now can raise work on the same tick.
-	w.applyGrowth()
+	// 5. Council progression precedes spawning.
+	w.stepCouncil()
 
-	// 4-5. Order lifecycle.
+	// 6-7. Order lifecycle.
 	w.spawnOrders()
 	w.expireOrders()
 
-	// 5b -> 6. Street works: retire last tick's closures and start any due now.
-	// This runs AFTER movement, so a closure announced on this tick never
-	// retroactively blocks a move the player already committed to.
-	w.stepClosures()
+	// 7. Relationship maintenance follows every outcome, including expiry.
+	w.stepSatisfaction()
 
-	// 7. Fleet upkeep. Billed after movement, charging and closures so a car
-	// that parks during this tick is free for it: the player's action lands
-	// first and the bill follows.
-	w.chargeUpkeep()
+	// 8. Announce/start/end disruptions after this tick's movement.
+	w.stepDisruptions()
+
+	// 9. Operating bills follow the player's movement and parking decisions.
+	w.billEconomy()
+	w.billInterest()
+
+	// 10. Contract settlements precede the bankruptcy decision.
+	w.stepContracts()
+
+	// 11. Recurring expenses and interest can put a run beyond its credit line.
+	w.checkBankruptcy()
 
 	w.Tick++
 	if w.tickHook != nil {
@@ -490,8 +701,7 @@ func (w *World) planMove(car *Car) (plannedMove, bool) {
 	}
 
 	if car.Battery <= 0 {
-		car.LastReject = RejectNoBattery
-		w.emit(EventBlocked, car, fmt.Sprintf("%s has no battery left", car.Name))
+		w.blocked(car, RejectNoBattery, fmt.Sprintf("%s has no battery left", car.Name))
 		return plannedMove{}, false
 	}
 
@@ -504,9 +714,8 @@ func (w *World) planMove(car *Car) (plannedMove, bool) {
 	// check is on the destination, so a car standing on a tile that closes
 	// under it can still drive off. Sealing a car in with a scheduled event
 	// the player did not choose would be a bug with a timer, not a decision.
-	if w.ClosedAt(next) {
-		car.LastReject = RejectClosed
-		w.emit(EventBlocked, car,
+	if w.ClosedAt(next) && !w.carIgnoresClosures(car) {
+		w.blocked(car, RejectClosed,
 			fmt.Sprintf("%s cannot go %s: street closed for works", car.Name, dir))
 		return plannedMove{}, false
 	}
@@ -516,23 +725,26 @@ func (w *World) planMove(car *Car) (plannedMove, bool) {
 			// The grid edge is a different answer from fog or terrain, and
 			// reporting it as "unexplored" made a map boundary look like a
 			// district the player had not bought yet.
-			car.LastReject = RejectOffGrid
-			w.emit(EventBlocked, car,
+			w.blocked(car, RejectOffGrid,
 				fmt.Sprintf("%s cannot go %s: that is the edge of the map", car.Name, dir))
 			return plannedMove{}, false
 		}
-		car.LastReject = RejectBlocked
-		w.emit(EventBlocked, car,
+		w.blocked(car, RejectBlocked,
 			fmt.Sprintf("%s cannot go %s: %s", car.Name, dir, w.blockReason(next, t)))
 		return plannedMove{}, false
 	}
+	terrain, _ := w.City.At(next)
+	if w.vehicleAccessRestricted(car, next, terrain) {
+		w.blocked(car, RejectRestricted,
+			fmt.Sprintf("%s cannot go %s: %s", car.Name, dir, w.blockReasonForCar(next, terrain, car)))
+		return plannedMove{}, false
+	}
 
-	cost := w.City.WalkCost(next, car.Class)
+	cost := w.disruptionMoveCost(next, car.Class)
 	if car.Battery < cost {
 		// Not enough charge to enter this tile. The car stays put; it is not
 		// stranded yet unless it has no charge at all.
-		car.LastReject = RejectNoBattery
-		w.emit(EventBlocked, car,
+		w.blocked(car, RejectNoBattery,
 			fmt.Sprintf("%s needs %d battery for %s, has %d", car.Name, cost, dir, car.Battery))
 		return plannedMove{}, false
 	}
@@ -609,10 +821,9 @@ func (w *World) resolveMoves(plans []plannedMove) []*Car {
 	moved := make([]*Car, 0, len(plans))
 	for _, mv := range plans {
 		car := mv.car
-		if !decided[car.ID] {
-			car.LastReject = RejectOccupied
-			w.emit(EventBlocked, car,
-				fmt.Sprintf("%s cannot go %s: another car is already there", car.Name, mv.dir))
+		if !decided[mv.car.ID] {
+			w.blocked(mv.car, RejectOccupied,
+				fmt.Sprintf("%s cannot go %s: another car is already there", mv.car.Name, mv.dir))
 			continue
 		}
 
@@ -620,6 +831,7 @@ func (w *World) resolveMoves(plans []plannedMove) []*Car {
 		car.Battery -= mv.cost
 		car.StepsTaken++
 		car.LastReject = RejectNone
+		car.rejectAnnounced = ""
 
 		if car.Battery <= 0 && !w.City.ChargingAt(car.Pos) {
 			w.emit(EventStranded, car, fmt.Sprintf("%s is out of battery at %s", car.Name, car.Pos))
@@ -733,11 +945,6 @@ func (w *World) chargeCar(car *Car, charged map[Position]int) {
 		car.ChargeUnits += gained
 		car.ChargeSource = source
 	}
-	msg := fmt.Sprintf("%s charging %d/%d", car.Name, car.Battery, car.Class.MaxBattery)
-	if cost > 0 {
-		msg += fmt.Sprintf(" (-$%d)", cost)
-	}
-	w.emit(EventCharged, car, msg)
 	if car.Full() {
 		w.settleCharging(car)
 	}
@@ -789,6 +996,9 @@ func (w *World) settleCharging(car *Car) {
 // unlike the old implementation, this no longer reports a charger rate for
 // plain road.
 func (w *World) chargeRate(p Position) int {
+	if w.ChargingOutageAt(p) {
+		return 0
+	}
 	t, ok := w.City.At(p)
 	if !ok {
 		return 0
@@ -831,6 +1041,9 @@ func (w *World) chargeSource(p Position) string {
 // price. Multi-car is gated by money alone: the engine has always supported N
 // cars, so buying is the only thing standing between a new player and a fleet.
 func (w *World) BuyCar(class, depotID string) (*Car, error) {
+	if err := w.guard(); err != nil {
+		return nil, err
+	}
 	cc, ok := w.carClasses[class]
 	if !ok {
 		return nil, fmt.Errorf("unknown car class %q", class)
@@ -842,7 +1055,7 @@ func (w *World) BuyCar(class, depotID string) (*Car, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w %q", ErrNoDepot, depotID)
 	}
-	if w.Ledger.Money < cc.Price {
+	if !w.canSpend(cc.Price) {
 		return nil, fmt.Errorf("%s costs $%d, you have $%d", class, cc.Price, w.Ledger.Money)
 	}
 
@@ -860,14 +1073,16 @@ func (w *World) BuyCar(class, depotID string) (*Car, error) {
 	return car, nil
 }
 
-// SellCar removes a car from the fleet and banks CarResalePercent of its
-// purchase price. Any open charging bill is settled first, so charging up and
-// selling the car cannot erase the debt.
+// SellCar removes a car from the fleet and banks its mileage-adjusted resale
+// value. Any open charging bill is settled first, so selling cannot erase it.
 //
 // A car that still owes a delivery is refused: selling it would either drop
 // carried cargo or leave an order assigned to a car that no longer exists.
 // Unassign the order (or deliver it) and try again.
 func (w *World) SellCar(carID string) (*Car, int, error) {
+	if err := w.guard(); err != nil {
+		return nil, 0, err
+	}
 	idx := -1
 	var car *Car
 	for i, c := range w.Cars {
@@ -888,7 +1103,7 @@ func (w *World) SellCar(carID string) (*Car, int, error) {
 		return nil, 0, fmt.Errorf("%s is carrying %d order(s); deliver them before selling", car.Name, len(car.Cargo))
 	}
 	for _, o := range w.Orders {
-		// DONE and EXPIRED orders keep AssignedCar as history. Only a live
+		// Terminal orders keep AssignedCar as history. Only a live
 		// order blocks a sale, otherwise a car that ever delivered could never
 		// be sold again.
 		if o.AssignedCar == carID && !o.State.Terminal() {
@@ -897,7 +1112,7 @@ func (w *World) SellCar(carID string) (*Car, int, error) {
 	}
 
 	w.settleCharging(car)
-	refund := car.SaleValue()
+	refund := w.CarSaleValue(car)
 	w.Cars = append(w.Cars[:idx], w.Cars[idx+1:]...)
 	w.recordCash(CashCarSale, refund, car, "", "sold "+car.Name)
 	w.emit(EventSoldCar, car, fmt.Sprintf("sold %s for $%d", car.Name, refund))
@@ -928,6 +1143,9 @@ func (w *World) depot(id string) (Depot, bool) {
 // the save. A tow therefore can never deadlock, and it can never make money
 // negative.
 func (w *World) Tow(carID string) error {
+	if err := w.guard(); err != nil {
+		return err
+	}
 	car, ok := w.Car(carID)
 	if !ok {
 		return fmt.Errorf("%w %q", ErrNoCar, carID)
@@ -971,15 +1189,33 @@ func (w *World) Tow(carID string) error {
 
 	car.Pos = dest.Pos
 	car.Battery = 1 // towed in, not repaired: it must charge up properly
-	car.clearMoves()
+	cancelAutomation(car)
 	car.LastReject = RejectNone
+	car.rejectAnnounced = ""
 	w.Ledger.Tows++
 	if fee > 0 {
-		w.emit(EventCharged, car, fmt.Sprintf("%s towed to %s (-$%d)", car.Name, dest.ID, fee))
+		w.emit(EventTowed, car, fmt.Sprintf("%s towed to %s (-$%d)", car.Name, dest.ID, fee))
 	} else {
-		w.emit(EventCharged, car, fmt.Sprintf("%s towed to %s", car.Name, dest.ID))
+		w.emit(EventTowed, car, fmt.Sprintf("%s towed to %s", car.Name, dest.ID))
 	}
 	return nil
+}
+
+// blocked records a refused step and announces it at most once per streak.
+//
+// A car told to drive into a wall is refused every tick it keeps the order, so
+// one row per tick filled the capped feed with a single stuck car and hid the
+// deliveries and expiries behind it. The row still appears the first time the
+// car is refused, and again whenever the reason it is refused changes, so a
+// feed reader sees the state change without seeing the state repeated.
+func (w *World) blocked(car *Car, reason RejectReason, msg string) {
+	car.LastReject = reason
+	car.RejectedSteps++
+	if car.rejectAnnounced == msg {
+		return
+	}
+	car.rejectAnnounced = msg
+	w.emit(EventBlocked, car, msg)
 }
 
 // emit appends an event at the current tick.

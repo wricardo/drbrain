@@ -7,6 +7,8 @@
 //	map    validate the city file and print it as ASCII glyph rows
 //	play   drive cars manually, one tick at a time, in the terminal
 //	sim    run the scripted bot and print a pacing table
+//	perfect  run the planning driver
+//	escalation  run many seeds and print per-month evidence
 //
 // `sim` is the one to reach for when asking whether the game is balanced rather
 // than whether it is correct: it reports the queue depth against what the fleet
@@ -40,6 +42,12 @@ func main() {
 		os.Exit(cmdSim(os.Args[2:]))
 	case "perfect":
 		os.Exit(cmdPerfect(os.Args[2:]))
+	case "oracle":
+		os.Exit(cmdOracle(os.Args[2:]))
+	case "beam":
+		os.Exit(cmdBeam(os.Args[2:]))
+	case "escalation":
+		os.Exit(cmdEscalation(os.Args[2:]))
 	case "-h", "--help", "help":
 		usage()
 	default:
@@ -59,15 +67,38 @@ usage:
   drbrain play [city.json]
       Drive cars in the terminal with manual controls, one tick at a time.
 
-  drbrain sim [-f city.json] [-ticks N] [-every N] [-seed N]
+  drbrain sim [-f city.json] [-ticks N] [-every N] [-seed N] [-report text|json|none] [-out PATH]
       Run a scripted bot and print a pacing table. Use it to answer
-      "is the queue starved or drowning?" with numbers.
+      "is the queue starved or drowning?" with numbers. -report json (or -out)
+      adds the per-month escalation report.
 
-  drbrain perfect [-f city.json] [-ticks N] [-every N] [-seed N] [-v] [-handback]
+  drbrain perfect [-f city.json] [-ticks N] [-every N] [-seed N] [-v] [-handback] [-report text|json|none] [-out PATH]
       Run the planning driver (space-time routes, tour insertion, no head-on
       locks) and print the same table plus expiries by cause. The ceiling to
       read the sim's numbers against. -handback lets cars return late orders
-      to the queue, which also re-quotes their deadlines.
+      to the queue; deadlines are quoted once per order, so it buys no extra time.
+
+  drbrain oracle [-f city.json] [-ticks N] [-every N] [-seed N] [-v] [-report text|json|none] [-out PATH]
+      Run the planning driver with travel skipped: cars move along the plan
+      instantly and pay its battery. Same engine, same spawner, same pay and
+      reputation rules. An UPPER BOUND for any policy whose route lengths are
+      the real ones, not an optimum: the order stream depends on which orders
+      are live, so no offline exact answer exists.
+
+  drbrain escalation [-driver sim|perfect] [-f city.json] [-ticks N] [-seeds 1..48] [-parallel N] [-out PATH]
+      Run many seeds in parallel and print per-month means across them
+      (deliveries, expiries, money, runway, fleet). -out writes the full JSON
+      (every run plus mean/min/max/p10/p90 per month); "-" prints only JSON.
+
+  drbrain beam [-driver perfect|oracle] [-f city.json] [-ticks N] [-seeds 1..8]
+               [-width N] [-rounds N] [-out PATH]
+      Beam search over the harness policy: every candidate tuning is scored on
+      EVERY seed in -seeds and ranked by the mean, then by a full rollout on the
+      real engine's World.Score(). One seed cannot separate a real gain from
+      seed noise. Best tuning of this policy family in this budget, NOT an exact
+      optimum: the order stream depends on which orders are live, so no offline
+      exact answer exists. The winning tuning is evidence to propose against the
+      defaults, not a change to make silently.
 
 flags for map:
   -f           path to the city file (default maps/city.json)
@@ -119,7 +150,7 @@ func cmdMap(args []string) int {
 }
 
 func printStats(city *engine.City, cfg *engine.CityConfig) {
-	fmt.Printf("hidden tiles: %d of %d\n", city.HiddenCount(), city.GridSize*city.GridSize)
+	fmt.Printf("hidden tiles: %d of %d\n", city.HiddenCount(), city.Width*city.Height)
 
 	depot := cfg.Depots[0]
 	reach := city.Reachable(depot.Pos)

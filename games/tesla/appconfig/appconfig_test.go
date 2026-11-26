@@ -25,7 +25,7 @@ func TestLoadDefaults(t *testing.T) {
 	if !bool(cfg.GraphQLIntrospection) || !bool(cfg.GraphQLPlayground) || !bool(cfg.MCPEnabled) {
 		t.Errorf("feature gates must default to enabled: %+v", cfg)
 	}
-	if cfg.AdminAPIKey != "" || bool(cfg.AllowUnauthenticatedAdmin) {
+	if cfg.AdminAPIKey != "" {
 		t.Errorf("admin must default to closed: %+v", cfg)
 	}
 	if cfg.AllowedOrigins != nil {
@@ -98,30 +98,6 @@ func TestEmptyValueKeepsDefault(t *testing.T) {
 	}
 }
 
-func TestAllowUnauthenticatedAdminIsStrict(t *testing.T) {
-	for _, value := range []string{"1", "yes", "TRUE", "True"} {
-		t.Run(value, func(t *testing.T) {
-			t.Setenv("TESLA_ALLOW_UNAUTHENTICATED_ADMIN", value)
-			cfg, err := Load()
-			if err != nil {
-				t.Fatalf("Load: %v", err)
-			}
-			if bool(cfg.AllowUnauthenticatedAdmin) {
-				t.Errorf("ALLOW_UNAUTHENTICATED_ADMIN=%q must not enable the bypass", value)
-			}
-		})
-	}
-
-	t.Setenv("TESLA_ALLOW_UNAUTHENTICATED_ADMIN", "true")
-	cfg, err := Load()
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if !bool(cfg.AllowUnauthenticatedAdmin) {
-		t.Error(`ALLOW_UNAUTHENTICATED_ADMIN="true" must enable the bypass`)
-	}
-}
-
 func TestOriginsParsing(t *testing.T) {
 	cases := map[string][]string{
 		"":  nil,
@@ -170,17 +146,13 @@ func TestAdminPolicyAuthorization(t *testing.T) {
 	if withKey.Authorized(nil) {
 		t.Error("a nil request must not authorize")
 	}
-	if withKey.AllowUnauthenticated {
-		t.Error("policy must not be open by construction")
-	}
 
-	// With no key configured, only the explicit local bypass grants access.
+	// With no key configured, every request is rejected.
 	closed := AdminPolicy{}
 	if closed.Authorized(reqWith("anything")) {
 		t.Error("no configured key must reject all keys")
 	}
-	open := AdminPolicy{AllowUnauthenticated: true}
-	if !open.Authorized(nil) {
-		t.Error("the bypass must authorize without a request")
+	if closed.Authorized(nil) {
+		t.Error("no configured key must reject a request-less call")
 	}
 }

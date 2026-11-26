@@ -35,9 +35,28 @@ CANAL_Y_MAX = 12
 SEA_X_MIN = 13
 SEA_Y_MIN = 13
 
-# The city's scheduled expansion. This is content, not geometry: the generator
+# The city's expansion schedule. This is content, not geometry: the generator
 # copies the campaign schedule so a regenerated city.json keeps the same stages
-# the engine and UI were tuned against.
+# the engine and UI were tuned against. tiers_from_growth turns each stage into
+# a free tier the council applies on the stage's tick (the same conversion as
+# engine/migrate.go migrateGrowthToTiers), so pacing is unchanged.
+def tiers_from_growth(stages):
+    tiers = [{
+        "id": "t00_start", "title": "Start", "description": "The city as it opens.",
+        "license_price": 0, "requires": {}, "council_grace_ticks": 0,
+        "forced_fee_share": 0, "effects": [], "unlocks": ["charging_purchase"],
+    }]
+    for st in stages:
+        tiers.append({
+            "id": st["id"], "title": st["title"], "description": st["description"],
+            "license_price": 0,
+            "requires": {"min_tick": max(st["tick"] - 1, 0)},
+            "council_grace_ticks": 1, "forced_fee_share": 0,
+            "effects": st["effects"], "unlocks": [],
+        })
+    return tiers
+
+
 GROWTH = [
     {"id": "g01_corner_charger", "tick": 180, "title": "Corner Charger",
      "description": "The city installs a charger a block north of the depot, and the corner cafe opens.",
@@ -184,14 +203,15 @@ def bfs(rows, start, blocked=frozenset()):
 
 def city_config(rows):
     return {
+        "schema_version": 4,
         "name": "DrBrain City",
-        "grid_size": GRID,
+        "width": GRID,
+        "height": GRID,
         "tick_ms": 300,
         "ground_extra_step_cost": 1,
         "ticks_per_month": 600,
         "max_events": 500,
         "max_reputation": 5.0,
-        "max_chapter": 5,
         "autosave_ticks": 60,
         "starting_money": 0,
         "legend": {
@@ -254,16 +274,21 @@ def city_config(rows):
                 "rects": [[0, 15, 12, 21]],
             },
         },
+        "pressure": {
+            "alpha_per_month": 0.25,
+            "bands_full_p": 6,
+            "max_spawns_per_tick": 3,
+            "curves": {
+                "target_per_customer": {"base": 0.6, "per_p": 0.04, "min": 0.6, "max": 3},
+                "cooldown_scale": {"base": 1, "per_p": -0.045, "min": 0.01, "max": 1},
+                "deadline_slack": {"base": 3, "per_p": -0.1, "min": 2.6, "max": 3},
+                "reward_multiplier": {"base": 1, "per_p": 0.2, "min": 1, "max": 1.8},
+                "cost_multiplier": {"base": 1, "per_p": 0.06, "min": 1, "max": 5},
+                "disruption_rate": {"base": 0, "per_p": 0.1, "min": 0, "max": 3},
+            },
+        },
         "orders": {
-            "max_active_orders": 10,
-            # Demand follows the visible customer population, not the fleet.
-            # 0.6 leaves some headroom while the queue is being served.
-            "target_orders_per_customer": 0.6,
-            "ramp_ticks": 2400,
-            "customer_cooldown_min_scale": 0.75,
             "min_spawn_gap_ticks": 12,
-            "deadline_slack": 3.0,
-            "deadline_slack_by_chapter": [3.0, 2.9, 2.8, 2.7, 2.6],
             "reward_base": {"pizza": 40, "sushi": 55, "meds": 70},
             "reward_bulk_base": 0.6,
             "reward_bulk_per_box": 0.4,
@@ -271,13 +296,9 @@ def city_config(rows):
             "min_route_ticks": 5,
             "min_deadline_ticks": 10,
             "unreachable_leg_ticks": 20,
-            "chapter_reward_multiplier": [1.0, 1.1, 1.25, 1.5, 1.8],
             "distance_bonus_per_tile": 3,
-            "expire_penalty_reputation": 0.05,
             "late_pay_multiplier": 0.6,
             "force_first_order_at_tick": 0,
-            "reputation_per_delivery": 0.02,
-            "reputation_per_late": 0.05,
             "quantity_bands": [
                 {"min_size": 1, "max_size": 3, "from_progress": 0.0, "weight": 40},
                 {"min_size": 5, "max_size": 10, "from_progress": 0.175, "weight": 35},
@@ -294,18 +315,18 @@ def city_config(rows):
             "tow_fee_per_tile": 2,
             "tow_fee_min": 25,
         },
-        # Street works. Off for the first chapter so a player with one scooter
+        # Street works. Off for the first tier so a player with one scooter
         # has time to learn the map; a detour is only interesting once there is
         # more than one route to choose between.
         "closures": {
             "enabled": True,
-            "from_chapter": 1,
+            "from_tier": 1,
             "every_ticks": 900,
             "duration_ticks": 260,
             "max_concurrent": 1,
             "segment_tiles": 3,
         },
-        "growth": GROWTH,
+        "tiers": tiers_from_growth(GROWTH),
     }
 
 

@@ -184,7 +184,7 @@
 	function slotClasses(ins: Instruction, m: SlotMarks): string {
 		const parts = [instructionMeta(ins).classes];
 		if (m.active) parts.push('ring-4 ring-indigo-500 z-10');
-		if (m.caller) parts.push('ring-2 ring-violet-600 ring-offset-2');
+		if (m.caller) parts.push('ring-2 ring-lime-600 ring-offset-2');
 		if (m.executed) parts.push('inset-ring-4 inset-ring-yellow-400');
 		return parts.join(' ');
 	}

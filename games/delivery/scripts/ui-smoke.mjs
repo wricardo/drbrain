@@ -265,11 +265,11 @@ try {
 		// says "locked" is a dead end, and the client's GraphQL selection is
 		// hand-written, so a new criteria field can reach the schema and the Go
 		// types while this panel still renders an empty line.
-		const growth = [...document.querySelectorAll('h2')].find((h) =>
-			h.textContent.toLowerCase().includes('city growth')
+		const tiersHeading = [...document.querySelectorAll('h2')].find((h) =>
+			h.textContent.toLowerCase().includes('city tiers')
 		);
-		const growthCards = growth ? [...growth.closest('section').querySelectorAll('li')] : [];
-		const gated = growthCards.filter((li) => li.textContent.includes('locked'));
+		const tierCards = tiersHeading ? [...tiersHeading.closest('section').querySelectorAll('li')] : [];
+		const gated = tierCards.filter((li) => li.textContent.includes('locked'));
 		const silent = gated.filter((li) => !/\\d/.test(li.textContent.replace(/^.*?locked/s, '')));
 		return {
 			tiles,
@@ -277,7 +277,7 @@ try {
 			hasMoney: text.includes('$'),
 			hasFleet: lower.includes('fleet'),
 			hasOrders: lower.includes('orders'),
-			hasGrowth: lower.includes('city growth'),
+			hasTiers: lower.includes('city tiers'),
 			gatedCards: gated.length,
 			silentCards: silent.map((li) => li.textContent.trim().split('\\n')[0]),
 			hasDpad: !!document.querySelector('button[aria-label="Move north"]'),
@@ -516,7 +516,7 @@ try {
 	if (upkeepAfterMove === 0) problems.push('fleet upkeep chip shows $0 for a car off the depot');
 	if (!report.hasFleet) problems.push('fleet panel missing');
 	if (!report.hasOrders) problems.push('orders panel missing');
-	if (!report.hasGrowth) problems.push('city growth panel missing');
+	if (!report.hasTiers) problems.push('city tiers panel missing');
 	if (report.gatedCards === 0) problems.push('no locked upgrade cards: the criteria check did not run');
 	if (report.silentCards?.length)
 		problems.push(`locked upgrades with no criteria shown: ${report.silentCards.join(', ')}`);

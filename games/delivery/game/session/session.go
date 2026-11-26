@@ -53,12 +53,24 @@ type Session struct {
 	// city itself lives in world.City; saving records the id so a reload can
 	// re-read current map content instead of freezing geography in the save.
 	cityID string
+	// cfg is the city config this session started from. It is immutable for
+	// the session and lets replay rebuild an earlier tree (the base city plus
+	// the frame's tier log) instead of reading today's grown city.
+	cfg *engine.CityConfig
 
 	mu    sync.Mutex
 	world *engine.World
 
 	// speed is the tick multiplier. 0 means paused.
 	speed int
+
+	// startedAt is when this session completed its first tick and tickedAt the
+	// most recent one, both wall-clock and guarded by mu. They are seeded from
+	// the tick log on load so a rehydrated save reports its full duration
+	// instead of restarting at zero; durationSeconds is their difference, so it
+	// freezes while the clock is paused and includes any pause between ticks.
+	startedAt time.Time
+	tickedAt  time.Time
 
 	// stop closes the ticker goroutine.
 	stop chan struct{}
@@ -157,6 +169,11 @@ func (s *Session) Do(fn func(w *engine.World)) {
 	changed := func() bool {
 		defer s.mu.Unlock()
 		fn(s.world)
+		if s.world.RunOver {
+			// A finished run has nothing left to tick; stop the clock so the
+			// loop idles instead of spinning on a world that never advances.
+			s.speed = SpeedPaused
+		}
 		return s.world.Tick != before
 	}()
 	// A paused clock never reaches the loop's autosave interval, so record that
@@ -196,17 +213,11 @@ func newWithStore(id string, city *engine.City, cfg *engine.CityConfig, cityID s
 	if err != nil {
 		return nil, err
 	}
-	if snapshots != nil {
-		// The hook runs under the session lock at the end of every Advance, so
-		// ExportFrame copies the world while it is still consistent and Record
-		// only encodes the copy.
-		w.SetTickHook(func() { snapshots.Record(id, w.ExportFrame()) })
-	}
-
-	return &Session{
+	s := &Session{
 		ID:        id,
 		CreatedAt: time.Now().UTC(),
 		cityID:    cityID,
+		cfg:       cfg,
 		world:     w,
 		accountID: accountID,
 		ownerHash: ownerHash,
@@ -225,7 +236,25 @@ func newWithStore(id string, city *engine.City, cfg *engine.CityConfig, cityID s
 		// watermark from the history table.
 		historyCashSeq:       -1,
 		historyReputationSeq: -1,
-	}, nil
+	}
+	// The hook runs under the session lock at the end of every Advance, so the
+	// run's wall-clock bounds and ExportFrame are both taken while the world is
+	// consistent. Manual ticks (Do) take the same path as the live clock.
+	w.SetTickHook(func() {
+		now := time.Now()
+		if s.startedAt.IsZero() {
+			s.startedAt = now
+		}
+		// Guard the seed-on-load case: a frame's created_at is its batch flush
+		// time, so a clock skew could otherwise make the duration shrink.
+		if now.After(s.tickedAt) {
+			s.tickedAt = now
+		}
+		if s.snapshots != nil {
+			s.snapshots.Record(id, w.ExportFrame())
+		}
+	})
+	return s, nil
 }
 
 // CityID returns the catalogue id this session snapshotted at creation. It is
@@ -333,6 +362,9 @@ func (s *Session) loop() {
 				s.world.Advance()
 				advanced = true
 				tick = s.world.Tick
+				if s.world.RunOver {
+					s.speed = SpeedPaused
+				}
 			}
 			s.mu.Unlock()
 			// Publish outside the lock: a subscriber that reads the snapshot
@@ -384,6 +416,15 @@ func (s *Session) SetSpeed(speed int) error {
 		return fmt.Errorf("unsupported speed %d (use 0, 1, 2 or 4)", speed)
 	}
 	s.mu.Lock()
+	if s.world.RunOver {
+		// A finished run cannot be resumed. Pausing it stays a no-op success so
+		// loading a saved finished run (which always pauses) keeps working.
+		s.mu.Unlock()
+		if speed != SpeedPaused {
+			return engine.ErrRunOver
+		}
+		return nil
+	}
 	s.speed = speed
 	s.mu.Unlock()
 	// A speed change is a state change: subscribers must see `paused` flip even
@@ -446,11 +487,20 @@ func (s *Session) WaitUntil(ctx context.Context, target int64) error {
 // SpeedPaused. Commands are still accepted while paused.
 func (s *Session) Paused() bool { return s.Speed() == SpeedPaused }
 
+// RunOver reports whether the run has ended. A finished run always reads as
+// paused, so waitUntil needs this to report GAME_OVER instead of a pause the
+// player could resume.
+func (s *Session) RunOver() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.world.RunOver
+}
+
 // persisted is the stored shape of a session.
 //
 // It stores the city id rather than the whole city, so fixing map content
 // applies to existing saves instead of freezing old geography into them: the
-// save keeps only what the session changed, and completed growth stages are
+// save keeps only what the session changed, and completed tiers are
 // replayed from the (current) city config on load.
 //
 // CityFile is the pre-catalogue field. It is still read on load (its base is
@@ -472,6 +522,11 @@ type persisted struct {
 	// DisplayName is the player's name for this save. "" falls back to the
 	// city name in every view, so old payloads keep working unchanged.
 	DisplayName string `json:"display_name,omitempty"`
+	// SavedAt reuses the platform save timestamp to order same-tick projections.
+	// Its absence identifies old payloads whose score must be reconstructed.
+	SavedAt time.Time `json:"saved_at,omitempty"`
+	Score   int       `json:"score,omitempty"`
+	Tier    int       `json:"tier,omitempty"`
 }
 
 // pausedSaveDebounce is how long a same-tick mutation waits before the paused
@@ -542,9 +597,14 @@ func (s *Session) save() error {
 		AccountID:   s.accountID,
 		OwnerHash:   s.ownerHash,
 		DisplayName: s.displayName,
+		SavedAt:     time.Now().UTC(),
+		Score:       s.world.Score(),
+		Tier:        s.world.Tier(),
 	}
 	counters := &sessionstore.Counters{
-		Tick: data.World.Tick,
+		Tick:    data.World.Tick,
+		Mode:    string(data.World.Mode),
+		RunOver: data.World.RunOver,
 	}
 	if data.World.Ledger != nil {
 		counters.Money = data.World.Ledger.Money
@@ -558,7 +618,7 @@ func (s *Session) save() error {
 		return fmt.Errorf("marshal session: %w", err)
 	}
 	if err := s.store.Persist(sessionstore.Meta{
-		ID: s.ID, MapID: s.cityID, CreatedAt: s.CreatedAt, LastActionAt: time.Now().UTC(),
+		ID: s.ID, MapID: s.cityID, CreatedAt: s.CreatedAt, LastActionAt: data.SavedAt,
 		Seq: uint64(data.World.Tick), DisplayName: data.DisplayName,
 		AccountID: data.AccountID, Counters: counters,
 	}, blob); err != nil {

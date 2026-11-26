@@ -8,13 +8,31 @@ import (
 	"github.com/wricardo/drbrain/games/delivery/game/engine"
 )
 
+func TestSpoiledMetricAndProjection(t *testing.T) {
+	spec := metricSpecs[MetricOrdersSpoiled]
+	if spec.table != "delivery_order_history" || spec.tickExpr != "spoil_tick + 1" || spec.where != "state = 'spoiled'" {
+		t.Fatalf("spoiled metric must count terminal outcomes at their boundary: %+v", spec)
+	}
+	order := &engine.Order{ID: "cold", State: engine.OrderPickedUp, SpoilTick: 25}
+	before := orderSignatureOf(order)
+	order.SpoilTick++
+	after := orderSignatureOf(order)
+	if before == after || after.SpoilTick != 26 {
+		t.Fatal("cargo timer change must update the history projection")
+	}
+	order.State = engine.OrderSpoiled
+	if orderSignatureOf(order) == after {
+		t.Fatal("spoil outcome must update the history projection")
+	}
+}
+
 // TestSaveProjectsHistoryIdempotently covers the write path: a save projects
 // the summary, the new cash rows, and changed orders; saving the same state
 // twice must not duplicate anything, and a terminal order must not regress if
 // an older snapshot is projected later.
 func TestSaveProjectsHistoryIdempotently(t *testing.T) {
 	mgr := newTestManager(t)
-	s, _, err := mgr.Create("history-1", 7, "", "city")
+	s, _, err := mgr.Create("history-1", 7, "", "city", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -107,11 +125,95 @@ func TestSaveProjectsHistoryIdempotently(t *testing.T) {
 	}
 }
 
+func TestDeclinedOrderHistoryStaysTerminal(t *testing.T) {
+	mgr := newTestManager(t)
+	s, _, err := mgr.Create("history-declined", 7, "", "city", engine.ModeStandard, "")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	s.Do(func(w *engine.World) {
+		w.Tick = 10
+		w.Orders = []*engine.Order{
+			{ID: "decline", Item: "box", Quantity: 2, State: engine.OrderPending, CreatedTick: 5, DeadlineTick: 50},
+			{ID: "live", Item: "box", Quantity: 1, State: engine.OrderPending, CreatedTick: 6, DeadlineTick: 50},
+		}
+	})
+	if err := s.Save(); err != nil {
+		t.Fatalf("save pending: %v", err)
+	}
+	s.Do(func(w *engine.World) {
+		w.Tick = 20
+		w.Orders[0].State = engine.OrderDeclined
+		w.Orders[0].DeclinedTick = w.Tick
+	})
+	for range 2 {
+		if err := s.Save(); err != nil {
+			t.Fatalf("save declined: %v", err)
+		}
+	}
+
+	ctx := context.Background()
+	_, _, sigs, err := mgr.history.loadState(ctx, s.ID)
+	if err != nil {
+		t.Fatalf("reload projection state: %v", err)
+	}
+	if sigs["decline"].State != string(engine.OrderDeclined) {
+		t.Fatalf("projected order = %+v, want declined", sigs["decline"])
+	}
+
+	// Stale snapshots and conflicting terminal outcomes must not undo a decline.
+	for _, state := range []engine.OrderState{
+		engine.OrderPending, engine.OrderAssigned, engine.OrderPickedUp, engine.OrderDone, engine.OrderExpired,
+	} {
+		if err := mgr.history.Project(ctx, historySnapshot{
+			ID: s.ID, CityID: "city", CreatedAt: s.CreatedAt, Tick: 10,
+			Orders: []*engine.Order{{
+				ID: "decline", Item: "box", Quantity: 2, State: state, CreatedTick: 5, DeadlineTick: 50,
+			}},
+		}); err != nil {
+			t.Fatalf("project %s over declined: %v", state, err)
+		}
+		var got string
+		if err := mgr.history.pool.QueryRow(ctx,
+			`SELECT state FROM delivery_order_history WHERE session_id = $1 AND order_id = 'decline'`,
+			s.ID,
+		).Scan(&got); err != nil {
+			t.Fatalf("read order after %s projection: %v", state, err)
+		}
+		if got != string(engine.OrderDeclined) {
+			t.Fatalf("state after %s projection = %s, want declined", state, got)
+		}
+	}
+
+	for _, tc := range []struct {
+		metric Metric
+		want   float64
+	}{
+		{MetricOrdersOpen, 1},
+		{MetricOrdersUnassigned, 1},
+		{MetricOrdersCarrying, 0},
+		{MetricDeliveries, 0},
+		{MetricExpiredOrders, 0},
+	} {
+		series, err := mgr.MetricHistory(ctx, tc.metric, SeriesRequest{IDs: []string{s.ID}})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.metric, err)
+		}
+		if len(series) != 1 || len(series[0].Points) == 0 {
+			t.Fatalf("%s series = %+v, want one non-empty series", tc.metric, series)
+		}
+		last := series[0].Points[len(series[0].Points)-1]
+		if last.Tick != 20 || last.Value != tc.want {
+			t.Fatalf("%s last point = %+v, want tick 20 value %g", tc.metric, last, tc.want)
+		}
+	}
+}
+
 // TestBackfillHistoryRebuildsFromPayload deletes the projections and rebuilds
 // them from platform_sessions, then confirms a second run is idempotent.
 func TestBackfillHistoryRebuildsFromPayload(t *testing.T) {
 	mgr := newTestManager(t)
-	s, _, err := mgr.Create("history-backfill", 3, "", "city")
+	s, _, err := mgr.Create("history-backfill", 3, "", "city", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -131,7 +233,7 @@ func TestBackfillHistoryRebuildsFromPayload(t *testing.T) {
 	if err := s.Save(); err != nil {
 		t.Fatalf("save: %v", err)
 	}
-	empty, _, err := mgr.Create("history-empty", 4, "", "city")
+	empty, _, err := mgr.Create("history-empty", 4, "", "city", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatalf("create empty: %v", err)
 	}
@@ -200,11 +302,11 @@ func assertSessionMoney(t *testing.T, mgr *Manager, id string, money int) {
 
 func TestMetricHistoryMoneyReadsProjectionAndDownsamples(t *testing.T) {
 	mgr := newTestManager(t)
-	first, _, err := mgr.Create("money-a", 1, "", "city")
+	first, _, err := mgr.Create("money-a", 1, "", "city", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatalf("create first: %v", err)
 	}
-	second, _, err := mgr.Create("money-b", 2, "", "city")
+	second, _, err := mgr.Create("money-b", 2, "", "city", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatalf("create second: %v", err)
 	}
@@ -268,7 +370,7 @@ func TestMetricHistoryRejectsInvalidID(t *testing.T) {
 
 func TestMetricHistoryBoxesIsCumulativeDoneBoxes(t *testing.T) {
 	mgr := newTestManager(t)
-	s, _, err := mgr.Create("items-history", 11, "", "city")
+	s, _, err := mgr.Create("items-history", 11, "", "city", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -303,7 +405,7 @@ func TestMetricHistoryBoxesIsCumulativeDoneBoxes(t *testing.T) {
 
 func TestMetricHistoryReputationUsesRecordedEntries(t *testing.T) {
 	mgr := newTestManager(t)
-	s, _, err := mgr.Create("reputation-history", 12, "", "city")
+	s, _, err := mgr.Create("reputation-history", 12, "", "city", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -334,7 +436,7 @@ func TestMetricHistoryReputationUsesRecordedEntries(t *testing.T) {
 
 func TestMetricHistoryCumulativeSeries(t *testing.T) {
 	mgr := newTestManager(t)
-	s, _, err := mgr.Create("metric-history", 13, "", "city")
+	s, _, err := mgr.Create("metric-history", 13, "", "city", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -348,13 +450,19 @@ func TestMetricHistoryCumulativeSeries(t *testing.T) {
 		}
 		w.Ledger.Cash = []engine.CashEntry{
 			{Seq: 0, Tick: 0, Kind: engine.CashOpening, Amount: 100, Balance: 100},
-			{Seq: 1, Tick: 12, Kind: engine.CashUpkeep, Amount: -5, Balance: 95},
-			{Seq: 2, Tick: 19, Kind: engine.CashOrderFine, Amount: -15, Balance: 80},
-			{Seq: 3, Tick: 22, Kind: engine.CashCharging, Amount: -3, Balance: 77},
-			{Seq: 4, Tick: 33, Kind: engine.CashTow, Amount: -7, Balance: 70},
+			{Seq: 1, Tick: 10, Kind: engine.CashDelivery, Amount: 100, Balance: 200},
+			{Seq: 2, Tick: 12, Kind: engine.CashMaintenance, Amount: -5, Balance: 195},
+			{Seq: 3, Tick: 19, Kind: engine.CashOrderFine, Amount: -15, Balance: 180},
+			{Seq: 4, Tick: 20, Kind: engine.CashLateDelivery, Amount: 40, Balance: 220},
+			{Seq: 5, Tick: 20, Kind: engine.CashTip, Amount: 5, Balance: 225},
+			{Seq: 6, Tick: 21, Kind: engine.CashBatchBonus, Amount: 30, Balance: 255},
+			{Seq: 7, Tick: 22, Kind: engine.CashCharging, Amount: -3, Balance: 252},
+			{Seq: 8, Tick: 33, Kind: engine.CashTow, Amount: -7, Balance: 245},
+			{Seq: 9, Tick: 34, Kind: engine.CashAutomation, Amount: -2, Balance: 243},
+			{Seq: 10, Tick: 35, Kind: engine.CashInterest, Amount: -1, Balance: 242},
 		}
-		w.Ledger.NextCashSeq = 5
-		w.Ledger.Money = 70
+		w.Ledger.NextCashSeq = 11
+		w.Ledger.Money = 242
 		w.Ledger.Reputation = 4.5
 		w.Ledger.ReputationEntries = []engine.ReputationEntry{
 			{Seq: 0, Tick: 0, Delta: 5, Balance: 5, Reason: engine.ReputationOpening},
@@ -370,16 +478,16 @@ func TestMetricHistoryCumulativeSeries(t *testing.T) {
 		metric Metric
 		want   []SeriesPoint
 	}{
-		{MetricMoney, []SeriesPoint{{Tick: 0, Value: 100}, {Tick: 12, Value: 95}, {Tick: 19, Value: 80}, {Tick: 22, Value: 77}, {Tick: 33, Value: 70}, {Tick: 40, Value: 70}}},
+		{MetricMoney, []SeriesPoint{{Tick: 0, Value: 100}, {Tick: 10, Value: 200}, {Tick: 12, Value: 195}, {Tick: 19, Value: 180}, {Tick: 20, Value: 225}, {Tick: 21, Value: 255}, {Tick: 22, Value: 252}, {Tick: 33, Value: 245}, {Tick: 34, Value: 243}, {Tick: 35, Value: 242}, {Tick: 40, Value: 242}}},
 		{MetricBoxesDelivered, []SeriesPoint{{Tick: 0, Value: 0}, {Tick: 10, Value: 2}, {Tick: 20, Value: 3}, {Tick: 40, Value: 3}}},
 		{MetricReputation, []SeriesPoint{{Tick: 0, Value: 5}, {Tick: 25, Value: 4.5}, {Tick: 40, Value: 4.5}}},
 		{MetricDeliveries, []SeriesPoint{{Tick: 0, Value: 0}, {Tick: 10, Value: 1}, {Tick: 40, Value: 1}}},
 		{MetricLateDeliveries, []SeriesPoint{{Tick: 0, Value: 0}, {Tick: 20, Value: 1}, {Tick: 40, Value: 1}}},
 		{MetricExpiredOrders, []SeriesPoint{{Tick: 0, Value: 0}, {Tick: 19, Value: 1}, {Tick: 40, Value: 1}}},
 		{MetricOrdersCreated, []SeriesPoint{{Tick: 0, Value: 0}, {Tick: 1, Value: 1}, {Tick: 2, Value: 2}, {Tick: 3, Value: 3}, {Tick: 5, Value: 4}, {Tick: 40, Value: 4}}},
-		{MetricDeliveryIncome, []SeriesPoint{{Tick: 0, Value: 0}, {Tick: 10, Value: 100}, {Tick: 20, Value: 140}, {Tick: 40, Value: 140}}},
+		{MetricDeliveryIncome, []SeriesPoint{{Tick: 0, Value: 0}, {Tick: 10, Value: 100}, {Tick: 20, Value: 145}, {Tick: 21, Value: 175}, {Tick: 40, Value: 175}}},
 		{MetricOrderFines, []SeriesPoint{{Tick: 0, Value: 0}, {Tick: 19, Value: 15}, {Tick: 40, Value: 15}}},
-		{MetricUpkeepSpend, []SeriesPoint{{Tick: 0, Value: 0}, {Tick: 12, Value: 5}, {Tick: 40, Value: 5}}},
+		{MetricOperationsSpend, []SeriesPoint{{Tick: 0, Value: 0}, {Tick: 12, Value: 5}, {Tick: 34, Value: 7}, {Tick: 35, Value: 8}, {Tick: 40, Value: 8}}},
 		{MetricChargingSpend, []SeriesPoint{{Tick: 0, Value: 0}, {Tick: 22, Value: 3}, {Tick: 40, Value: 3}}},
 		{MetricTowSpend, []SeriesPoint{{Tick: 0, Value: 0}, {Tick: 33, Value: 7}, {Tick: 40, Value: 7}}},
 	}

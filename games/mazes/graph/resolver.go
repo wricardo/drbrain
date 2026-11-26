@@ -40,14 +40,10 @@ func NewResolver(svc service.GameService, hub *websocket.Hub) *Resolver {
 type HTTPRequestKey struct{}
 
 // checkAdminKey gates admin mutations. ADMIN_API_KEY must be configured and
-// sent as X-Admin-Key; local development can opt out explicitly with
-// ALLOW_UNAUTHENTICATED_ADMIN=true (only honoured while no key is configured).
+// sent as X-Admin-Key; an unset key disables admin operations.
 func checkAdminKey(ctx context.Context) error {
 	required := os.Getenv("ADMIN_API_KEY")
 	if required == "" {
-		if os.Getenv("ALLOW_UNAUTHENTICATED_ADMIN") == "true" {
-			return nil
-		}
 		return codedError(service.CodeForbidden, "admin operation disabled: set ADMIN_API_KEY and send X-Admin-Key")
 	}
 	r, _ := ctx.Value(HTTPRequestKey{}).(*http.Request)

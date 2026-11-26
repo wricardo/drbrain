@@ -14,31 +14,33 @@ import (
 // feed all agree.
 func TestSnapshotCarriesClosures(t *testing.T) {
 	mgr := newTestManager(t)
-	sess, _, err := mgr.Create("closures", 1, "", "")
+	sess, _, err := mgr.Create("closures", 1, "", "", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = sess.SetSpeed(SpeedPaused)
 
-	// Reveal the map and push past the chapter gate, then let the clock run
+	// Reveal the map and push past the tier gate, then let the clock run
 	// until a closure is scheduled. This is a persistence/view test, so it
 	// forces the world into the state rather than playing 900 ticks by hand.
 	sess.Do(func(w *engine.World) {
 		w.City.RevealAll()
-		advancePastGrowth(w)
+		advancePastTiers(w)
 	})
 
 	var found bool
 	for i := 0; i < 3000 && !found; i++ {
 		sess.Do(func(w *engine.World) {
 			w.Advance()
-			if len(w.ActiveClosures()) > 0 {
+			// The snapshot clock is advanced before phase-eight events for that
+			// new tick; wait until the first active tick has actually executed.
+			if closures := w.ActiveClosures(); len(closures) > 0 && w.Tick > closures[0].StartTick {
 				found = true
 			}
 		})
 	}
 	if !found {
-		t.Fatal("no closure started in 3000 ticks with the chapter gate open")
+		t.Fatal("no closure started in 3000 ticks with the tier gate open")
 	}
 
 	snap := sess.Snapshot()
@@ -79,7 +81,7 @@ func TestSnapshotCarriesClosures(t *testing.T) {
 	// And the feed must have said so.
 	sawEvent := false
 	for _, e := range snap.Events {
-		if e.Type == engine.EventClosure {
+		if e.Type == engine.EventDisruptionStarted {
 			sawEvent = true
 		}
 	}
@@ -93,7 +95,7 @@ func TestSnapshotCarriesClosures(t *testing.T) {
 // lying about how full the van is.
 func TestSnapshotCarriesBoxLoads(t *testing.T) {
 	mgr := newTestManager(t)
-	sess, _, err := mgr.Create("boxes", 2, "", "")
+	sess, _, err := mgr.Create("boxes", 2, "", "", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +177,7 @@ func TestSnapshotCarriesBoxLoads(t *testing.T) {
 // missing refill would reach the player as "the street quietly reopened".
 func TestSaveReloadKeepsActiveClosure(t *testing.T) {
 	mgr := newTestManager(t)
-	sess, _, err := mgr.Create("closure-reload", 1, "", "")
+	sess, _, err := mgr.Create("closure-reload", 1, "", "", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +189,7 @@ func TestSaveReloadKeepsActiveClosure(t *testing.T) {
 	var closedBefore, closuresBefore int
 	sess.Do(func(w *engine.World) {
 		w.City.RevealAll()
-		advancePastGrowth(w)
+		advancePastTiers(w)
 		for i := 0; i < 4000; i++ {
 			w.Advance()
 			// Wait until a closure has been running for more than one tick, so

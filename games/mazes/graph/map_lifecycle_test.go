@@ -46,7 +46,6 @@ func (r gqlResp) code() string {
 func newPGMapServer(t *testing.T, adminKey string) (string, *config.Manager, *Resolver) {
 	t.Helper()
 	t.Setenv("ADMIN_API_KEY", adminKey)
-	t.Setenv("ALLOW_UNAUTHENTICATED_ADMIN", "")
 	dir := t.TempDir()
 	shipped := engine.MapConfig{
 		ID: "shipped", Name: "Shipped",

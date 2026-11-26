@@ -59,6 +59,10 @@ type Counters struct {
 	Money      int     `json:"money"`
 	Reputation float64 `json:"reputation,omitempty"`
 	Deliveries int     `json:"deliveries,omitempty"`
+	// Mode is the delivery run mode ("" reads as standard) and RunOver marks a
+	// finished run, so a picker can show both without decoding the payload.
+	Mode    string `json:"mode,omitempty"`
+	RunOver bool   `json:"run_over,omitempty"`
 }
 
 // Store is the durable session interface. Games keep their live session

@@ -54,9 +54,10 @@ ${authNote}
 Introspection is enabled and the SDL descriptions are the source of truth. At the Playground or endpoint run \`{ __schema { types { name } } }\` / \`{ __type(name: "Mutation") { fields { name args { name } } } }\` whenever a field, argument, enum or return shape is unclear. Queries are namespaced under \`delivery\`, so they look like \`query { delivery { ... } }\`. Mutations are flat root fields named \`delivery\` + the capitalized operation (\`moveCar\` is \`deliveryMoveCar\`), so they look like \`mutation { deliveryMoveCar(...) { id queuedMoves } }\`.
 
 Main queries:
-- \`session(id: ID!): Delivery_Snapshot!\` — full current state: tick, speed, city view, cars, orders/openOrders, ledger, carClasses, growth, events, closures.
+- \`session(id: ID!): Delivery_Snapshot!\` — full current state: tick, speed, city view, cars, orders/openOrders, ledger, carClasses, tier, tiers, events, forecast, activeDisruptions, contractOffers, activeContracts, contractHistory and builds.
 - \`carView(id: ID!, carId: ID!, radius: Int = 2): Delivery_CarWindow!\` — cheap local window around one car; radius is clamped to 10.
 - \`events(id: ID!, sinceTick: Int = 0, limit: Int = 200): Delivery_EventFeed!\` — deltas by tick, with \`oldestTick\`/\`truncated\` for gaps.
+- \`buildQuote(id, kind: ROAD|BRIDGE|DEPOT|CHARGING_HUB|CHARGER, x, y) { price valid reason }\` — authoritative current infrastructure price and placement decision; never infer prices from terrain or config.
 - \`canPlaySession(id: ID!, ownerToken: String): Boolean!\` — whether this caller may mutate; never errors, false for unknown sessions.
 - \`cities\`, \`city(id)\`, \`sessions(...)\` — optional discovery of cities and saves.
 
@@ -71,47 +72,62 @@ Main mutations (root fields, written below without the \`delivery\` prefix: \`as
 - \`waitUntil(id, tick, ticks, ownerToken)\` — block until the running clock reaches an absolute future \`tick\` or \`ticks\` from now (max 1000); pass exactly one. Fails with INVALID_ARGUMENT if the session is paused, including when paused mid-wait; resume it with \`setSpeed\` first.
 - \`towCar(id, carId, ownerToken)\` — return a stranded car to its nearest depot for a fee.
 - \`buyCar(id, className, depotId = "d_main", ownerToken)\` — buy a vehicle at a depot.
-- \`buyCharger(id, x, y, ownerToken)\` — buy and build a charger (price \`city.charging.chargerPurchasePrice\`, cap \`city.charging.maxPurchasedChargers\`) on a revealed open road/ground tile reachable from a depot (no car on it).
-- \`sellCar(id, carId, ownerToken)\` — sell a vehicle and bank 70% of what it cost; refused for the last vehicle or while it carries cargo or has an order assigned. \`cars[].resaleValue\` is the exact payout.
+- \`buyTier(id, ownerToken)\` — buy the next tier's licence (\`tiers[].licensePrice\`) when it is \`eligible\`; the council applies it for a fee if you stall.
+- \`build(id, kind: ROAD|BRIDGE|DEPOT|CHARGING_HUB|CHARGER, x, y, ownerToken)\` — build at the previewed tile; revalidates placement, unlocks, limits and affordability.
+- \`acceptContract(id, offerID, ownerToken)\` — commit to a monthly offer before \`offerUntilTick\`. Read \`contractOffers\`, \`activeContracts\`, and \`contractHistory\` for terms and progress.
+- \`transferOrder(id, orderId, toCarId, ownerToken)\` — transfer picked-up cargo between cars at the same depot. Reserved capacity and cold-chain rules still apply; delivery and spoil deadlines never reset.
+- \`sellCar(id, carId, ownerToken)\` — sell a vehicle for the exact current \`cars[].resaleValue\` quote, including mileage depreciation when enabled; refused for the last vehicle or while it carries cargo or has an order assigned.
+- \`retire(id, ownerToken)\` — end the run for good; later mutations fail with GAME_OVER.
 - \`saveSession(id, ownerToken)\`, \`renameSession(id, displayName, ownerToken)\` — save now / name the save.
 - \`evictSession(id, ownerToken)\`, \`deleteSession(id, ownerToken)\` — save-then-unload / delete permanently; both return Boolean, not a snapshot.
-- \`createSession(id, seed, cityId)\` — start a new game; returns the secret \`ownerToken\`. \`claimSessions(claims)\` attaches guest saves to the signed-in account.
+- \`createSession(id, seed, cityId, mode, displayName)\` — start a new game (\`mode\`: STANDARD default, or RELAXED; \`displayName\` names the save up front, no rename needed); returns the secret \`ownerToken\`. \`claimSessions(claims)\` attaches guest saves to the signed-in account.
 
 Read the state before acting, for example:
 query {
   delivery {
     session(id: "${s.id}") {
       tick paused speed
-      city { name gridSize rows hiddenTiles kitchens { id name x y } customers { id name x y } depots { id name x y } chargers { id name x y } charging { depotRate chargerRate chargerPricePerTick chargerPurchasePrice maxPurchasedChargers } }
+      city { id name width height rows hiddenTiles kitchens { id name x y queueLength slots } customers { id name x y } depots { id name x y } chargers { id name x y } charging { depotRate chargerRate chargerPricePerTick } }
       cars { id name className x y battery maxBattery capacity load freeBoxes purchasePrice resaleValue state queuedMove queuedMoves lastReject }
-      openOrders { id itemName quantity kitchenId kitchenName customerId customerName state assignedCar ticksLeft reward }
-      ledger { money reputation deliveries lateDeliveries expiredOrders onTimeStreak tows }
-      growth { id tick title description done }
-      closures { id reason startTick endTick ticksLeft tiles { x y } }
+      openOrders { id itemName quantity kind kitchenId kitchenName customerId customerName state assignedCar readyTick spoilTick batchId ticksLeft reward }
+      batches { id members delivered onTime bonus }
+      economy { dailyCostEstimate monthlyCostEstimate runwayMonths nextBillingTick carCosts { carId wagePerDay maintenancePerDay odometer saleValue } }
+      ledger { money reputation deliveries lateDeliveries expiredOrders ordersSpoiled onTimeStreak tows operationsPaid }
+      tier
+      tiers { id index title description licensePrice applied eligible unmet councilDueTick unlocks }
+      forecast { id kind startTick endTick district kitchenID tiles { x y } }
+      activeDisruptions { id kind startTick endTick district kitchenID tiles { x y } }
+      contractOffers { id kind offerUntilTick startTick endTick district kitchenID target minOnTimeRate bonus penalty penaltyEach }
+      activeContracts { id kind startTick endTick delivered onTime outcomes failures }
     }
   }
 }
 
 ## Game manual
-Delivery is a manual fleet game. Assign orders to cars, drive each car to the order's kitchen (pickup is automatic on entry), then to its customer (dropoff is automatic on entry), and deliver before the deadline. Expired orders cost reputation. There is no win condition: keep profitable orders flowing and grow the fleet.
+Delivery is a manual fleet game. Assign orders to cars, drive each car to the order's kitchen, then to its customer (dropoff is automatic on entry), and deliver before the deadline. When kitchen preparation is enabled, pickup cannot happen before \`readyTick\`: arrive with the order assigned, leave no queued departure, and wait at the kitchen for automatic pickup when ready. Read kitchen \`queueLength\` and \`slots\` to plan around congestion. Expired orders cost reputation. There is no win condition: keep profitable orders flowing and grow the fleet.
+
+Specialized orders appear only when the city configures and unlocks them. EXPRESS pays a premium but loses it when late; VIP expiry hurts satisfaction more. COLD needs an empty vehicle, forbids other cargo and new assignments while carried, and must arrive by \`spoilTick\` inclusive (it becomes terminal SPOILED on the following tick and incurs a fine). SCHEDULED can be assigned early but cannot be picked up before \`readyTick\`, even without kitchen preparation. BATCH members share \`batchId\`: assigning one assigns all remaining members to one car, requiring summed capacity; unassigning or declining one affects all unpicked members. Deliver every member on time to earn \`batches[].bonus\`.
 
 Coordinates and movement: coordinates are (x,y) with row 0 at the TOP and y growing DOWNWARD. NORTH = y-1, SOUTH = y+1, EAST = x+1, WEST = x-1. \`moveCar\` queues a step; the running clock applies one queued step per car per tick, in order. Up to 64 steps can be queued per car (\`LIMIT_REACHED\` beyond that). A rejected step is spent, not retried, and sets \`lastReject\` on the next tick; use \`clearMoves\` to replan when traffic or closures invalidate a route.
 
-Map glyphs: '.' road, ',' ground (costs one extra battery), '#' water (blocked), 'B' building (blocked), 'D' depot (free charging and parking), 'C' charger (paid charging), 'K' kitchen, 'H' customer waiting, 'h' customer house with no live order, '?' unexplored (blocked), 'X' closed for street works (blocked), digits are cars. Moving into water, a building, an unexplored tile, a closed tile, or off the map is rejected and costs nothing. A car may always leave a closed tile it already occupies. Cars cannot share a road tile; depots hold any number and chargers hold their capacity.
+Map glyphs: '.' road, ',' ground (costs one extra battery), '#' water (blocked), 'B' building (blocked), 'D' depot (free charging, unlimited parking, configured parked wage share), 'C' charger (paid charging), 'K' kitchen, 'H' customer waiting, 'h' customer house with no live order, '?' unexplored (blocked), 'X' closed for street works (blocked), digits are cars. Moving into water, a building, an unexplored tile, a closed tile, or off the map is rejected and costs nothing. A car may always leave a closed tile it already occupies. Cars cannot share a road tile; depots hold any number and chargers hold their capacity.
+When vehicle access is configured and unlocked, 'L' is a bike lane requiring a class with lane access. RESTRICTED means this vehicle cannot enter the target lane, terrain or a peak-banned district. Choose another route or class. Some configured classes ignore street closures; do not assume every vehicle can do so.
 
 Orders and capacity: an order's quantity is boxes, and \`assignOrder\` admits it only when it fits beside the boxes the car already carries plus the boxes promised to its other assigned-but-unpicked orders; a car may hold several orders at once while their total fits. \`freeBoxes\` is only the currently empty hold, so subtract outstanding assignments before batching. The rejection names the carried, assigned and capacity figures. \`ticksLeft\` is signed: negative means the deadline passed but the tick has not swept the order yet. Assigning refreshes the deadline. Buy a bigger car at a depot with \`buyCar\` when the work outgrows the fleet.
 
 Battery: every step spends the car's \`stepCost\`, plus the city's ground surcharge on ','. Charging on a depot is free; a standalone charger costs \`charger_price_per_tick\` per tick. A car with no battery and no route to a charger is STRANDED; \`towCar\` returns it to the nearest depot for a fee.
 
-Growth and closures: growth stages open districts, kitchens, customers, chargers and depot bays automatically; hidden tiles become passable only when a stage reveals them. Street works ('X' and \`closures\`) are temporary and block entry.
+Operating costs: nullable \`economy\` is available only when configured and unlocked. Daily wages use each class's rate, with the configured parked share for cars at a depot at billing. Maintenance is charged only for days a car moved and grows with its odometer; parking later does not erase it. Monthly rent covers depots beyond the first and player-built chargers. These charges scale with pressure and can take cash negative. The daily/monthly estimates assume away-from-depot cars keep working; runway is non-negative cash divided by estimated monthly costs, excluding future income and purchases. A zero monthly estimate means no cost-based runway estimate, not infinite money. Read \`nextBillingTick\` and the calendar/config for billing boundaries, and \`cars[].resaleValue\` for the actual aging-adjusted sale quote.
+
+Tiers and closures: tiers open districts, kitchens, customers, chargers and depot bays; hidden tiles become passable only when a tier reveals them. Buy the next tier's licence with \`deliveryBuyTier\` once \`eligible\` is true, or the council applies it for a fee at \`councilDueTick\`. Street works ('X' and \`closures\`) are temporary and block entry.
 
 ## How to play
 1. Sessions start paused, so reading and planning are safe. Resume the clock with \`deliverySetSpeed(id: "${s.id}", speed: 4${tokenArg})\`; pause it again with speed 0 when you need to replan without time passing.
 2. Read the session (or \`carView\` for a large city) and note the city rows, cars and open orders.
 3. Assign a live order to a car that can carry it with \`deliveryAssignOrder\`.
 4. Queue steps with \`deliveryMoveCar\` (one step per tick, up to 64 per car), then block for the next tick with \`deliveryWaitUntil(id: "${s.id}", ticks: 1${tokenArg})\` and inspect the returned snapshot (\`deliveryMoveCar\` returns just the car, not the world).
-5. If \`lastReject\` is BLOCKED, CLOSED, OCCUPIED, NO_BATTERY or OFF_GRID, replan; the rejected move spent no battery. Repeat until the order is DONE, then take the next one.
+5. If \`lastReject\` is BLOCKED, CLOSED, RESTRICTED, OCCUPIED, NO_BATTERY or OFF_GRID, replan; the rejected move spent no battery. Repeat until the order is DONE, EXPIRED, DECLINED or SPOILED, then take the next one.
 6. Use \`carView(id, carId, radius)\` for cheap polling and \`events(id, sinceTick)\` for deltas.
 
-Play steadily and report what you delivered, the final tick, money, reputation and any expired orders. Do not delete the save or guess other sessions' ids.`;
+Play steadily and report what you delivered, the final tick, money, reputation and any expired or spoiled orders. Do not delete the save or guess other sessions' ids.`;
 }

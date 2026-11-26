@@ -123,7 +123,7 @@
 							{/if}
 						</div>
 						<p class="mt-1 truncate font-mono text-xs text-faint">{city.id}</p>
-						<p class="mt-2 text-xs text-muted">{city.gridSize} × {city.gridSize} tiles</p>
+						<p class="mt-2 text-xs text-muted">{city.width} × {city.height} tiles</p>
 					</div>
 					<div class="mt-auto flex flex-wrap items-center gap-2">
 						<Button

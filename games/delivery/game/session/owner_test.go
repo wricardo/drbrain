@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/wricardo/drbrain/games/delivery/game/engine"
 )
 
 const (
@@ -16,7 +18,7 @@ const (
 // createOwned makes a session through the manager and returns it with its token.
 func createOwned(t *testing.T, mgr *Manager, id string, accountID string) (*Session, string) {
 	t.Helper()
-	sess, token, err := mgr.Create(id, 1, accountID, "")
+	sess, token, err := mgr.Create(id, 1, accountID, "", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatalf("create %s: %v", id, err)
 	}
@@ -58,7 +60,7 @@ func TestCreateMintsA256BitTokenStoredOnlyAsAHash(t *testing.T) {
 
 func TestCreateGeneratesARandomIDWhenOmitted(t *testing.T) {
 	mgr := newMemoryManager(t)
-	sess, _, err := mgr.Create("", 1, "", "")
+	sess, _, err := mgr.Create("", 1, "", "", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatal(err)
 	}

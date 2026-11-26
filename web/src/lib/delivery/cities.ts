@@ -75,7 +75,16 @@ export function formatCityConfigText(raw: string): string {
 export function starterCityConfig(name = 'New city'): Record<string, unknown> {
 	return {
 		name,
-		grid_size: 5,
+		schema_version: 11,
+		tick_ms: 600,
+		ground_extra_step_cost: 1,
+		ticks_per_month: 600,
+		max_events: 500,
+		max_reputation: 5,
+		autosave_ticks: 60,
+		starting_money: 0,
+		width: 5,
+		height: 5,
 		layout: ['.....', '.....', '..D..', '.....', '.....'],
 		legend: { '.': 'road', D: 'depot' },
 		items: {},
@@ -86,15 +95,49 @@ export function starterCityConfig(name = 'New city'): Record<string, unknown> {
 		initial_cars: [],
 		car_classes: {},
 		districts: {},
-		orders: {},
+		orders: {
+			min_spawn_gap_ticks: 12,
+			reward_base: {},
+			reward_bulk_base: 0.6,
+			reward_bulk_per_box: 0.4,
+			expire_fine_divisor: 4,
+			min_route_ticks: 5,
+			min_deadline_ticks: 10,
+			unreachable_leg_ticks: 20,
+			distance_bonus_per_tile: 3,
+			late_pay_multiplier: 0.6,
+			force_first_order_at_tick: 0
+		},
+		order_kinds: {
+			standard: {
+				weight: { base: 40, per_p: 0, min: 40, max: 40 },
+				min_size: 1, max_size: 3, deadline_mult: 1, pay_mult: 1
+			}
+		},
+		pressure: {
+			alpha_per_month: 0.25,
+			max_spawns_per_tick: 3,
+			curves: {
+				target_per_customer: { base: 0.6, per_p: 0.04, min: 0.6, max: 3 },
+				cooldown_scale: { base: 1, per_p: -0.045, min: 0.01, max: 1 },
+				deadline_slack: { base: 3, per_p: -0.1, min: 2.6, max: 3 },
+				reward_multiplier: { base: 1, per_p: 0.2, min: 1, max: 1.8 },
+				cost_multiplier: { base: 1, per_p: 0.06, min: 1, max: 5 },
+				disruption_rate: { base: 0, per_p: 0.1, min: 0, max: 3 }
+			}
+		},
+		fleet: { tow_fee_per_tile: 2, tow_fee_min: 25 },
 		charging: {
 			depot_rate: 6,
 			charger_rate: 2,
-			charger_price_per_tick: 1,
-			charger_purchase_price: 150,
-			max_purchased_chargers: 6
+			charger_price_per_tick: 1
 		},
-		growth: []
+		infrastructure: {
+			enabled: false,
+			prices: { charger: 150, road_ground: 30, road_demolish: 150, bridge: 250, depot: 1200, charging_hub: 400 },
+			limits: { chargers: 6, hub_levels: 3 }
+		},
+		tiers: []
 	};
 }
 
@@ -102,7 +145,7 @@ export function starterCityConfig(name = 'New city'): Record<string, unknown> {
  * Best-effort CityConfig from a rendered CityView.
  *
  * The API returns the static map, not the original config document, so the
- * simulation tables (items, menus, demands, orders, growth) cannot be recovered
+ * simulation tables (items, menus, demands, orders, tiers) cannot be recovered
  * from it. This seeds the editor with the layout/entities for authoring; the
  * UI tells the author the converted document needs review before publishing.
  */
@@ -120,8 +163,9 @@ export function cityConfigFromView(view: CityView): Record<string, unknown> {
 	};
 	const layout = view.rows.map((row) => row.replaceAll('h', 'H'));
 	return {
-		name: view.name,
-		grid_size: view.gridSize,
+		...starterCityConfig(view.name),
+		width: view.width,
+		height: view.height,
 		layout,
 		legend,
 		items: {},
@@ -151,14 +195,11 @@ export function cityConfigFromView(view: CityView): Record<string, unknown> {
 		initial_cars: [],
 		car_classes: {},
 		districts: {},
-		orders: {},
 		charging: {
 			depot_rate: view.charging.depotRate,
 			charger_rate: view.charging.chargerRate,
-			charger_price_per_tick: view.charging.chargerPricePerTick,
-			charger_purchase_price: view.charging.chargerPurchasePrice,
-			max_purchased_chargers: view.charging.maxPurchasedChargers
+			charger_price_per_tick: view.charging.chargerPricePerTick
 		},
-		growth: []
+		tiers: []
 	};
 }

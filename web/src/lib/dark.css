@@ -1,0 +1,74 @@
+/*
+ * Suite-wide dark palette... see docs/styling.md ("Dark mode").
+ */
+.dark {
+  color-scheme: dark;
+
+  /* Surfaces: page #0e0f24, cards #171936, panels indigo-50, hovers indigo-100. */
+  --color-indigo-50: #1e2149;
+  --color-indigo-100: #272b5e;
+  --color-indigo-200: #343a78;
+  --color-indigo-300: #4b53a6;
+  --color-indigo-800: #c7d2fe;
+  --color-indigo-900: #e0e7ff;
+  --color-indigo-950: #eef2ff;
+
+  /* Neutrals are tinted towards indigo so they sit in the same family. */
+  --color-slate-50: #181a35;
+  --color-slate-100: #1f2244;
+  --color-slate-200: #2b2f5c;
+  --color-slate-300: #3b4180;
+  --color-slate-600: #b4bcdc;
+  --color-slate-700: #c8cee8;
+  --color-slate-800: #dde1f3;
+  --color-slate-900: #eef0fb;
+
+  --color-sky-100: #0c3a58;
+  --color-sky-800: #bae6fd;
+  --color-sky-900: #e0f2fe;
+
+  --color-amber-50: #2b2108;
+  --color-amber-100: #3d2d0a;
+  --color-amber-300: #8a6a12;
+  --color-amber-800: #fde68a;
+  --color-amber-900: #fef3c7;
+
+  /* Third place on the leaderboard. */
+  --color-orange-100: #3a2410;
+  --color-orange-300: #8a4a14;
+  --color-orange-900: #ffedd5;
+
+  --color-emerald-50: #0d2a22;
+  --color-emerald-100: #0f3a2d;
+  --color-emerald-300: #1f7a5b;
+  --color-emerald-800: #a7f3d0;
+  --color-emerald-900: #d1fae5;
+
+  --color-violet-100: #2e2468;
+  --color-violet-800: #ddd6fe;
+  --color-violet-900: #ede9fe;
+
+  /* The green families the game uses for tiles, subs and badges. */
+  --color-lime-50: #1c2a10;
+  --color-lime-100: #26380f;
+  --color-lime-400: #6d9a1f;
+  --color-lime-600: #9bd12e;
+  --color-lime-800: #d9f99d;
+  --color-lime-900: #ecfccb;
+  --color-teal-100: #0d3330;
+  --color-teal-400: #2b8f7f;
+  --color-teal-900: #ccfbf1;
+  --color-green-100: #102e1d;
+  --color-green-400: #2f9e57;
+  --color-green-900: #dcfce7;
+
+  --color-fuchsia-100: #4a1a52;
+  --color-fuchsia-900: #fae8ff;
+
+  --color-rose-50: #2b1220;
+  --color-rose-100: #3b1426;
+  --color-rose-300: #8a2a48;
+  --color-rose-800: #fecdd3;
+  --color-rose-900: #ffe4e6;
+}
+

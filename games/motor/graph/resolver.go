@@ -36,14 +36,12 @@ type Resolver struct {
 	AdminPolicy Admin
 }
 
-// Admin is the built-in map gate (ADMIN_API_KEY and
-// ALLOW_UNAUTHENTICATED_ADMIN), parsed once at startup.
+// Admin is the built-in map and admin-namespace gate (ADMIN_API_KEY), parsed
+// once at startup.
 type Admin struct {
-	// Key is ADMIN_API_KEY. When set, a write must carry it as X-Admin-Key.
+	// Key is ADMIN_API_KEY. When set, a write must carry it as X-Admin-Key or
+	// pass it as admin(key); empty disables admin operations.
 	Key string
-	// AllowUnauthenticated permits those writes while no key is configured
-	// (local development only; ignored once Key is set).
-	AllowUnauthenticated bool
 }
 
 // NewResolver builds the resolver root from the game service and the
@@ -105,11 +103,10 @@ func requireViewer(ctx context.Context) (*account.Account, error) {
 }
 
 // adminKeyMatches reports whether key is this resolver's admin secret. With no
-// key configured, the explicit local-development opt-out is the only way to
-// authorize an admin operation.
+// key configured, admin operations are disabled.
 func (r *Resolver) adminKeyMatches(key string) bool {
 	if r.AdminPolicy.Key == "" {
-		return r.AdminPolicy.AllowUnauthenticated
+		return false
 	}
 	got := sha256.Sum256([]byte(key))
 	want := sha256.Sum256([]byte(r.AdminPolicy.Key))
@@ -122,21 +119,17 @@ func (r *Resolver) requireAdminKey(key string) error {
 	if r.adminKeyMatches(key) {
 		return nil
 	}
-	if r.AdminPolicy.Key == "" && !r.AdminPolicy.AllowUnauthenticated {
+	if r.AdminPolicy.Key == "" {
 		return codedError(service.CodeForbidden, "admin operation disabled: set ADMIN_API_KEY and pass it as admin(key)")
 	}
 	return codedError(service.CodeForbidden, "admin operation requires a valid admin key")
 }
 
 // checkAdminKey gates operations that change shipped content. ADMIN_API_KEY
-// must be configured and sent as X-Admin-Key; local development can opt out
-// explicitly with ALLOW_UNAUTHENTICATED_ADMIN=true (only honoured while no key
-// is configured).
+// must be configured and sent as X-Admin-Key; an unset key disables admin
+// operations.
 func (r *Resolver) checkAdminKey(ctx context.Context) error {
 	if r.AdminPolicy.Key == "" {
-		if r.AdminPolicy.AllowUnauthenticated {
-			return nil
-		}
 		return codedError(service.CodeForbidden, "admin operation disabled: set ADMIN_API_KEY and send X-Admin-Key")
 	}
 	req, _ := ctx.Value(HTTPRequestKey{}).(*http.Request)

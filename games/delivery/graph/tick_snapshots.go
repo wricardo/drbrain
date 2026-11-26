@@ -2,7 +2,9 @@ package graph
 
 import (
 	"sort"
+	"strings"
 
+	"github.com/wricardo/drbrain/games/delivery/game/engine"
 	"github.com/wricardo/drbrain/games/delivery/game/session"
 	"github.com/wricardo/drbrain/games/delivery/graph/model"
 )
@@ -12,23 +14,39 @@ import (
 // same engine types the live snapshot conversion reads, but only the fields the
 // frame schema exposes.
 
-func tickSnapshotsFrom(rows []session.TickSnapshot) []*model.TickSnapshot {
+func tickSnapshotsFrom(sess *session.Session, rows []session.TickSnapshot) ([]*model.TickSnapshot, error) {
 	out := make([]*model.TickSnapshot, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, tickSnapshotFrom(row))
+		frame, err := tickSnapshotFrom(sess, row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, frame)
 	}
-	return out
+	return out, nil
 }
 
-func tickSnapshotFrom(row session.TickSnapshot) *model.TickSnapshot {
+func tickSnapshotFrom(sess *session.Session, row session.TickSnapshot) (*model.TickSnapshot, error) {
 	state := row.State
+	frame, err := sess.FrameView(state)
+	if err != nil {
+		return nil, err
+	}
 	out := &model.TickSnapshot{
 		SessionID:        row.SessionID,
 		Tick:             int(row.Tick),
 		RecordedAt:       row.RecordedAt,
+		DurationSeconds:  row.DurationSeconds,
 		DeliveriesByItem: make([]*model.ItemCount, 0),
 		Cars:             make([]*model.TickCar, 0, len(state.Cars)),
 		Orders:           make([]*model.TickOrder, 0, len(state.Orders)),
+		City:             cityFrom(frame.City),
+		Closures:         make([]*model.ClosureView, 0, len(frame.Closures)),
+		Batches:          batchesFrom(frame.Batches),
+		Modifiers:        modifiersFrom(frame.Modifiers),
+	}
+	for _, c := range frame.Closures {
+		out.Closures = append(out.Closures, closureFrom(c))
 	}
 	if ledger := state.Ledger; ledger != nil {
 		out.Money = ledger.Money
@@ -37,10 +55,11 @@ func tickSnapshotFrom(row session.TickSnapshot) *model.TickSnapshot {
 		out.Deliveries = ledger.Deliveries
 		out.LateDeliveries = ledger.LateDeliveries
 		out.ExpiredOrders = ledger.ExpiredOrders
+		out.OrdersSpoiled = ledger.OrdersSpoiled
 		out.OrdersSpawned = ledger.OrdersSpawned
 		out.OnTimeStreak = ledger.OnTimeStreak
 		out.Tows = ledger.Tows
-		out.UpkeepPaid = ledger.UpkeepPaid
+		out.OperationsPaid = ledger.OperationsPaid
 		out.TowFees = ledger.TowFees
 		items := make([]string, 0, len(ledger.DeliveriesByItem))
 		for item := range ledger.DeliveriesByItem {
@@ -68,6 +87,11 @@ func tickSnapshotFrom(row session.TickSnapshot) *model.TickSnapshot {
 			ChargeDue:  c.ChargeDue,
 			LastReject: string(c.LastReject),
 			StepsTaken: c.StepsTaken,
+			AutoRun:    c.AutoRun,
+			Stops:      make([]*model.Point, 0, len(c.Stops)),
+		}
+		for _, stop := range c.Stops {
+			car.Stops = append(car.Stops, &model.Point{X: stop.X, Y: stop.Y})
 		}
 		if car.Cargo == nil {
 			car.Cargo = []string{}
@@ -81,16 +105,25 @@ func tickSnapshotFrom(row session.TickSnapshot) *model.TickSnapshot {
 		if o == nil {
 			continue
 		}
+		var spoilTick *int
+		if o.EffectiveKind() == engine.KindCold && o.SpoilTick > 0 {
+			tick := int(o.SpoilTick)
+			spoilTick = &tick
+		}
 		out.Orders = append(out.Orders, &model.TickOrder{
 			ID:            o.ID,
 			Item:          o.Item,
 			Quantity:      o.Quantity,
 			KitchenID:     o.KitchenID,
+			Kind:          model.OrderKind(strings.ToUpper(string(o.EffectiveKind()))),
 			CustomerID:    o.CustomerID,
 			AssignedCar:   o.AssignedCar,
 			State:         orderStateFrom(string(o.State)),
 			CreatedTick:   int(o.CreatedTick),
+			ReadyTick:     int(o.ReadyTick),
 			DeadlineTick:  int(o.DeadlineTick),
+			SpoilTick:     spoilTick,
+			BatchID:       optionalString(o.BatchID),
 			DeliveredTick: int(o.DeliveredTick),
 			Reward:        o.Reward,
 			Penalty:       o.Penalty,
@@ -98,5 +131,5 @@ func tickSnapshotFrom(row session.TickSnapshot) *model.TickSnapshot {
 			Late:          o.Late,
 		})
 	}
-	return out
+	return out, nil
 }

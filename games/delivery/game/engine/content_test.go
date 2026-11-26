@@ -29,7 +29,7 @@ func TestEveryGatedCarClassIsGrantable(t *testing.T) {
 	_, cfg := shippedCity(t)
 
 	granted := map[string]bool{}
-	for _, g := range cfg.Growth {
+	for _, g := range cfg.Tiers {
 		for _, e := range g.Effects {
 			if e.Type == EffectGrantCarClass && e.Class != "" {
 				granted[e.Class] = true
@@ -42,7 +42,7 @@ func TestEveryGatedCarClassIsGrantable(t *testing.T) {
 			continue
 		}
 		if !granted[class] {
-			t.Errorf("car class %q requires a grant but no growth stage grants it: "+
+			t.Errorf("car class %q requires a grant but no tier grants it: "+
 				"it is advertised at $%d and can never be bought", class, cc.Price)
 		}
 	}
@@ -77,7 +77,7 @@ func TestShippedCarClassesCostMoney(t *testing.T) {
 
 // TestShippedTruckIsBuyableFromTheStart pins the no-gate decision: the truck
 // costs money and depot space, not a license. It must be purchasable before any
-// growth stage has applied.
+// tier has applied.
 func TestShippedTruckIsBuyableFromTheStart(t *testing.T) {
 	city, cfg := shippedCity(t)
 	w, err := NewWorldSeeded(city, cfg, 1)
@@ -87,7 +87,7 @@ func TestShippedTruckIsBuyableFromTheStart(t *testing.T) {
 	w.Ledger.Money = 4000
 	car, err := w.BuyCar("truck", "d_main")
 	if err != nil {
-		t.Fatalf("buy truck before any growth: %v", err)
+		t.Fatalf("buy truck before any tier: %v", err)
 	}
 	if car.ClassName != "truck" || car.Class.Capacity != 40 {
 		t.Fatalf("bought %q with capacity %d, want truck/40", car.ClassName, car.Class.Capacity)
@@ -122,7 +122,7 @@ func TestEveryHiddenDistrictCanBeRevealed(t *testing.T) {
 	_, cfg := shippedCity(t)
 
 	revealable := map[string]bool{}
-	for _, g := range cfg.Growth {
+	for _, g := range cfg.Tiers {
 		for _, e := range g.Effects {
 			if e.Type == EffectRevealDistrict && e.District != "" {
 				revealable[e.District] = true
@@ -139,38 +139,39 @@ func TestEveryHiddenDistrictCanBeRevealed(t *testing.T) {
 			for _, r := range d.Rects {
 				tiles += (r[2] - r[0] + 1) * (r[3] - r[1] + 1)
 			}
-			t.Errorf("district %q is hidden (%d tiles) but no growth stage reveals it: "+
+			t.Errorf("district %q is hidden (%d tiles) but no tier reveals it: "+
 				"permanently unreachable", name, tiles)
 		}
 	}
 }
 
-// TestGrowthScheduleIsOrdered keeps the timeline coherent: ids exist and are
-// unique, ticks never go backwards, and the first stage is not scheduled before
-// the game can plausibly reach it.
-func TestGrowthScheduleIsOrdered(t *testing.T) {
+// TestTierScheduleIsCoherent keeps the ladder coherent: ids exist and are
+// unique, tier 0 is free and unconditional, and the migrated schedule never
+// runs backwards in time.
+func TestTierScheduleIsCoherent(t *testing.T) {
 	_, cfg := shippedCity(t)
-	if len(cfg.Growth) == 0 {
-		t.Fatal("shipped city has no growth schedule: nothing ever expands")
+	if len(cfg.Tiers) == 0 {
+		t.Fatal("shipped city has no tiers: nothing ever expands")
 	}
 	seen := map[string]bool{}
 	var last int64
-	for i, g := range cfg.Growth {
+	for i, g := range cfg.Tiers {
 		if g.ID == "" {
-			t.Errorf("growth stage %d has no id", i)
+			t.Errorf("tier %d has no id", i)
 			continue
 		}
 		if seen[g.ID] {
-			t.Errorf("duplicate growth stage id %q", g.ID)
+			t.Errorf("duplicate tier id %q", g.ID)
 		}
 		seen[g.ID] = true
-		if i > 0 && g.Tick < last {
-			t.Errorf("growth stage %q at tick %d runs before the previous stage's %d", g.ID, g.Tick, last)
+		at := g.Requires.MinTick + g.CouncilGraceTicks
+		if i > 0 && at < last {
+			t.Errorf("tier %q applies at tick %d, before the previous tier's %d", g.ID, at, last)
 		}
-		if g.Tick < 0 {
-			t.Errorf("growth stage %q has a negative tick %d", g.ID, g.Tick)
-		}
-		last = g.Tick
+		last = at
+	}
+	if t0 := cfg.Tiers[0]; t0.LicensePrice != 0 || t0.Requires != (TierRequires{}) {
+		t.Errorf("tier 0 = %+v, want free with no requirements", t0)
 	}
 }
 
@@ -189,17 +190,13 @@ func TestRevealedDistrictBecomesReachable(t *testing.T) {
 		t.Fatal("precondition: harbour should start hidden")
 	}
 
-	w.Tick = cfg.Growth[len(cfg.Growth)-1].Tick
-	w.applyGrowth()
-	if w.growthApplied != len(cfg.Growth) {
-		t.Fatalf("growth stages applied = %d, want %d", w.growthApplied, len(cfg.Growth))
-	}
+	applyAllTiers(t, w, cfg)
 
 	if !w.City.Walkable(target) {
-		t.Error("harbour still unreachable after the whole growth schedule")
+		t.Error("harbour still unreachable after the whole tier ladder")
 	}
 	if stranded := w.City.StrandedEntities(); len(stranded) > 0 {
-		t.Errorf("the growth schedule stranded: %v", stranded)
+		t.Errorf("the tier ladder stranded: %v", stranded)
 	}
 }
 
@@ -249,13 +246,13 @@ func TestHiddenEntitiesAreNotStranded(t *testing.T) {
 		t.Fatalf("entities in hidden districts reported as stranded: %v", stranded)
 	}
 
-	bridge, ok := growthByIDFromConfig(cfg, "g02_harbour_gate")
+	bridge, ok := tierByIDFromConfig(cfg, "g02_harbour_gate")
 	if !ok {
-		t.Fatal("shipped city has no East Bridge growth stage")
+		t.Fatal("shipped city has no East Bridge tier")
 	}
-	gate, ok := growthByIDFromConfig(cfg, "g02_harbour_gate")
+	gate, ok := tierByIDFromConfig(cfg, "g02_harbour_gate")
 	if !ok {
-		t.Fatal("shipped city has no Harbour Gate growth stage")
+		t.Fatal("shipped city has no Harbour Gate tier")
 	}
 	var district string
 	for _, e := range gate.Effects {
@@ -322,10 +319,9 @@ func TestEveryKitchenIsReachableOnAStarterCar(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Evaluate the finished city: apply the whole growth schedule, as a
-	// progressed player has by the last stage.
-	w.Tick = cfg.Growth[len(cfg.Growth)-1].Tick
-	w.applyGrowth()
+	// Evaluate the finished city: apply the whole ladder, as a progressed
+	// player has by the last tier.
+	applyAllTiers(t, w, cfg)
 
 	var starter int
 	for _, ic := range cfg.InitialCars {
@@ -369,55 +365,60 @@ func withinChargedRange(w *World, target Position, battery int) bool {
 	return false
 }
 
-// TestGrowthScheduleCompletesInPlay is the end-to-end content guard for the
-// scheduled city. It plays the shipped map forward with the same simple driver
-// the upkeep tests use and asserts the whole timeline applies: every district
-// opens, the chapter caps, and the map is fully visible by the last stage.
-func TestGrowthScheduleCompletesInPlay(t *testing.T) {
+// TestTierLadderCompletesInPlay is the end-to-end content guard for the
+// shipped city. It plays the map forward with the same simple driver the upkeep
+// tests use and asserts the whole ladder applies by itself (the council, with
+// the migrated one-tick grace): every district opens and the map is fully
+// visible by the last tier.
+func TestTierLadderCompletesInPlay(t *testing.T) {
 	city, cfg := shippedCity(t)
 	w, err := NewWorldSeeded(city, cfg, 0x5eed5eed)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Growth) == 0 {
-		t.Fatal("shipped city has no growth schedule")
+	if len(cfg.Tiers) == 0 {
+		t.Fatal("shipped city has no tiers")
 	}
-	last := int(cfg.Growth[len(cfg.Growth)-1].Tick)
-	runSim(t, w, last+20)
+	runSim(t, w, int(lastTierTick(cfg))+20)
 
-	if got, want := w.growthApplied, len(cfg.Growth); got != want {
-		t.Fatalf("growth stages applied = %d, want %d after %d ticks", got, want, w.Tick)
+	if got, want := len(w.TierLog), len(cfg.Tiers); got != want {
+		t.Fatalf("tiers applied = %d, want %d after %d ticks", got, want, w.Tick)
 	}
 	if w.City.HiddenCount() != 0 {
-		t.Errorf("%d tiles remain unexplored: the schedule never opened the whole map", w.City.HiddenCount())
+		t.Errorf("%d tiles remain unexplored: the ladder never opened the whole map", w.City.HiddenCount())
 	}
-	if got := w.Chapter(); got != cfg.MaxChapter {
-		t.Errorf("chapter = %d, want %d once every stage has applied", got, cfg.MaxChapter)
+	if got, want := w.Tier(), len(cfg.Tiers)-1; got != want {
+		t.Errorf("tier = %d, want %d once every tier has applied", got, want)
 	}
 }
 
-// TestGrowthStageFiresOnItsTick pins the timing: a stage applies at its tick,
-// not one before and not only when the next stage comes due.
-func TestGrowthStageFiresOnItsTick(t *testing.T) {
+// TestMigratedTiersFireOnTheOldStageTicks pins the pacing guarantee of the
+// growth->tier migration: the council applies each shipped tier at exactly the
+// tick its tier used to fire, not one earlier and not one later.
+func TestMigratedTiersFireOnTheOldStageTicks(t *testing.T) {
 	city, cfg := shippedCity(t)
 	w, err := NewWorldSeeded(city, cfg, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Growth) == 0 {
-		t.Fatal("shipped city has no growth schedule")
+	if len(cfg.Tiers) < 2 {
+		t.Fatal("shipped city has no tiers beyond the first")
 	}
-	first := cfg.Growth[0]
-
-	w.Tick = first.Tick - 1
-	w.applyGrowth()
-	if w.growthApplied != 0 {
-		t.Fatalf("stage %q applied at tick %d, before its scheduled %d", first.ID, w.Tick, first.Tick)
-	}
-
-	w.Tick = first.Tick
-	w.applyGrowth()
-	if w.growthApplied != 1 {
-		t.Fatalf("stage %q did not apply at its scheduled tick %d", first.ID, first.Tick)
+	for i := 1; i < len(cfg.Tiers); i++ {
+		tr := cfg.Tiers[i]
+		at := tr.Requires.MinTick + tr.CouncilGraceTicks
+		for w.Tick < at {
+			w.AdvanceNoPause()
+			if len(w.TierLog) > i {
+				t.Fatalf("tier %q applied at tick %d, before its scheduled %d", tr.ID, w.Tick, at)
+			}
+		}
+		w.AdvanceNoPause()
+		if len(w.TierLog) != i+1 {
+			t.Fatalf("tier %q did not apply at its scheduled tick %d", tr.ID, at)
+		}
+		if got := w.TierLog[i]; got.Tick != at || !got.Forced || got.Fee != 0 {
+			t.Fatalf("tier log entry = %+v, want a free forced entry at tick %d", got, at)
+		}
 	}
 }

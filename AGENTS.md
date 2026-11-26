@@ -52,6 +52,7 @@ flowchart LR
 | `web/` | SvelteKit app: `src/routes/<game>/`, `src/lib/<game>/`, shared `src/lib/graphql-types.ts`, `packages/ui` (`@drbrain/ui`) |
 | `deploy/` | systemd unit, env example, nginx templates, install, smoke, rollback |
 | `docs/routing.md` | authoritative routing and namespace behavior |
+| `docs/styling.md` | design tokens, per-game accents, Tailwind step rule, dark-mode mechanics, accessibility floor |
 
 ## Development Commands
 
@@ -123,6 +124,7 @@ Issue tracking uses Beads: `bd ready`, `bd show <id>`, `bd update <id> --claim`,
 | `justfile` | authoritative build/run/regen commands |
 | `web/vite.config.ts`, `web/svelte.config.js` | dev proxy (`/graphql` + ws), Vitest jsdom setup, adapter-static output `web/build` |
 | `deploy/README.md`, `deploy/drbrain.env.example`, `docs/routing.md` | production layout, env, routing truth |
+| `docs/styling.md` | colour/typography/space tokens and their exact values, per-game accents, dark mode, accessibility |
 
 ## Runtime/Tooling Preferences
 

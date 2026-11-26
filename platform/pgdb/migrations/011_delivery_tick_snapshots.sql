@@ -13,8 +13,8 @@
 --
 -- No foreign key to platform_sessions: a session may tick before its first
 -- save creates the parent row, and snapshots are best-effort derived data.
--- Manager.Delete removes a session's rows explicitly. Retention is bounded per
--- session by DELIVERY_TICK_SNAPSHOTS.
+-- Manager.Delete removes a session's rows explicitly. There is no retention
+-- window: every recorded tick is kept until its session is deleted.
 CREATE TABLE IF NOT EXISTS delivery_tick_snapshots (
     session_id text        NOT NULL,
     tick       bigint      NOT NULL,

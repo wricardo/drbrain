@@ -95,8 +95,8 @@ BASE_URL=http://127.0.0.1:8181 GAMES=mazes ./deploy/smoke.sh
 
 `DRBRAIN_DATABASE_URL` is required at startup. Mazes reads `MAZES_*` env:
 `MAZES_MAPS_DIR`, `MAZES_SOLUTIONS_DIR`, `MAZES_PUBLIC_URL`, `MAZES_DEBUG`,
-`MAZES_MAX_SESSIONS`, `MAZES_MAX_USER_MAPS`, plus `SESSION_TTL`,
-`ADMIN_API_KEY` and `ALLOW_UNAUTHENTICATED_ADMIN`.
+`MAZES_MAX_SESSIONS`, `MAZES_MAX_USER_MAPS`, plus `SESSION_TTL` and
+`ADMIN_API_KEY`.
 
 ## Code Conventions & Common Patterns
 

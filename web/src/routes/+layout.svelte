@@ -1,5 +1,7 @@
 <script lang="ts">
 	import '../app.css';
+	import { onMount } from 'svelte';
+	import { initTheme } from '$lib/motor/stores/theme';
 	import { browser } from '$app/environment';
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
@@ -9,12 +11,14 @@
 	import { refreshAccount } from '$lib/account/stores/account';
 	import { redeemSigninCode } from '$lib/account/token';
 	import AccountMenu from '$lib/motor/components/AccountMenu.svelte';
+	import ThemeToggle from '$lib/motor/components/ThemeToggle.svelte';
 	import { games } from '@drbrain/ui/catalog';
 	import Header from '@drbrain/ui/components/Header.svelte';
 	import Footer from '@drbrain/ui/components/Footer.svelte';
 	import Toast from '@drbrain/ui/components/Toast.svelte';
 
 	let { children } = $props();
+	onMount(initTheme);
 	const current = $derived(games.find((game) => game.id === $page.url.pathname.split('/')[1]));
 	const notice = $derived(signinNotice($page.url.searchParams.get('signin')));
 	const generalDescription = 'Five browser games for spatial reasoning, programming, route planning, simulation and music.';
@@ -46,6 +50,13 @@
 			return gamePages[section]?.(current.name) ?? current.description;
 		}
 		return descriptions[$page.route.id ?? ''] ?? generalDescription;
+	});
+	// The header and footer sit outside each game's wrapper div, so the game's colour tokens are
+	// carried on <html> while its route is open: the brand dot, links and nav follow the game.
+	$effect(() => {
+		const root = document.documentElement;
+		if (current) root.setAttribute('data-game', current.id);
+		else root.removeAttribute('data-game');
 	});
 	$effect(() => {
 		document.querySelector('meta[name="description"]')?.setAttribute('content', description);
@@ -79,7 +90,12 @@
 <div class="flex min-h-dvh flex-col">
 	<a href="#main" class="suite-skip db-button">Skip to content</a>
 	<Header {current}>
-		{#snippet account()}<AccountMenu fullPage />{/snippet}
+		{#snippet account()}
+			<div class="flex flex-wrap items-center justify-end gap-2">
+				<ThemeToggle />
+				<AccountMenu fullPage />
+			</div>
+		{/snippet}
 	</Header>
 	{#if notice}<Toast {...notice} onclose={dismiss} />{/if}
 	<main id="main" class="suite-main" tabindex="-1">

@@ -16,24 +16,26 @@ export const MAX_SUBS = 10;
 /**
  * Cycled fill/border palette for call tiles, one tone per sub. The engine allows up to
  * MAX_SUBS subs and dark mode only remaps the colour families used here, so the ten
- * entries reuse nine families (sub 10 repeats violet; the S-glyph still distinguishes them).
+ * entries reuse nine families (sub 10 repeats lime; the S-glyph still distinguishes them).
+ * The cycle stays inside the game's green family (teal/green/lime) plus warm accents, so a
+ * program still tells subs apart without leaving the Motor palette.
  */
 const CALL_TONES: { classes: string; key: string }[] = [
-	{ classes: 'bg-violet-100 text-violet-900 border-violet-400', key: '1' },
-	{ classes: 'bg-fuchsia-100 text-fuchsia-900 border-fuchsia-400', key: '2' },
+	{ classes: 'bg-lime-100 text-lime-900 border-lime-400', key: '1' },
+	{ classes: 'bg-teal-100 text-teal-900 border-teal-400', key: '2' },
 	{ classes: 'bg-rose-100 text-rose-900 border-rose-400', key: '3' },
 	{ classes: 'bg-orange-100 text-orange-900 border-orange-400', key: '4' },
 	{ classes: 'bg-amber-100 text-amber-900 border-amber-400', key: '5' },
 	{ classes: 'bg-emerald-100 text-emerald-900 border-emerald-400', key: '6' },
-	{ classes: 'bg-sky-100 text-sky-900 border-sky-400', key: '7' },
+	{ classes: 'bg-green-100 text-green-900 border-green-400', key: '7' },
 	{ classes: 'bg-indigo-100 text-indigo-900 border-indigo-400', key: '8' },
 	{ classes: 'bg-slate-100 text-slate-900 border-slate-400', key: '9' },
-	{ classes: 'bg-violet-100 text-violet-900 border-violet-400', key: '0' }
+	{ classes: 'bg-lime-100 text-lime-900 border-lime-400', key: '0' }
 ];
 
 const BASE_META: Record<'EMPTY' | 'TURN_LEFT' | 'TURN_RIGHT' | 'MOVE_FORWARD', InstructionMeta> = {
 	EMPTY: { label: 'Empty', glyph: '', key: '', classes: 'bg-white text-slate-400 border-slate-300' },
-	TURN_LEFT: { label: 'Turn left', glyph: '↺', key: 'L', classes: 'bg-sky-100 text-sky-900 border-sky-400' },
+	TURN_LEFT: { label: 'Turn left', glyph: '↺', key: 'L', classes: 'bg-teal-100 text-teal-900 border-teal-400' },
 	TURN_RIGHT: { label: 'Turn right', glyph: '↻', key: 'R', classes: 'bg-amber-100 text-amber-900 border-amber-400' },
 	MOVE_FORWARD: { label: 'Move forward', glyph: '↑', key: 'F', classes: 'bg-emerald-100 text-emerald-900 border-emerald-400' }
 };

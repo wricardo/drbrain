@@ -11,7 +11,7 @@ import (
 // the draft-city visibility filter: a hidden newer save must not consume the
 // caller's page and hide an older visible one.
 func TestSessionsLimitCountsVisibleRows(t *testing.T) {
-	env := newTestCityEnv(t, "", false)
+	env := newTestCityEnv(t, "")
 	visible, _ := createSessionOnCity(t, env, env.alice, "city")
 
 	createCityAs(t, env, env.bob, "bob-draft", cityJSON("Bob Draft", true))
@@ -28,7 +28,7 @@ func TestSessionsLimitCountsVisibleRows(t *testing.T) {
 // reputation history for another viewer, and its token holder must still be
 // told it can play.
 func TestDraftCityAnalyticsAndCanPlay(t *testing.T) {
-	env := newTestCityEnv(t, "", false)
+	env := newTestCityEnv(t, "")
 	createCityAs(t, env, env.alice, "secret-city", cityJSON("Secret City", true))
 	sid, token := createSessionOnCity(t, env, env.alice, "secret-city")
 
@@ -109,7 +109,7 @@ func TestDraftCityAnalyticsAndCanPlay(t *testing.T) {
 // TestSubscriptionReleasesWatcherOnCancel pins the disconnect path: a paused
 // session publishes nothing, so the subscription goroutine must wake on ctx.
 func TestSubscriptionReleasesWatcherOnCancel(t *testing.T) {
-	env := newTestCityEnv(t, "", false)
+	env := newTestCityEnv(t, "")
 	sid, _ := createSessionOnCity(t, env, env.alice, "city")
 
 	ctx, cancel := env.viewerContext(t, "")
@@ -138,7 +138,7 @@ func TestSubscriptionReleasesWatcherOnCancel(t *testing.T) {
 // TestSessionsCursorPaging walks every page with the returned cursor and
 // proves no row repeats or disappears, including rows tied on the sort key.
 func TestSessionsCursorPaging(t *testing.T) {
-	env := newTestCityEnv(t, "", false)
+	env := newTestCityEnv(t, "")
 	want := map[string]bool{}
 	for i := 0; i < 5; i++ {
 		sid, _ := createSessionOnCity(t, env, env.alice, "city")
@@ -194,7 +194,7 @@ func TestSessionsCursorPaging(t *testing.T) {
 // TestDeleteCityRemovesSessions pins the chosen policy: sessions die with
 // their city, so a deleted draft cannot declassify its saves.
 func TestDeleteCityRemovesSessions(t *testing.T) {
-	env := newTestCityEnv(t, "", false)
+	env := newTestCityEnv(t, "")
 	createCityAs(t, env, env.alice, "doomed-city", cityJSON("Doomed City", true))
 	sid, token := createSessionOnCity(t, env, env.alice, "doomed-city")
 	if res := gqlAs(t, env.ts, env.alice,
@@ -219,7 +219,7 @@ func TestDeleteCityRemovesSessions(t *testing.T) {
 // TestSnapshotCityStatus pins the enriched city metadata: the session view
 // must agree with city(id) instead of always claiming PUBLISHED.
 func TestSnapshotCityStatus(t *testing.T) {
-	env := newTestCityEnv(t, "", false)
+	env := newTestCityEnv(t, "")
 	createCityAs(t, env, env.alice, "my-draft", cityJSON("My Draft", true))
 	draftSID, _ := createSessionOnCity(t, env, env.alice, "my-draft")
 	builtinSID, _ := createSessionOnCity(t, env, env.alice, "city")
@@ -263,7 +263,7 @@ func TestSnapshotCityStatus(t *testing.T) {
 // TestMutationLookupErrorsAreNotFound covers the engine sentinels: a missing
 // car or order is NOT_FOUND, not a conflict or bad request.
 func TestMutationLookupErrorsAreNotFound(t *testing.T) {
-	env := newTestCityEnv(t, "", false)
+	env := newTestCityEnv(t, "")
 	sid, token := createSessionOnCity(t, env, env.alice, "city")
 
 	cases := []string{

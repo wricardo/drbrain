@@ -48,18 +48,17 @@ start it before `drbrain.service`. Local development uses the root
 ## Admin keys (shipped/legacy writes)
 
 Changing or deleting a shipped map/city, or a legacy ownerless custom row, needs
-the operator key sent as `X-Admin-Key`. The key is configured per game:
+the operator key sent as `X-Admin-Key` (or as `admin(key)` on the game's admin
+namespace). The key is configured per game:
 
-| Game | Key env | Dev opt-out env |
-| --- | --- | --- |
-| Tesla | `TESLA_ADMIN_API_KEY` | `TESLA_ALLOW_UNAUTHENTICATED_ADMIN` |
-| Mazes | `ADMIN_API_KEY` (unprefixed) | `ALLOW_UNAUTHENTICATED_ADMIN` (unprefixed) |
-| Delivery | `DELIVERY_ADMIN_API_KEY` | `DELIVERY_ALLOW_UNAUTHENTICATED_ADMIN` |
+| Game | Key env |
+| --- | --- |
+| Tesla | `TESLA_ADMIN_API_KEY` |
+| Mazes | `ADMIN_API_KEY` (unprefixed) |
+| Delivery | `DELIVERY_ADMIN_API_KEY` |
 
-An empty/comment-out key disables those admin writes by default; the local-only
-`*ALLOW_UNAUTHENTICATED_ADMIN` opt-out is the exception, and it is ignored once
-its key is set (Tesla accepts only the exact string `true`).
-`deploy/drbrain.env.example` has commented examples for all three.
+An empty/comment-out key disables those admin writes; there is no
+unauthenticated opt-out. `deploy/drbrain.env.example` has commented examples.
 
 ## First-time provisioning
 

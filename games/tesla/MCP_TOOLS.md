@@ -93,7 +93,7 @@ On failure: `valid: false`, `winnable: false`, plus `message` and `error` with t
 Creating needs no credentials. `create_map` returns an `edit_key` **once**; `update_map` and
 `delete_map` require it. Whoever holds the key owns the map. Built-in maps (`builtin: true` in
 `list_maps`) are read-only for key holders — copy them under a new name instead. Operators can
-override with `ADMIN_API_KEY` (`X-Admin-Key`), or `ALLOW_UNAUTHENTICATED_ADMIN=true` locally.
+override with `ADMIN_API_KEY` (`X-Admin-Key`); an unset key disables admin operations.
 
 **Parameters:**
 - `create_map`: `name` (unique ID, lowercase/underscores), `grid_size`, `max_battery`, `starting_battery`, `layout`, `legend` (all required); `description`, `cell_configs` (optional). Layout needs at least one P and one H. Fails if the name is taken.

@@ -32,10 +32,9 @@ const (
 // Config is the server's environment configuration. See .env.example and the
 // Configuration section of docs/DEVELOPMENT.md for what each variable does.
 type Config struct {
-	GraphQLIntrospection      Flag       `envconfig:"GRAPHQL_INTROSPECTION"`
-	GraphQLPlayground         Flag       `envconfig:"GRAPHQL_PLAYGROUND"`
-	AdminKey                  string     `envconfig:"ADMIN_API_KEY"`
-	AllowUnauthenticatedAdmin StrictFlag `envconfig:"ALLOW_UNAUTHENTICATED_ADMIN"`
+	GraphQLIntrospection Flag   `envconfig:"GRAPHQL_INTROSPECTION"`
+	GraphQLPlayground    Flag   `envconfig:"GRAPHQL_PLAYGROUND"`
+	AdminKey             string `envconfig:"ADMIN_API_KEY"`
 
 	// DatabaseURL is the PostgreSQL connection string; empty keeps sessions,
 	// accounts, logins and player maps in JSON files.
@@ -96,20 +95,6 @@ func (f *Flag) Decode(value string) error {
 
 // Bool reports the flag.
 func (f Flag) Bool() bool { return bool(f) }
-
-// StrictFlag is a boolean env var that only the exact value "true" turns on;
-// anything else (including a missing value) keeps it off. It gates
-// ALLOW_UNAUTHENTICATED_ADMIN, where a typo must not open the gate.
-type StrictFlag bool
-
-// Decode implements envconfig.Decoder.
-func (f *StrictFlag) Decode(value string) error {
-	*f = value == "true"
-	return nil
-}
-
-// Bool reports the flag.
-func (f StrictFlag) Bool() bool { return bool(f) }
 
 // Switch is a boolean env var that is on unless set to false, 0 or no
 // (AUTH_PASSWORD: password sign-in needs nothing registered anywhere, so the

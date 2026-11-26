@@ -93,14 +93,28 @@ func (r *delivery_QueryResolver) Sessions(ctx context.Context, obj *graph.Resolv
 	return obj.Query().Sessions(ctx, sort, limit, before, cursor, mine)
 }
 
+// Leaderboard is the resolver for the leaderboard field.
+func (r *delivery_QueryResolver) Leaderboard(ctx context.Context, obj *graph.Resolver, cityID string, mode *model.Mode, seed *int, finishedOnly *bool, limit *int) ([]*model.LeaderboardRow, error) {
+	return obj.Query().Leaderboard(ctx, cityID, mode, seed, finishedOnly, limit)
+}
+
 // MetricHistory is the resolver for the metricHistory field.
 func (r *delivery_QueryResolver) MetricHistory(ctx context.Context, obj *graph.Resolver, metric model.AnalyticsMetric, ids []string, cityID *string, fromTick *int, toTick *int, maxPoints *int) ([]*model.ValueSeries, error) {
 	return obj.Query().MetricHistory(ctx, metric, ids, cityID, fromTick, toTick, maxPoints)
 }
 
+// TickDurations is the resolver for the tickDurations field.
+func (r *delivery_QueryResolver) TickDurations(ctx context.Context, obj *graph.Resolver, ids []string, cityID *string, fromTick *int, toTick *int, maxPoints *int) ([]*model.ValueSeries, error) {
+	return obj.Query().TickDurations(ctx, ids, cityID, fromTick, toTick, maxPoints)
+}
+
 // Session is the resolver for the session field.
 func (r *delivery_QueryResolver) Session(ctx context.Context, obj *graph.Resolver, id string) (*model.Snapshot, error) {
 	return obj.Query().Session(ctx, id)
+}
+
+func (r *delivery_QueryResolver) BuildQuote(ctx context.Context, obj *graph.Resolver, id string, kind string, x int, y int) (*model.BuildQuote, error) {
+	return obj.Query().BuildQuote(ctx, id, kind, x, y)
 }
 
 // TickSnapshots is the resolver for the tickSnapshots field.
@@ -477,12 +491,12 @@ func (r *mutationResolver) Account(ctx context.Context) (*graph4.Resolver, error
 }
 
 // DeliveryCreateSession is the resolver for the deliveryCreateSession field.
-func (r *mutationResolver) DeliveryCreateSession(ctx context.Context, id *string, seed *int, cityID *string) (*model.CreateSessionResult, error) {
+func (r *mutationResolver) DeliveryCreateSession(ctx context.Context, id *string, seed *int, cityID *string, mode *model.Mode, displayName *string) (*model.CreateSessionResult, error) {
 	m, err := r.deliveryMutation()
 	if err != nil {
 		return nil, err
 	}
-	return m.CreateSession(ctx, id, seed, cityID)
+	return m.CreateSession(ctx, id, seed, cityID, mode, displayName)
 }
 
 // DeliveryMoveCar is the resolver for the deliveryMoveCar field.
@@ -539,6 +553,33 @@ func (r *mutationResolver) DeliveryUnassignOrder(ctx context.Context, id string,
 	return m.UnassignOrder(ctx, id, orderID, ownerToken)
 }
 
+// DeliveryTransferOrder is the resolver for the deliveryTransferOrder field.
+func (r *mutationResolver) DeliveryTransferOrder(ctx context.Context, id string, orderID string, toCarID string, ownerToken *string) (*model.Snapshot, error) {
+	m, err := r.deliveryMutation()
+	if err != nil {
+		return nil, err
+	}
+	return m.TransferOrder(ctx, id, orderID, toCarID, ownerToken)
+}
+
+// DeliveryDeclineOrder is the resolver for the deliveryDeclineOrder field.
+func (r *mutationResolver) DeliveryDeclineOrder(ctx context.Context, id string, orderID string, ownerToken *string) (*model.Snapshot, error) {
+	m, err := r.deliveryMutation()
+	if err != nil {
+		return nil, err
+	}
+	return m.DeclineOrder(ctx, id, orderID, ownerToken)
+}
+
+// DeliveryWinBackCustomer is the resolver for the deliveryWinBackCustomer field.
+func (r *mutationResolver) DeliveryWinBackCustomer(ctx context.Context, id string, customerID string, ownerToken *string) (*model.Snapshot, error) {
+	m, err := r.deliveryMutation()
+	if err != nil {
+		return nil, err
+	}
+	return m.WinBackCustomer(ctx, id, customerID, ownerToken)
+}
+
 // DeliveryBuyCar is the resolver for the deliveryBuyCar field.
 func (r *mutationResolver) DeliveryBuyCar(ctx context.Context, id string, className string, depotID string, ownerToken *string) (*model.Snapshot, error) {
 	m, err := r.deliveryMutation()
@@ -548,13 +589,19 @@ func (r *mutationResolver) DeliveryBuyCar(ctx context.Context, id string, classN
 	return m.BuyCar(ctx, id, className, depotID, ownerToken)
 }
 
-// DeliveryBuyCharger is the resolver for the deliveryBuyCharger field.
-func (r *mutationResolver) DeliveryBuyCharger(ctx context.Context, id string, x int, y int, ownerToken *string) (*model.Snapshot, error) {
+// DeliveryBuild is the resolver for the deliveryBuild field.
+func (r *mutationResolver) DeliveryBuild(ctx context.Context, id string, kind string, x int, y int, ownerToken *string) (*model.Snapshot, error) {
 	m, err := r.deliveryMutation()
 	if err != nil {
 		return nil, err
 	}
-	return m.BuyCharger(ctx, id, x, y, ownerToken)
+	return m.Build(ctx, id, kind, x, y, ownerToken)
+}
+
+func (r *mutationResolver) DeliveryAcceptContract(ctx context.Context, id string, offerID string, ownerToken *string) (*model.Snapshot, error) {
+	m, err := r.deliveryMutation()
+	if err != nil { return nil, err }
+	return m.AcceptContract(ctx, id, offerID, ownerToken)
 }
 
 // DeliverySellCar is the resolver for the deliverySellCar field.
@@ -564,6 +611,78 @@ func (r *mutationResolver) DeliverySellCar(ctx context.Context, id string, carID
 		return nil, err
 	}
 	return m.SellCar(ctx, id, carID, ownerToken)
+}
+
+// DeliveryBuyTier is the resolver for the deliveryBuyTier field.
+func (r *mutationResolver) DeliveryBuyTier(ctx context.Context, id string, ownerToken *string) (*model.Snapshot, error) {
+	m, err := r.deliveryMutation()
+	if err != nil {
+		return nil, err
+	}
+	return m.BuyTier(ctx, id, ownerToken)
+}
+
+// DeliveryBuyLicense is the resolver for the deliveryBuyLicense field.
+func (r *mutationResolver) DeliveryBuyLicense(ctx context.Context, id string, license model.License, ownerToken *string) (*model.Snapshot, error) {
+	m, err := r.deliveryMutation()
+	if err != nil {
+		return nil, err
+	}
+	return m.BuyLicense(ctx, id, license, ownerToken)
+}
+
+// DeliveryUpsertRule is the resolver for the deliveryUpsertRule field.
+func (r *mutationResolver) DeliveryUpsertRule(ctx context.Context, id string, rule model.RuleInput, ownerToken *string) (*model.Snapshot, error) {
+	m, err := r.deliveryMutation()
+	if err != nil {
+		return nil, err
+	}
+	return m.UpsertRule(ctx, id, rule, ownerToken)
+}
+
+// DeliveryDeleteRule is the resolver for the deliveryDeleteRule field.
+func (r *mutationResolver) DeliveryDeleteRule(ctx context.Context, id string, ruleID string, ownerToken *string) (*model.Snapshot, error) {
+	m, err := r.deliveryMutation()
+	if err != nil {
+		return nil, err
+	}
+	return m.DeleteRule(ctx, id, ruleID, ownerToken)
+}
+
+// DeliveryReorderRules is the resolver for the deliveryReorderRules field.
+func (r *mutationResolver) DeliveryReorderRules(ctx context.Context, id string, ids []string, ownerToken *string) (*model.Snapshot, error) {
+	m, err := r.deliveryMutation()
+	if err != nil {
+		return nil, err
+	}
+	return m.ReorderRules(ctx, id, ids, ownerToken)
+}
+
+// DeliveryDriveTo is the resolver for the deliveryDriveTo field.
+func (r *mutationResolver) DeliveryDriveTo(ctx context.Context, id string, carID string, x int, y int, ownerToken *string) (*model.Snapshot, error) {
+	m, err := r.deliveryMutation()
+	if err != nil {
+		return nil, err
+	}
+	return m.DriveTo(ctx, id, carID, x, y, ownerToken)
+}
+
+// DeliverySetAutoRun is the resolver for the deliverySetAutoRun field.
+func (r *mutationResolver) DeliverySetAutoRun(ctx context.Context, id string, carID string, enabled bool, ownerToken *string) (*model.Snapshot, error) {
+	m, err := r.deliveryMutation()
+	if err != nil {
+		return nil, err
+	}
+	return m.SetAutoRun(ctx, id, carID, enabled, ownerToken)
+}
+
+// DeliveryCancelDrive is the resolver for the deliveryCancelDrive field.
+func (r *mutationResolver) DeliveryCancelDrive(ctx context.Context, id string, carID string, ownerToken *string) (*model.Snapshot, error) {
+	m, err := r.deliveryMutation()
+	if err != nil {
+		return nil, err
+	}
+	return m.CancelDrive(ctx, id, carID, ownerToken)
 }
 
 // DeliveryTowCar is the resolver for the deliveryTowCar field.
@@ -582,6 +701,15 @@ func (r *mutationResolver) DeliverySaveSession(ctx context.Context, id string, o
 		return nil, err
 	}
 	return m.SaveSession(ctx, id, ownerToken)
+}
+
+// DeliveryRetire is the resolver for the deliveryRetire field.
+func (r *mutationResolver) DeliveryRetire(ctx context.Context, id string, ownerToken *string) (*model.Snapshot, error) {
+	m, err := r.deliveryMutation()
+	if err != nil {
+		return nil, err
+	}
+	return m.Retire(ctx, id, ownerToken)
 }
 
 // DeliveryRenameSession is the resolver for the deliveryRenameSession field.
@@ -1015,3 +1143,21 @@ type tesla_GameMapResolver struct{ *Resolver }
 type tesla_GameStateResolver struct{ *Resolver }
 type tesla_MutationResolver struct{ *Resolver }
 type tesla_QueryResolver struct{ *Resolver }
+
+// !!! WARNING !!!
+// The code below was going to be deleted when updating resolvers. It has been copied here so you have
+// one last chance to move it out of harms way if you want. There are two reasons this happens:
+//  - When renaming or deleting a resolver the old code will be put in here. You can safely delete
+//    it when you're done.
+//  - You have helper methods in this file. Move them out to keep these resolver files clean.
+/*
+	func (r *delivery_LedgerViewResolver) OrdersSpoiled(ctx context.Context, obj *model.LedgerView) (int, error) {
+	panic(fmt.Errorf("not implemented: OrdersSpoiled - ordersSpoiled"))
+}
+func (r *delivery_SnapshotResolver) Batches(ctx context.Context, obj *model.Snapshot) ([]*model.BatchView, error) {
+	panic(fmt.Errorf("not implemented: Batches - batches"))
+}
+func (r *delivery_SnapshotResolver) Modifiers(ctx context.Context, obj *model.Snapshot) ([]*model.ModifierView, error) {
+	panic(fmt.Errorf("not implemented: Modifiers - modifiers"))
+}
+*/

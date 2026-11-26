@@ -315,7 +315,7 @@ func runBackfillDeliveryHistory(args []string, stdout, stderr io.Writer) int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	written, err := deliverysession.BackfillHistory(ctx, pool, deliverysession.BackfillOptions{DryRun: *dryRun})
+	written, err := delivery.BackfillHistory(ctx, pool, deliverysession.BackfillOptions{DryRun: *dryRun})
 	if err != nil {
 		fmt.Fprintf(stderr, "drbrain backfill-delivery-history: projected %d: %v\n", written, err)
 		return 1

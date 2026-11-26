@@ -173,7 +173,6 @@ func TestMapsQueryOverHTTP(t *testing.T) {
 
 func TestCreateMapRequiresSignInOverHTTP(t *testing.T) {
 	t.Setenv("ADMIN_API_KEY", "")
-	t.Setenv("ALLOW_UNAUTHENTICATED_ADMIN", "")
 	ts := newTestServer(t, Options{})
 
 	if _, out := gql(t, ts.URL, createMapMutation, nil); firstErrCode(out) != "UNAUTHENTICATED" {

@@ -20,7 +20,8 @@ func CityOnlyView(city *engine.City) CityView {
 	city.RevealAll()
 	v := CityView{
 		Name:      city.Name,
-		GridSize:  city.GridSize,
+		Width:     city.Width,
+		Height:    city.Height,
 		Rows:      city.RenderRowsAtHome(nil, nil, nil),
 		Hidden:    0,
 		Kitchens:  []PointView{},
@@ -33,7 +34,7 @@ func CityOnlyView(city *engine.City) CityView {
 		v.Kitchens = append(v.Kitchens, PointView{ID: k.ID, Name: k.Name, X: k.Pos.X, Y: k.Pos.Y})
 	}
 	for _, d := range city.Depots {
-		v.Depots = append(v.Depots, PointView{ID: d.ID, X: d.Pos.X, Y: d.Pos.Y})
+		v.Depots = append(v.Depots, PointView{ID: d.ID, X: d.Pos.X, Y: d.Pos.Y, ChargeSlots: d.ChargeSlots})
 	}
 	for _, ch := range city.Chargers {
 		v.Chargers = append(v.Chargers, PointView{ID: ch.ID, X: ch.Pos.X, Y: ch.Pos.Y})

@@ -27,12 +27,14 @@ reloaded tick=802 closures=0 active=0
 after one tick: original active=1 reloaded active=0
 ```
 
-Now fixed by `rebuildClosures`, which re-derives the cache for the restored tick
-by walking the closure window (`(Tick-duration, Tick]`) instead of replaying from
-0, so no new save state was needed.
+The current `rebuildDisruptions` re-derives announced and active effects for the
+restored tick from the seed and historical scheduling windows, without saving
+the schedule. Active closures are a projection of those disruptions, not a
+second scheduler.
 
-Verified at tick 802: both worlds report
-`cl_801` on tiles `[(15,2) (15,3) (15,4)]` and stay in step on the next tick.
+The historical closure-cache fix was verified at tick 802: both worlds reported
+`cl_801` on tiles `[(15,2) (15,3) (15,4)]` and stayed in step on the next tick.
+Those ids and measurements predate the disruption scheduler.
 
 One measurement trap worth recording, because it readily produces a false alarm:
 comparing tiles requires **equal fog on both sides**. A check that called
@@ -80,11 +82,16 @@ the closed tile returns `3`.
 a leftover: it answers "may a car *enter* here", which is still no. The two
 queries now disagree only where they should.
 
-## 3. `max_concurrent` above 1 can jointly disconnect the map
+## 3. Historical: the retired closure scheduler could jointly disconnect the map
 
-**Ticket:** `drbrain-delivery-swd` (cleanup) — the guard's unsoundness is a
-property of the code, not yet an observable gameplay bug. **Severity:** latent —
-unreachable with the shipped pacing, unsound once the pacing is retuned.
+**Ticket:** `drbrain-delivery-swd` (cleanup). The evidence below describes the
+retired scheduler, not the current `disruptions.closure` policy. The disruption
+scheduler validates overlapping closure unions, and its required
+`max_concurrent` caps chronological timing reservations (0 means uncapped).
+There is no legacy closure-scheduler fallback.
+
+Historical analysis follows; these measurements have not been rerun against
+the disruption scheduler.
 
 `closureIsSafe` validates one candidate against the grid as it stands and never
 against a closure that is already live. So the "a closure must never disconnect
@@ -125,7 +132,7 @@ whose value is unsound.
 **Ticket:** `drbrain-delivery-swd` (cleanup, part a) · **Severity:** low —
 content bugs are caught by a test, not at runtime.
 
-`spawnOneFor` has a branch that emits `order_starved: …` when no kitchen can
+`spawnOneFor` has a branch that emitted `order_starved: …` when no kitchen can
 supply the chosen item, with a comment saying the harness should surface it.
 It cannot be reached. The mechanism is subtler than "everything is filtered":
 
@@ -153,6 +160,9 @@ The consequence is what matters: an unsupplied customer goes silent. It raises n
 order and emits nothing to say why, so a player sees a customer that simply never
 places work. `TestEveryCustomerHasASupplyingKitchen` catches a permanently
 unsupplied item at authoring time, which is why this stays low severity.
+
+The dead branch is gone: the feed no longer carries any `order_spawned` row, so
+there is nowhere to report it. Only the authoring test guards this now.
 
 ## 5. ~~The sim table's `tgt` column is not the governor's target~~ — FIXED
 

@@ -13,6 +13,7 @@ import (
 // PICKED_UP   the assigned car holds it and is heading for the customer
 // DONE        delivered
 // EXPIRED     the deadline passed before delivery
+// DECLINED    refused before pickup
 type OrderState string
 
 const (
@@ -21,13 +22,13 @@ const (
 	OrderPickedUp OrderState = "picked_up"
 	OrderDone     OrderState = "done"
 	OrderExpired  OrderState = "expired"
+	OrderDeclined OrderState = "declined"
+	OrderSpoiled  OrderState = "spoiled"
 )
 
-// Terminal reports whether the order can no longer change state: DONE or
-// EXPIRED. PENDING, ASSIGNED and PICKED_UP are live; the spawn cap, OpenOrders
-// and ActiveOrderCount all use this split.
+// Terminal reports whether an order has finished.
 func (s OrderState) Terminal() bool {
-	return s == OrderDone || s == OrderExpired
+	return s == OrderDone || s == OrderExpired || s == OrderDeclined || s == OrderSpoiled
 }
 
 // Order is one delivery job.
@@ -41,6 +42,8 @@ type Order struct {
 	ID string
 	// Item is an item id from CityConfig.Items; the display label is separate.
 	Item string
+	// Kind selects lifecycle rules; missing kinds in old saves are standard.
+	Kind OrderKind `json:"kind,omitempty"`
 	// KitchenID is the authored pickup site; CustomerID is the authored
 	// dropoff site.
 	KitchenID  string
@@ -54,15 +57,34 @@ type Order struct {
 	Quantity int
 
 	// CreatedTick is when the customer raised the order. DeadlineTick is the
-	// on-time cutoff; assigning a car can extend it but never shortens it.
+	// on-time cutoff; the first assignment can extend it but never shortens it.
 	CreatedTick  int64
 	DeadlineTick int64
+	// ReadyTick is the kitchen's committed preparation completion time.
+	ReadyTick int64 `json:"ready_tick,omitempty"`
+	// ScheduledLeadTicks is the announced lead, independent of kitchen delays.
+	ScheduledLeadTicks int64 `json:"scheduled_lead_ticks,omitempty"`
+	// SpoilTick is the last safe cargo tick; spoil occurs strictly after it.
+	PickedUpTick int64  `json:"picked_up_tick,omitempty"`
+	SpoilTick    int64  `json:"spoil_tick,omitempty"`
+	BatchID      string `json:"batch_id,omitempty"`
+	// BatchBonusShare pins the all-on-time quote for historical snapshots.
+	BatchBonusShare float64 `json:"batch_bonus_share,omitempty"`
+
+	// DeadlineQuoted records that an assignment has already re-quoted
+	// DeadlineTick from a car's position. Only the first commitment gets that
+	// fresh window: re-quoting on every assignment let a client re-assign each
+	// tick and walk the deadline forward with the clock, keeping an order alive
+	// forever without driving.
+	DeadlineQuoted bool `json:"deadline_quoted,omitempty"`
 
 	// Reward is the full on-time payment; a late delivery pays
 	// OrdersConfig.LatePayMultiplier of it. Penalty is the cash fine charged on
 	// expiry (recorded as CashOrderFine), not the reputation loss.
 	Reward  int
 	Penalty int
+	// StandardReward retains the spawn-time quote before kind premiums.
+	StandardReward int `json:"standard_reward,omitempty"`
 
 	// AssignedCar is the one car allowed to collect the order ("" while
 	// pending). State is the lifecycle position.
@@ -75,6 +97,10 @@ type Order struct {
 	DeliveredTick int64
 	Paid          int
 	Late          bool
+
+	// DeclinedTick is when the player refused the order. State disambiguates
+	// a decline at tick zero from an order that has never been declined.
+	DeclinedTick int64 `json:"declined_tick,omitempty"`
 }
 
 // Boxes is the hold space this order occupies.
@@ -103,8 +129,7 @@ func (o *Order) TicksLeft(now int64) int64 { return o.DeadlineTick - now }
 // one here silently turns the last-chance tick into a failure.
 func (o *Order) Expired(now int64) bool { return now > o.DeadlineTick }
 
-// OpenOrders returns orders whose STATE is still live — everything except DONE
-// and EXPIRED.
+// OpenOrders returns orders whose state is still live.
 //
 // Note the distinction: this is state-based, NOT deadline-based. An order whose
 // deadline has already passed but which the tick loop has not swept yet is
@@ -172,19 +197,30 @@ func (w *World) reservedBoxes(carID, exceptOrderID string) int {
 	return total
 }
 
-// AssignOrder points an order at a car. Only PENDING orders can be assigned.
+// AssignOrder points an order at a car. Only PENDING orders can be assigned,
+// and only before their deadline: the tick loop sweeps overdue orders one tick
+// after they pass, so a state-only check would let a client claim an already
+// late order in that window and, worse, refresh its deadline into the future.
 //
-// Assignment refreshes the deadline. The spawn-time deadline assumes a free
-// courier, but with one car an order often appears while the fleet is busy, so
-// judging it against the moment it was raised punishes the player for the
-// spawner's timing rather than for their driving. Once a courier commits, the
-// clock restarts from a fresh route estimate. Orders still have a spawn
+// The FIRST assignment refreshes the deadline. The spawn-time deadline assumes
+// a free courier, but with one car an order often appears while the fleet is
+// busy, so judging it against the moment it was raised punishes the player for
+// the spawner's timing rather than for their driving. Once a courier commits,
+// the clock restarts from a fresh route estimate. Orders still have a spawn
 // deadline, so they age out if nobody ever claims them.
+//
+// Later assignments keep the deadline they have. Re-quoting on every call let a
+// client re-assign each tick and walk the deadline forward with the clock — an
+// order kept alive forever without a car moving. UnassignOrder does not reset
+// the deadline either, so unassign/assign cannot rebuild that loop.
 //
 // Capacity is enforced here as well as at pickup: the order must fit beside the
 // boxes the car already carries and the boxes promised to its other assigned
 // orders, so a car can be given several orders only while their total fits.
 func (w *World) AssignOrder(orderID, carID string) error {
+	if err := w.guard(); err != nil {
+		return err
+	}
 	o, ok := w.Order(orderID)
 	if !ok {
 		return fmt.Errorf("%w %q", ErrNoOrder, orderID)
@@ -193,11 +229,21 @@ func (w *World) AssignOrder(orderID, carID string) error {
 	if !ok {
 		return fmt.Errorf("%w %q", ErrNoCar, carID)
 	}
+	if o.BatchID != "" {
+		return w.assignBatch(o, car)
+	}
 	switch o.State {
-	case OrderDone, OrderExpired:
+	case OrderDone, OrderExpired, OrderDeclined, OrderSpoiled:
 		return fmt.Errorf("order %q is already %s", orderID, o.State)
 	case OrderPickedUp:
 		return fmt.Errorf("order %q is already in %s", orderID, o.AssignedCar)
+	}
+	// Deadline, not just state: expireOrders runs inside Advance, so between
+	// ticks there is a one-tick window where Expired(now) is true while the
+	// state is still PENDING. Assigning there would extend the deadline below
+	// and hand the player a fresh window for an order they already missed.
+	if o.Expired(w.Tick) {
+		return fmt.Errorf("order %q has passed its deadline", orderID)
 	}
 	// An order belongs to one car at a time; reassigning back to PENDING is
 	// done with UnassignOrder.
@@ -209,18 +255,20 @@ func (w *World) AssignOrder(orderID, carID string) error {
 	// player cannot stack more work on a car than it could ever pick up and
 	// only find out at the kitchen. Re-assigning the same order to the same
 	// car is a no-op that must still succeed, hence the skip.
-	if car.ID != o.AssignedCar {
-		reserved := w.reservedBoxes(carID, orderID)
-		if car.FreeBoxes() < reserved+o.Boxes() {
-			return fmt.Errorf("%s cannot take %d boxes (%d carried, %d already assigned, %d capacity)",
-				car.Name, o.Boxes(), car.Load(), reserved, car.Class.Capacity)
-		}
+	rules := rulesForKind(o.EffectiveKind())
+	if rules == nil {
+		return fmt.Errorf("unsupported order kind %q", o.EffectiveKind())
+	}
+	if err := rules.canAssign(w, o, car); err != nil {
+		return err
 	}
 	o.AssignedCar = carID
 	o.State = OrderAssigned
 
-	// Refresh the deadline from this car's actual position, so the window
-	// measures the drive rather than the queue.
+	// Re-quote the deadline from this car's actual position, so the window
+	// measures the drive rather than the queue — but only on the order's first
+	// commitment. `DeadlineQuoted` is persisted, so the one quote also survives
+	// a save/load and cannot be farmed by rehydrating.
 	//
 	// This only ever EXTENDS. `fresh` is applied when it is later than the
 	// current deadline, so assigning a car that already sits next to the
@@ -228,15 +276,31 @@ func (w *World) AssignOrder(orderID, carID string) error {
 	// an order forced to +999 ticks still reads +999 after assignment. Do not
 	// "fix" this into an unconditional assignment — shortening a quoted
 	// deadline retroactively is the kind of thing players read as a bug.
-	if k, ok := w.kitchenByID(o.KitchenID); ok {
-		if cu, ok := w.customerByID(o.CustomerID); ok {
-			fresh := w.Tick + w.estimateFrom(car.Pos, k.Pos, cu.Pos)
-			if fresh > o.DeadlineTick {
-				o.DeadlineTick = fresh
-			}
+	if !o.DeadlineQuoted {
+		if deadline, ok := w.AssignmentDeadline(o, car.Pos); ok {
+			o.DeadlineTick = deadline
+			o.DeadlineQuoted = true
 		}
 	}
 	return nil
+}
+
+// AssignmentDeadline quotes the first commitment without changing the order.
+// Planners use the same preparation and kind rules as the eventual assignment.
+func (w *World) AssignmentDeadline(o *Order, from Position) (int64, bool) {
+	if o.DeadlineQuoted {
+		return o.DeadlineTick, true
+	}
+	kitchen, ok := w.kitchenByID(o.KitchenID)
+	if !ok {
+		return o.DeadlineTick, false
+	}
+	customer, ok := w.customerByID(o.CustomerID)
+	if !ok {
+		return o.DeadlineTick, false
+	}
+	window := w.kindDeadlineWindow(o, w.estimateFrom(from, kitchen.Pos, customer.Pos, o.ReadyTick))
+	return max(o.DeadlineTick, w.Tick+window), true
 }
 
 // UnassignOrder releases an ASSIGNED order back to PENDING and clears its car.
@@ -244,9 +308,15 @@ func (w *World) AssignOrder(orderID, carID string) error {
 // a pending or terminal order returns an error. The deadline and penalty are
 // not reset, so the order keeps ageing from its original clock.
 func (w *World) UnassignOrder(orderID string) error {
+	if err := w.guard(); err != nil {
+		return err
+	}
 	o, ok := w.Order(orderID)
 	if !ok {
 		return fmt.Errorf("%w %q", ErrNoOrder, orderID)
+	}
+	if o.BatchID != "" {
+		return w.unassignBatch(o)
 	}
 	if o.State != OrderAssigned {
 		return fmt.Errorf("order %q is %s, not assigned", orderID, o.State)
@@ -254,6 +324,50 @@ func (w *World) UnassignOrder(orderID string) error {
 	o.AssignedCar = ""
 	o.State = OrderPending
 	return nil
+}
+
+// DeclineOrder refuses work before pickup unless its kitchen is exclusive.
+// AssignedCar remains as history; terminal orders reserve no capacity.
+func (w *World) DeclineOrder(orderID string) error {
+	if err := w.guard(); err != nil {
+		return err
+	}
+	if err := w.requireMechanic(MechDecline, "decline"); err != nil {
+		return err
+	}
+	o, ok := w.Order(orderID)
+	if !ok {
+		return fmt.Errorf("%w %q", ErrNoOrder, orderID)
+	}
+	if w.exclusiveKitchen(o.KitchenID) {
+		return fmt.Errorf("kitchen %q is under an exclusive contract: its orders cannot be declined", o.KitchenID)
+	}
+	if o.BatchID != "" {
+		return w.declineBatch(o)
+	}
+	switch o.State {
+	case OrderPending, OrderAssigned:
+	case OrderPickedUp:
+		return fmt.Errorf("order %q has cargo on board: deliver it or let it expire", orderID)
+	default:
+		return fmt.Errorf("order %q is already %s", orderID, o.State)
+	}
+	w.declineSingleOrder(o)
+	return nil
+}
+
+func (w *World) declineSingleOrder(o *Order) {
+	o.State = OrderDeclined
+	o.DeclinedTick = w.Tick
+	w.recordOutcome(o, OutcomeDeclined)
+	if cu, ok := w.customerByID(o.CustomerID); ok {
+		w.advanceCooldown(cu, o.Item)
+	}
+	var car *Car
+	if o.AssignedCar != "" {
+		car, _ = w.Car(o.AssignedCar)
+	}
+	w.emit(EventDeclined, car, fmt.Sprintf("Declined %s for %s", w.itemLabel(o.Item), o.CustomerID))
 }
 
 // resolveTileInteractions runs pickups and dropoffs for a car that has just
@@ -264,20 +378,15 @@ func (w *World) UnassignOrder(orderID string) error {
 // double the API traffic for every delivery without adding a decision.
 func (w *World) resolveTileInteractions(car *Car) {
 	// Pickup.
-	if k, ok := w.City.KitchenAt(car.Pos); ok {
+	if k, ok := w.City.KitchenAt(car.Pos); ok && !w.KitchenOnStrike(k.ID) {
 		for _, o := range w.OpenOrders() {
 			if o.State != OrderAssigned || o.AssignedCar != car.ID || o.KitchenID != k.ID {
 				continue
 			}
-			// A car that cannot fit the whole order takes none of it. Partial
-			// pickup was considered and rejected: it would let a scooter ferry
-			// a forty-box order four boxes at a time, which turns the size gate
-			// into a tedium gate and makes the truck pointless.
-			if !car.SpaceFor(o.Boxes()) {
+			rules := rulesForKind(o.EffectiveKind())
+			if rules == nil || !rules.onPickup(w, o, car) {
 				continue
 			}
-			o.State = OrderPickedUp
-			car.addCargo(o.ID, o.Boxes())
 			w.emit(EventPickedUp, car,
 				fmt.Sprintf("%s picked up %d× %s from %s", car.Name, o.Boxes(), w.itemLabel(o.Item), k.Name))
 		}
@@ -297,6 +406,12 @@ func (w *World) resolveTileInteractions(car *Car) {
 				kept = append(kept, orderID)
 				continue
 			}
+			// Spoil is swept after dropoffs, but cargo beyond its safe tick
+			// cannot turn into a successful delivery during that sweep.
+			if o.EffectiveKind() == KindCold && w.Unlocked(MechColdChain) && w.Tick > o.SpoilTick {
+				kept = append(kept, orderID)
+				continue
+			}
 			car.cargoBoxes -= o.Boxes()
 			w.completeOrder(car, o, cu)
 		}
@@ -309,12 +424,16 @@ func (w *World) resolveTileInteractions(car *Car) {
 
 // completeOrder settles payment and counters for a delivered order.
 //
-// Pay is the reward, reduced when the dropoff was late, and then scaled by the
-// fleet's standing. Reputation is what customers pay for: a 5.0 fleet collects
-// the full reward, and every half point below that costs a tenth, down to zero
-// at 0.5. A player who let the standing collapse still earns reputation for
-// delivering (0.02 each), so free runs are the way back to a paid one.
+// Pay is quoted reward times the customer's district service factor. Global
+// reputation is only a display aggregate; late dropoffs still pay less.
 func (w *World) completeOrder(car *Car, o *Order, cu Customer) {
+	rules := rulesForKind(o.EffectiveKind())
+	if rules != nil {
+		rules.onComplete(w, o, car, cu)
+	}
+}
+
+func (w *World) settleOrder(car *Car, o *Order, cu Customer) {
 	o.State = OrderDone
 	o.DeliveredTick = w.Tick
 
@@ -322,28 +441,35 @@ func (w *World) completeOrder(car *Car, o *Order, cu Customer) {
 	pay := o.Reward
 	kind := CashDelivery
 	if late {
-		pay = int(math.Round(float64(o.Reward) * w.ordersCfg.LatePayMultiplier))
+		pay = int(math.Round(float64(w.kindLateReward(o)) * w.ordersCfg.LatePayMultiplier))
 		o.Late = true
 		kind = CashLateDelivery
 	}
-	pay = int(math.Round(float64(pay) * w.PayMultiplier()))
+	pay = int(math.Round(float64(pay) * w.DistrictPayMultiplier(o.CustomerID)))
+	if w.exclusiveKitchen(o.KitchenID) {
+		pay = int(math.Round(float64(pay) * 1.2))
+	}
+	// Tips use the relationship before this delivery's outcome, not the bonus
+	// satisfaction it earns. A first delivery at Start cannot tip itself.
+	tip := 0
+	if !late {
+		tip = w.customerTip(cu.ID, o.Reward)
+	}
 	o.Paid = pay
 
 	w.recordCash(kind, pay, car, o.ID,
 		fmt.Sprintf("%s to %s", w.itemLabel(o.Item), cu.Name))
+	if tip > 0 {
+		w.recordCash(CashTip, tip, car, o.ID, "tip from "+cu.Name)
+		pay += tip
+		o.Paid = pay
+	}
 	w.Ledger.MoneyEarned += pay
 	if late {
-		w.Ledger.LateDeliveries++
-		w.Ledger.OnTimeStreak = 0
-		w.recordReputation(-w.ordersCfg.ReputationPerLate, ReputationLateDelivery, o.ID,
-			fmt.Sprintf("%s delivered late", w.itemLabel(o.Item)))
+		w.recordOutcome(o, OutcomeLate)
 	} else {
-		w.Ledger.Deliveries++
-		w.Ledger.OnTimeStreak++
-		w.recordReputation(w.ordersCfg.ReputationPerDelivery, ReputationDelivery, o.ID,
-			fmt.Sprintf("%s delivered", w.itemLabel(o.Item)))
+		w.recordOutcome(o, OutcomeOnTime)
 	}
-	w.Ledger.DeliveriesByItem[o.Item]++
 
 	// The cooldown starts again when the customer leaves, not only when the
 	// order was raised. A slow delivery would otherwise leave the site eligible
@@ -370,86 +496,6 @@ func (w *World) clampReputation() {
 	if w.Ledger.Reputation < 0 {
 		w.Ledger.Reputation = 0
 	}
-}
-
-// ExpirePenalty is what one missed order costs in reputation at the current
-// standing: the configured maximum at 1.0 and above, scaled down linearly while
-// standing is below 1.0, and zero at zero.
-//
-// The scale exists because a flat penalty punishes a collapsed fleet harder than
-// it can recover: at 5:1 deliveries-to-expiries the standing holds, and a fleet
-// that fell to 0.2 could not out-deliver a 0.10 fine. At 0.2 a miss now costs
-// 0.02 — one delivery — so any ratio better than 1:1 climbs, while a standing
-// player still pays the full price for letting orders rot.
-func (w *World) ExpirePenalty() float64 {
-	penalty := w.ordersCfg.ExpirePenaltyReputation
-	if penalty <= 0 {
-		return 0
-	}
-	rep := w.Ledger.Reputation
-	if rep >= 1 {
-		return penalty
-	}
-	if rep <= 0 {
-		return 0
-	}
-	return penalty * rep
-}
-
-// PayMultiplier is the share of the quoted reward a customer actually pays the
-// fleet, set by its standing. It is the one thing reputation buys: at 5.0 the
-// fleet collects 100%, and each half point below costs a tenth.
-//
-//	>= 4.90  100%      >= 1.50   30%
-//	>= 4.50   90%      >= 1.00   20%
-//	>= 4.00   80%      >= 0.50   10%
-//	>= 3.50   70%      >  0.00   10% (floor)
-//	>= 3.00   60%      == 0.00    0%
-//	>= 2.50   50%
-//	>= 2.00   40%
-//
-// The bottom is a floor, not a cliff: any standing above zero still earns a
-// tenth of the reward, so a collapsed fleet can sell work, buy a truck and
-// climb back. A hard 0% band deadlocked the economy — zero income meant no new
-// capacity, which meant the expiries that kept the standing at zero (observed
-// on a 6k-tick run: pay 0%, 3 expiries per 100 ticks against 8 deliveries).
-// Only an exactly-zero standing earns nothing, and one delivery lifts it out.
-//
-// A session opens at the top of the scale (max_reputation), so the first
-// deliveries pay in full and the ladder is what you spend by letting orders
-// rot: reputation rises 0.02 per on-time delivery and falls 0.10 per expiry, so
-// holding a band takes five deliveries for each order you miss.
-//
-// The comparison carries an epsilon because reputation accumulates in 0.02 and
-// 0.10 steps on a float: a fleet sitting on exactly 4.5 must read 90%, not 80%
-// because the sum landed at 4.499999999.
-func (w *World) PayMultiplier() float64 {
-	const eps = 1e-9
-	bands := []struct {
-		at   float64
-		mult float64
-	}{
-		{4.90, 1.00},
-		{4.50, 0.90},
-		{4.00, 0.80},
-		{3.50, 0.70},
-		{3.00, 0.60},
-		{2.50, 0.50},
-		{2.00, 0.40},
-		{1.50, 0.30},
-		{1.00, 0.20},
-		{0.50, 0.10},
-	}
-	r := w.Ledger.Reputation
-	for _, b := range bands {
-		if r+eps >= b.at {
-			return b.mult
-		}
-	}
-	if r <= 0 {
-		return 0
-	}
-	return 0.10
 }
 
 // expireOrders marks overdue open orders EXPIRED and applies the penalty.
@@ -487,17 +533,34 @@ func (w *World) expireOrders() {
 		}
 		w.recordCash(CashOrderFine, -o.Penalty, car, o.ID,
 			fmt.Sprintf("%s expired", w.itemLabel(o.Item)))
-		w.Ledger.ExpiredOrders++
-		w.Ledger.OnTimeStreak = 0
-		w.recordReputation(-w.ExpirePenalty(), ReputationExpired, o.ID,
-			fmt.Sprintf("%s expired", w.itemLabel(o.Item)))
+		before := w.Ledger.Reputation
+		w.recordOutcome(o, OutcomeExpired)
+		rep := w.Ledger.Reputation - before
 		// An expired order also makes the customer leave, so it rests for its
 		// interval before it can be seen again — the same rule as a delivery.
-		if cu, ok := w.customerByID(o.CustomerID); ok {
+		cu, hasCustomer := w.customerByID(o.CustomerID)
+		if hasCustomer {
 			w.advanceCooldown(cu, o.Item)
 		}
-		w.emit(EventExpired, car, fmt.Sprintf("%s order expired (-$%d)", w.itemLabel(o.Item), o.Penalty))
+		w.emit(EventExpired, car, w.expiredMessage(o, cu, hasCustomer, rep))
 	}
+}
+
+// expiredMessage is the feed row for a missed order: whose it was, how much of
+// what, and what the miss cost in cash and standing. The row is the only place
+// a player learns an expiry happened, so it names the customer rather than
+// leaving them to cross-reference the order list — by the time it is read the
+// order is terminal and its customer has gone back to resting.
+func (w *World) expiredMessage(o *Order, cu Customer, hasCustomer bool, rep float64) string {
+	who := o.CustomerID
+	if hasCustomer && cu.Name != "" {
+		who = cu.Name
+	}
+	msg := fmt.Sprintf("%s's %d× %s expired (-$%d", who, o.Boxes(), w.itemLabel(o.Item), o.Penalty)
+	if rep != 0 {
+		msg += fmt.Sprintf(", rep %+.2f", rep)
+	}
+	return msg + ")"
 }
 
 // itemLabel returns the display name of an item, falling back to its id.

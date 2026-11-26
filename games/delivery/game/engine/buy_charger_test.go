@@ -2,11 +2,11 @@ package engine
 
 import "testing"
 
-func TestBuyChargerPlacesChargesAndSurvivesRestore(t *testing.T) {
+func TestBuildChargerPlacesChargesAndSurvivesRestore(t *testing.T) {
 	w := paidChargerWorld(t, 2, 1, 10)
 	w.Cars[0].Pos = Position{1, 1}
 	w.Ledger.Money = 500
-	w.City.Charging.ChargerPurchasePrice, w.City.Charging.MaxPurchasedChargers = 150, 2
+	w.infrastructureCfg = &InfrastructureConfig{Prices: InfrastructurePrices{Charger: 150}, Limits: InfrastructureLimits{Chargers: 2}}
 
 	for name, p := range map[string]Position{
 		"water":    {0, 0},
@@ -14,7 +14,7 @@ func TestBuyChargerPlacesChargesAndSurvivesRestore(t *testing.T) {
 		"charger":  {2, 2},
 		"off grid": {9, 9},
 	} {
-		if _, err := w.BuyCharger(p); err == nil {
+		if _, err := w.Build(p, BuildCharger); err == nil {
 			t.Errorf("%s tile %v accepted", name, p)
 		}
 	}
@@ -22,7 +22,7 @@ func TestBuyChargerPlacesChargesAndSurvivesRestore(t *testing.T) {
 		t.Fatalf("rejected purchases spent money: %d", w.Ledger.Money)
 	}
 
-	ch, err := w.BuyCharger(Position{3, 3})
+	ch, err := w.Build(Position{3, 3}, BuildCharger)
 	if err != nil {
 		t.Fatalf("buy: %v", err)
 	}
@@ -33,11 +33,11 @@ func TestBuyChargerPlacesChargesAndSurvivesRestore(t *testing.T) {
 		t.Errorf("money = %d", w.Ledger.Money)
 	}
 
-	if _, err := w.BuyCharger(Position{3, 2}); err != nil {
+	if _, err := w.Build(Position{3, 2}, BuildCharger); err != nil {
 		t.Fatalf("second buy: %v", err)
 	}
-	if _, err := w.BuyCharger(Position{1, 3}); err == nil {
-		t.Error("bought past max_purchased_chargers")
+	if _, err := w.Build(Position{1, 3}, BuildCharger); err == nil {
+		t.Error("built past infrastructure.limits.chargers")
 	}
 	w.Ledger.Money = 500
 
@@ -50,11 +50,11 @@ func TestBuyChargerPlacesChargesAndSurvivesRestore(t *testing.T) {
 	}
 }
 
-func TestBuyChargerNeedsCash(t *testing.T) {
+func TestBuildChargerNeedsCash(t *testing.T) {
 	w := paidChargerWorld(t, 2, 1, 10)
-	w.City.Charging.ChargerPurchasePrice, w.City.Charging.MaxPurchasedChargers = 150, 2
+	w.infrastructureCfg = &InfrastructureConfig{Prices: InfrastructurePrices{Charger: 150}, Limits: InfrastructureLimits{Chargers: 2}}
 	w.Ledger.Money = 149
-	if _, err := w.BuyCharger(Position{3, 3}); err == nil {
+	if _, err := w.Build(Position{3, 3}, BuildCharger); err == nil {
 		t.Fatal("bought a charger without the money")
 	}
 	if w.City.ChargingAt(Position{3, 3}) {
@@ -62,10 +62,10 @@ func TestBuyChargerNeedsCash(t *testing.T) {
 	}
 }
 
-func TestBuyChargerDisabledByDefault(t *testing.T) {
+func TestBuildChargerDisabledByDefault(t *testing.T) {
 	w := paidChargerWorld(t, 2, 1, 10)
 	w.Ledger.Money = 500
-	if _, err := w.BuyCharger(Position{3, 3}); err == nil {
-		t.Fatal("bought a charger on a city with max_purchased_chargers 0")
+	if _, err := w.Build(Position{3, 3}, BuildCharger); err == nil {
+		t.Fatal("built a charger without infrastructure purchase settings")
 	}
 }

@@ -101,8 +101,8 @@ the reverse (the service talks to them through interfaces).
   before use. Map authoring is account-based (`createMap`/`updateMap`/
   `publishMap`/`deleteMap`/`validateMap` need a signed-in viewer; updates are
   owner-only and reset to DRAFT). Shipped/legacy-ownerless writes and `adminMap`
-  need `X-Admin-Key` == `ADMIN_API_KEY` (constant-time) unless
-  `ALLOW_UNAUTHENTICATED_ADMIN=true` and no key is set. `max_moves ≤ 10000`;
+  need `X-Admin-Key` == `ADMIN_API_KEY` (constant-time); an unset key disables
+  admin operations. `max_moves ≤ 10000`;
   direction lists are capped (`service.MaxDirections`). Never add solutions or a
   dry-run/`simulate` query: players learn maps only through real moves and
   `reset`.

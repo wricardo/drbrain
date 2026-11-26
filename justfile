@@ -76,6 +76,8 @@ clear-local-test-data:
             delivery_reputation_entries,
             delivery_order_history,
             delivery_cash_entries,
+            delivery_tick_snapshots,
+            delivery_order_ticks,
             delivery_sessions,
             platform_sessions,
             platform_maps,
@@ -166,6 +168,11 @@ cover:
 check-web:
     npm run check
     npm test
+
+# Delivery balance evidence: per-month means over many seeds (README "Tuning")
+escalation driver="perfect" map="games/delivery/maps/city.json" ticks="24000" seeds="1..48":
+    mkdir -p tmp
+    go run ./games/delivery/cmd/drbrain escalation -driver {{driver}} -f {{map}} -ticks {{ticks}} -seeds {{seeds}} -parallel 8 -out tmp/escalation.json
 
 # Everything CI gates on: format, vet, lint, Go tests, schema drift, web checks
 verify: fmt-check vet lint test schema-check check-web

@@ -16,7 +16,7 @@
 		DELIVERY_INCOME: 'Delivery income',
 		REWARDS: 'Rewards',
 		ORDER_FINES: 'Expired-order fines',
-		UPKEEP: 'Fleet upkeep',
+		OPERATIONS: 'Operating costs',
 		CHARGING: 'Charging',
 		TOWS: 'Tows',
 		CAR_PURCHASES: 'Car purchases',

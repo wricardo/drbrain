@@ -22,8 +22,8 @@ func (d *DepotConfig) UnmarshalJSON(data []byte) error {
 
 // upgrade_depot likewise used to carry a capacity. It no longer means anything
 // because parking is unlimited, so only charge_slots remains.
-func (e *GrowthEffect) UnmarshalJSON(data []byte) error {
-	type effect GrowthEffect
+func (e *TierEffect) UnmarshalJSON(data []byte) error {
+	type effect TierEffect
 	aux := struct {
 		*effect
 		Capacity json.RawMessage `json:"capacity,omitempty"`

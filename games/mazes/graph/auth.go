@@ -35,12 +35,11 @@ func requireViewer(ctx context.Context) (string, error) {
 }
 
 // adminKeyMatches reports whether key is the configured admin secret. With no
-// key configured, the explicit local-development opt-out is the only way to
-// authorize an admin operation.
+// key configured, admin operations are disabled.
 func adminKeyMatches(key string) bool {
 	required := os.Getenv("ADMIN_API_KEY")
 	if required == "" {
-		return os.Getenv("ALLOW_UNAUTHENTICATED_ADMIN") == "true"
+		return false
 	}
 	got := sha256.Sum256([]byte(key))
 	want := sha256.Sum256([]byte(required))
@@ -64,7 +63,7 @@ func adminForKey(key string) error {
 	if adminKeyMatches(key) {
 		return nil
 	}
-	if os.Getenv("ADMIN_API_KEY") == "" && os.Getenv("ALLOW_UNAUTHENTICATED_ADMIN") != "true" {
+	if os.Getenv("ADMIN_API_KEY") == "" {
 		return codedError(service.CodeForbidden, "admin operation disabled: set ADMIN_API_KEY and pass it as admin(key)")
 	}
 	return codedError(service.CodeForbidden, "admin operation requires a valid admin key")

@@ -1,5 +1,47 @@
-/* Preserve contrast on the existing light Tesla cards and HUD. */
+/*
+ * Tesla's palette follows its artwork (static/art/tesla.webp): a white car on a winding road
+ * through terracotta desert, with cream road markings and golden cacti. The game's screens use
+ * literal Tesla hexes (`text-[#393c41]`, `border-[#e8e8e8]`) rather than a Tailwind ramp, so the
+ * dark block below overrides those arbitrary-value classes directly.
+ */
 [data-game='tesla'] {
-	--color-gray-400: #6b7280;
-	--color-gray-500: #4b5563;
+  /* Preserve contrast on the light Tesla cards and HUD. */
+  --color-gray-400: #6b7280;
+  --color-gray-500: #4b5563;
 }
+
+.dark[data-game='tesla'],
+.dark [data-game='tesla'] {
+  --db-page: #14100e;
+  --db-surface: #1d1815;
+  --db-ink: #f6ece5;
+  --db-muted: #c4b0a5;
+  --db-line: #3b302a;
+  --db-control: #8d7a6e;
+  --db-accent: #e8836b;
+  --db-accent-wash: #3a211b;
+  --db-brand: #e8836b;
+  --db-brand-hover: #f09b86;
+  --db-tint: #3a211b;
+  --db-focus: #e8836b;
+  /* Terracotta keeps white text readable on dark. */
+  --db-solid: #962d26;
+  --db-solid-hover: #ac392f;
+  --db-solid-ink: #fff;
+
+  --color-gray-300: #6a5a51;
+  --color-gray-400: #a08d81;
+  --color-gray-500: #c4b0a5;
+  --color-gray-700: #ddcfc6;
+  --color-gray-900: #f6ece5;
+}
+
+/* Tesla's literal hexes, overridden for dark: ink becomes warm light, surfaces become the card. */
+.dark [data-game='tesla'] .text-\[\#393c41\],
+.dark [data-game='tesla'] .text-\[\#171a20\] { color: var(--db-ink); }
+.dark [data-game='tesla'] .bg-\[\#393c41\] { background-color: #2a231f; }
+.dark [data-game='tesla'] .hover\:bg-black:hover { background-color: #000; }
+.dark [data-game='tesla'] .bg-\[\#f7f7f7\] { background-color: #241e1a; }
+.dark [data-game='tesla'] .border-\[\#e8e8e8\] { border-color: var(--db-line); }
+.dark [data-game='tesla'] .bg-white,
+.dark [data-game='tesla'] .focus\:bg-white:focus { background-color: var(--db-surface); }

@@ -1,19 +1,49 @@
 <script lang="ts">
-	import type { CarView, CityView, ClosureView, OrderView } from '$lib/delivery/api';
+	import type { CarView, CityView, OrderView, Snapshot } from '$lib/delivery/api';
 	import { carGlyphStyle, carIndex, glyphStyle } from '$lib/delivery/glyphs';
 	import MapIcon from '$lib/delivery/MapIcon.svelte';
+	import { satisfactionTone } from '$lib/delivery/triage';
+	import Button from '@drbrain/ui/components/Button.svelte';
+	import Modal from '@drbrain/ui/components/Modal.svelte';
+	import { BUILD_KINDS, disruptionArea, disruptionName, type BuildGhost } from './lateMechanics';
+	import PixiMap from './PixiMap.svelte';
+
+	/**
+	 * The fields the map actually draws. A live CarView satisfies this; a
+	 * recorded frame carries a TickCar, which has no derived `state`, so that
+	 * one field is optional and a replay simply loses the stranded tint.
+	 */
+	type MapCar = Pick<CarView, 'id' | 'name' | 'className' | 'x' | 'y' | 'cargo'> & {
+		state?: CarView['state'];
+		autoRun?: boolean;
+		stops?: { x: number; y: number }[];
+		queuedMoves?: CarView['queuedMoves'];
+	};
+	/** Order fields the map reads: endpoints and lifecycle, nothing else. */
+	type MapOrder = Pick<OrderView, 'state' | 'kitchenId' | 'customerId' | 'assignedCar'>;
 
 	interface Props {
 		city: CityView;
 		assignedCarIds: ReadonlySet<string>;
-		cars: CarView[];
-		orders: OrderView[];
+		cars: MapCar[];
+		orders: MapOrder[];
+		/** Revealed relationships from the live snapshot, including idle homes. */
+		customers?: Snapshot['customers'];
+		tick?: number;
+		winBackPrice?: number | null;
+		winBackPriceLoading?: boolean;
+		winBackPriceError?: string | null;
+		money?: number;
+		disabled?: boolean;
+		onWinBack?: (customerId: string) => void | Promise<void>;
+		onDriveTo?: (x: number, y: number) => void;
+		onBuildTile?: (x: number, y: number) => void;
+		buildGhost?: BuildGhost | null;
+		disruptions?: Snapshot['activeDisruptions'];
 		selectedCarId: string | null;
 		/** Kitchen and customer of the order being highlighted, if any. */
 		highlightKitchen?: string | null;
 		highlightCustomer?: string | null;
-		/** Street works currently closed. The rows already draw them as 'X'. */
-		closures?: ClosureView[];
 		/**
 		 * How long a car takes to glide from the tile it was on to the tile it
 		 * is on now, in milliseconds.
@@ -34,13 +64,28 @@
 		assignedCarIds,
 		cars,
 		orders,
+		customers = [],
+		tick = 0,
+		winBackPrice = null,
+		winBackPriceLoading = false,
+		winBackPriceError = null,
+		money = 0,
+		disabled = false,
+		onWinBack,
+		onDriveTo,
+		onBuildTile,
+		buildGhost = null,
+		disruptions = [],
 		selectedCarId,
 		highlightKitchen = null,
 		highlightCustomer = null,
-		closures = [],
 		moveMs = 0,
 		onSelectCar
 	}: Props = $props();
+
+	let renderer = $state('current');
+	let pixiReady = $state(false);
+	let pixiError = $state<string | null>(null);
 
 	/**
 	 * Tile size adapts to the viewport so the whole dashboard fits without the
@@ -54,12 +99,83 @@
 	const TILE = $derived.by(() => {
 		const hudSpace = 415;
 		const sidePanelSpace = viewportW >= 1024 ? 465 : 68;
-		const byHeight = Math.floor((viewportH - hudSpace) / Math.max(city.gridSize, 1));
-		const byWidth = Math.floor((viewportW - sidePanelSpace) / Math.max(city.gridSize, 1));
+		const byHeight = Math.floor((viewportH - hudSpace) / Math.max(city.height, 1));
+		const byWidth = Math.floor((viewportW - sidePanelSpace) / Math.max(city.width, 1));
 		return Math.max(14, Math.min(32, byHeight, byWidth));
 	});
 
 	const rows = $derived(city.rows);
+	const preparingKitchens = $derived(city.kitchens.filter((kitchen) => typeof kitchen.queueLength === 'number' && typeof kitchen.slots === 'number' && kitchen.slots > 0 && rows[kitchen.y]?.[kitchen.x] !== undefined && rows[kitchen.y]?.[kitchen.x] !== '?'));
+	const plannedCar = $derived(cars.find(car => car.id === selectedCarId));
+	const plannedSteps = $derived.by(() => {
+		if (!plannedCar) return [];
+		const points = [{ x: plannedCar.x, y: plannedCar.y }];
+		for (const direction of plannedCar.queuedMoves ?? []) {
+			const previous = points[points.length - 1];
+			points.push({ x: previous.x + (direction === 'EAST' ? 1 : direction === 'WEST' ? -1 : 0), y: previous.y + (direction === 'SOUTH' ? 1 : direction === 'NORTH' ? -1 : 0) });
+		}
+		return points;
+	});
+
+	const visibleCustomers = $derived(customers.filter((customer) => {
+		const ch = rows[customer.y]?.[customer.x];
+		return ch === 'H' || ch === 'h' || (ch !== undefined && carIndex(ch) !== null);
+	}));
+	const customerAt = $derived(new Map(visibleCustomers.map((customer) => [`${customer.x},${customer.y}`, customer])));
+	const disruptionOverlays = $derived.by(() => {
+		const overlays: { id: string; x: number; y: number; kind: string; label: string }[] = [];
+		const chargingTiles = new Set([...(city.chargers ?? []), ...(city.depots ?? [])].map(site => `${site.x},${site.y}`));
+		for (const disruption of disruptions) {
+			const kitchen = disruption.kind === 'strike' ? city.kitchens.find(site => site.id === disruption.kitchenID) : undefined;
+			const tiles = kitchen ? [kitchen] : disruption.tiles;
+			for (const tile of tiles) {
+				const glyph = rows[tile.y]?.[tile.x];
+				if (!glyph || glyph === '?') continue;
+				if (disruption.kind === 'outage' && !chargingTiles.has(`${tile.x},${tile.y}`)) continue;
+				overlays.push({ id: `${disruption.id}:${tile.x},${tile.y}`, x: tile.x, y: tile.y, kind: disruption.kind, label: `${disruptionName(disruption.kind)} at ${tile.x},${tile.y}, ends t${disruption.endTick}` });
+			}
+		}
+		return overlays;
+	});
+	const ringClass = {
+		green: 'border-emerald-700',
+		amber: 'border-amber-600',
+		red: 'border-red-700',
+		churned: 'border-slate-500 border-dashed',
+		unknown: 'border-transparent'
+	};
+	let winBackId = $state<string | null>(null);
+	let winningBack = $state(false);
+	let winBackError = $state<string | null>(null);
+	const winBackCustomer = $derived(customers.find((customer) => customer.id === winBackId && customer.churned) ?? null);
+	$effect(() => {
+		if (winBackId && !winBackCustomer) winBackId = null;
+	});
+
+	function relationshipLabel(customer: Snapshot['customers'][number] | undefined): string {
+		if (!customer) return '';
+		if (customer.churned) {
+			const countdown = customer.churnedUntil === null
+				? 'return time unavailable'
+				: `returns in ${Math.max(0, customer.churnedUntil - tick)} ticks`;
+			return `${customer.name} — churned, ${countdown}`;
+		}
+		return customer.satisfaction === null ? customer.name : `${customer.name} — satisfaction ${Math.round(customer.satisfaction)}/100`;
+	}
+
+	async function winBack() {
+		if (!winBackCustomer || !onWinBack || disabled || winningBack || winBackPrice === null || money < winBackPrice) return;
+		winningBack = true;
+		winBackError = null;
+		try {
+			await onWinBack(winBackCustomer.id);
+			winBackId = null;
+		} catch (error) {
+			winBackError = error instanceof Error ? error.message : String(error);
+		} finally {
+			winningBack = false;
+		}
+	}
 
 	// Only mark straight, uninterrupted road segments; intersections stay clear.
 	function roadAt(x: number, y: number): boolean {
@@ -86,7 +202,7 @@
 	 * click target also disagreed about which car they meant.
 	 */
 	const carsAt = $derived.by(() => {
-		const map = new Map<string, CarView[]>();
+		const map = new Map<string, MapCar[]>();
 		for (const c of cars) {
 			const k = `${c.x},${c.y}`;
 			const list = map.get(k);
@@ -152,7 +268,7 @@
 	 */
 	function glideFor(
 		prev: { x: number; y: number; ms: number } | undefined,
-		c: CarView
+		c: MapCar
 	): number {
 		if (!prev) return 0; // first sight of this car: it appeared, it did not move
 		const tiles = Math.max(Math.abs(c.x - prev.x), Math.abs(c.y - prev.y));
@@ -166,10 +282,10 @@
 
 	const drawn = $derived.by(() => {
 		const out: {
-			car: CarView;
+			car: MapCar;
 			digit: number;
 			first: boolean;
-			here: CarView[];
+			here: MapCar[];
 			glideMs: number;
 		}[] = [];
 		const seen = new Set<string>();
@@ -269,6 +385,8 @@
 	}
 
 	function handleTile(x: number, y: number) {
+		if (onBuildTile && !disabled) { onBuildTile(x, y); return; }
+		if (onDriveTo && !disabled && !(carsAt.get(`${x},${y}`)?.length)) { onDriveTo(x, y); return; }
 		const here = carsAt.get(`${x},${y}`);
 		if (!here || here.length === 0 || !onSelectCar) return;
 		// Several cars on one depot tile: clicking cycles through them, starting
@@ -293,10 +411,25 @@
 </script>
 
 <div class="rounded-lg border border-edge-strong bg-[var(--color-map)] p-3">
+	<div class="mb-3 flex flex-wrap items-center gap-2 text-xs text-muted">
+		<label class="flex min-h-11 items-center gap-2">
+			Map renderer
+			<select class="db-input min-h-11" bind:value={renderer} onchange={() => { pixiReady = false; pixiError = null; }}>
+				<option value="current">Current map</option>
+				<option value="pixi">PixiJS prototype</option>
+			</select>
+		</label>
+		{#if renderer === 'pixi'}
+			<span role="status">{pixiError ? `PixiJS unavailable: ${pixiError} Current map remains active.` : pixiReady ? 'WebGL terrain + vehicles · existing controls' : 'Loading PixiJS; current map remains active…'}</span>
+		{/if}
+	</div>
 	<div
 		class="relative mx-auto"
-		style="width: {city.gridSize * TILE}px; height: {city.gridSize * TILE}px;"
+		style="width: {city.width * TILE}px; height: {city.height * TILE}px;"
 	>
+		{#if renderer === 'pixi' && !pixiError}
+			<PixiMap {city} {cars} tile={TILE} {moveMs} onready={() => { pixiReady = true; }} onerror={(message) => { pixiReady = false; pixiError = message; }} />
+		{/if}
 		{#each rows as row, y (y)}
 			{#each [...row] as ch, x (x)}
 				{@const ci = carIndex(ch)}
@@ -304,8 +437,9 @@
 				{@const here = carsAt.get(`${x},${y}`) ?? []}
 				{@const highlighted = highlightTiles.has(`${x},${y}`)}
 				{@const site = siteStates.get(`${x},${y}`)}
+				{@const customer = customerAt.get(`${x},${y}`)}
 				{@const siteState = site?.state}
-				{@const flush = ci !== null || ch === '.' || ch === ',' || ch === 'X' || ch === 'D' || ch === 'C' || ch === 'K' || ch === 'H' || ch === 'h' || ch === 'B' || ch === '#' || ch === '?'}
+				{@const flush = ci !== null || ch === '.' || ch === 'L' || ch === ',' || ch === 'X' || ch === 'D' || ch === 'C' || ch === 'K' || ch === 'H' || ch === 'h' || ch === 'B' || ch === '#' || ch === '?'}
 				<button
 					type="button"
 					class="absolute flex items-center justify-center text-[12px] leading-none transition-[filter] hover:brightness-150 {flush
@@ -314,18 +448,26 @@
 					style="left: {x * TILE}px; top: {y * TILE}px; width: {flush ? TILE : TILE - 1}px; height: {flush
 						? TILE
 						: TILE - 1}px; background-position: {-x * TILE}px {-y * TILE}px; {ch === 'B' ? `border-top: ${rows[y - 1]?.[x] === 'B' ? 0 : 1}px solid var(--color-roof-edge); border-right: ${row[x + 1] === 'B' ? 0 : 1}px solid var(--color-roof-edge); border-bottom: ${rows[y + 1]?.[x] === 'B' ? 0 : 1}px solid var(--color-roof-edge); border-left: ${row[x - 1] === 'B' ? 0 : 1}px solid var(--color-roof-edge);` : ''}"
-					title="{style.label}{site ? ` — ${siteStatusLabel(site)}` : ''} [{x},{y}]"
-					aria-label="{style.label} at {x},{y}{site ? `, ${siteStatusLabel(site)}` : ''}"
-					disabled={here.length === 0}
+					title="{style.label}{site ? ` — ${siteStatusLabel(site)}` : ''}{customer ? ` — ${relationshipLabel(customer)}` : ''} [{x},{y}]"
+					aria-label="{style.label} at {x},{y}{site ? `, ${siteStatusLabel(site)}` : ''}{customer ? `, ${relationshipLabel(customer)}` : ''}"
+					disabled={disabled || (here.length === 0 && !onDriveTo && !onBuildTile)}
 					tabindex={-1}
+					class:pixi-terrain={pixiReady}
 					onclick={() => handleTile(x, y)}
 				>
 					{#if ch === 'K' || ch === 'H' || ch === 'D' || ch === 'C' || ch === 'h'}
 						<span class="h-full w-full p-px {ch === 'h' ? 'text-[var(--color-customer)]' : 'text-white'} {siteState === 'carrying' ? 'drop-shadow-[0_0_4px_#f59e0b]' : siteState === 'assigned' ? 'drop-shadow-[0_0_4px_#0284c7]' : siteState === 'pending' ? 'drop-shadow-[0_0_4px_#dc2626]' : ''}"><MapIcon kind={ch} /></span>
 					{/if}
+					{#if ch === 'L'}<span class="h-full w-full p-px text-teal-900"><MapIcon kind="L" /></span>{/if}
 				</button>
 			{/each}
 		{/each}
+		{#if plannedCar}
+			<svg class="pointer-events-none absolute inset-0 h-full w-full" aria-label="Planned route and numbered stops" role="img" viewBox={`0 0 ${city.width} ${city.height}`}>
+				<polyline points={plannedSteps.map(point => `${point.x + 0.5},${point.y + 0.5}`).join(' ')} fill="none" stroke="var(--db-accent)" stroke-width="0.13" />
+				{#each plannedCar.stops ?? [] as stop, i}<circle cx={stop.x + 0.5} cy={stop.y + 0.5} r="0.35" fill="white" stroke="var(--db-accent)" stroke-width="0.08" /><text x={stop.x + 0.5} y={stop.y + 0.65} text-anchor="middle" font-size="0.45">{i + 1}</text>{/each}
+			</svg>
+		{/if}
 
 		<!-- The car layer. Sits above the terrain and below nothing, so a car
 		     parked on a kitchen still reads as a car. -->
@@ -344,6 +486,7 @@
 						? 'z-20 ring-2 ring-[var(--color-charger)] ring-offset-1 ring-offset-[var(--color-map)]'
 						: 'z-10'} {carrying ? 'drop-shadow-[0_0_4px_#f59e0b]' : assigned ? 'drop-shadow-[0_0_4px_#0284c7]' : ''}"
 					style="left: {car.x * TILE}px; top: {car.y * TILE}px; width: {TILE}px; height: {TILE}px; transition: left {d.glideMs}ms linear, top {d.glideMs}ms linear;"
+					class:pixi-car={pixiReady}
 					title="{d.here.map((c) => `${c.name} (${c.state}${c.cargo.length ? ', carrying an order' : assignedCarIds.has(c.id) ? ', assigned to an order' : ''})`).join(', ')}{d.here.length > 1
 						? ` — ${d.here.length} cars here; click to cycle`
 						: ''} [{car.x},{car.y}]"
@@ -356,6 +499,7 @@
 					onclick={() => handleTile(car.x, car.y)}
 				>
 					<span class="h-full w-full p-px" class:text-[var(--color-danger)]={car.state === 'STRANDED'}><MapIcon kind={car.className.toLowerCase()} /></span>
+					{#if car.autoRun}<span class="absolute -top-2 left-0 rounded bg-indigo-700 px-0.5 text-[8px] text-white" aria-label="Auto-run enabled">AUTO</span>{/if}
 					{#if carrying || assigned}
 						<span class="absolute -top-0.5 -left-0.5 h-1.5 w-1.5 rounded-full ring-1 {carrying ? 'bg-amber-300 ring-amber-900' : 'bg-sky-300 ring-sky-900'}" aria-hidden="true"></span>
 					{/if}
@@ -367,6 +511,31 @@
 						>
 					{/if}
 				</button>
+			{/each}
+		</div>
+		<!-- Rings stay visible over cars; a churned home's action remains reachable. -->
+		<div class="pointer-events-none absolute inset-0 z-30">
+			{#each visibleCustomers as customer (customer.id)}
+				{@const tone = satisfactionTone(customer.satisfaction, customer.churned)}
+				{#if tone !== 'unknown'}
+					{#if customer.churned}
+						<button
+							type="button"
+							class="pointer-events-auto absolute rounded-full border-2 {ringClass[tone]}"
+							style="left: {customer.x * TILE}px; top: {customer.y * TILE}px; width: {TILE}px; height: {TILE}px;"
+							title={relationshipLabel(customer)}
+							aria-label="Win back {relationshipLabel(customer)}"
+							onclick={() => { winBackId = customer.id; winBackError = null; }}
+						></button>
+					{:else}
+						<span
+							class="absolute rounded-full border-2 {ringClass[tone]}"
+							style="left: {customer.x * TILE}px; top: {customer.y * TILE}px; width: {TILE}px; height: {TILE}px;"
+							aria-hidden="true"
+							data-satisfaction={tone}
+						></span>
+					{/if}
+				{/if}
 			{/each}
 		</div>
 		<!-- Keep endpoint status visible even when a vehicle covers its tile. -->
@@ -381,12 +550,34 @@
 				{/if}
 			{/each}
 		</div>
+		<div class="pointer-events-none absolute inset-0 z-30">
+			{#each preparingKitchens as kitchen (kitchen.id)}
+				<span role="img" class="absolute rounded-sm bg-white px-0.5 text-[9px] font-semibold leading-none tabular-nums text-[var(--color-kitchen)] ring-1 ring-[var(--color-kitchen)]" style="left: {kitchen.x * TILE}px; top: {(kitchen.y + 1) * TILE - 7}px;" title="{kitchen.name}: {kitchen.queueLength} preparing / {kitchen.slots} slots" aria-label="{kitchen.name}: {kitchen.queueLength} preparing / {kitchen.slots} slots">{kitchen.queueLength}/{kitchen.slots}</span>
+			{/each}
+		</div>
+		<div class="pointer-events-none absolute inset-0 z-30">
+			{#each disruptionOverlays as overlay (overlay.id)}
+				<span role="img" aria-label={overlay.label} title={overlay.label} data-disruption={overlay.kind} class="absolute flex items-center justify-center text-[11px] font-bold {overlay.kind === 'storm' ? 'bg-sky-900/25 ring-1 ring-inset ring-sky-800/50' : overlay.kind === 'festival' ? 'bg-fuchsia-400/25 ring-1 ring-inset ring-fuchsia-700/60' : 'rounded-sm bg-amber-100 text-amber-950 ring-1 ring-amber-800'}" style="left: {overlay.x * TILE}px; top: {overlay.y * TILE}px; width: {TILE}px; height: {TILE}px;">
+					{overlay.kind === 'outage' ? 'ϟ×' : overlay.kind === 'strike' ? '⏸' : overlay.kind === 'festival' ? '✦' : ''}
+				</span>
+			{/each}
+		</div>
+		{#if buildGhost}
+			<div role="img" aria-label="Build preview: {buildGhost.kind} at {buildGhost.x},{buildGhost.y}, {buildGhost.valid === null ? 'checking' : buildGhost.valid ? 'valid' : 'invalid'}" class="pointer-events-none absolute z-40 flex items-center justify-center border-2 border-dashed text-[10px] font-bold {buildGhost.valid === null ? 'border-slate-800 bg-slate-100/80 text-slate-950' : buildGhost.valid ? 'border-emerald-800 bg-emerald-100/80 text-emerald-950' : 'border-red-800 bg-red-100/80 text-red-950'}" style="left: {buildGhost.x * TILE}px; top: {buildGhost.y * TILE}px; width: {TILE}px; height: {TILE}px;">
+				{BUILD_KINDS.find(option => option.kind === buildGhost.kind)?.glyph}
+			</div>
+		{/if}
 	</div>
 
 	<div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
 		<span class="flex items-center gap-1">
 			<span class="inline-block h-3 w-3 rounded-[2px] bg-[var(--color-road)]" aria-hidden="true"></span>road
 		</span>
+		{#if rows.some((row) => row.includes('L'))}
+			<span class="flex items-center gap-1">
+				<span class="inline-block h-4 w-4 rounded-[2px] bg-teal-100 text-teal-900" aria-hidden="true"><MapIcon kind="L" /></span>bike lane · lane-access vehicles only
+			</span>
+		{/if}
 		<span class="flex items-center gap-1">
 			<span class="inline-block h-3 w-3 rounded-[2px] bg-[var(--color-ground)]" aria-hidden="true"></span>ground&nbsp;(2⚡)
 		</span>
@@ -428,22 +619,50 @@
 		{/if}
 		<span class="ml-auto">{city.hiddenTiles} tiles still dark</span>
 	</div>
+	{#if visibleCustomers.some((customer) => customer.satisfaction !== null || customer.churned)}
+		<p class="mt-2 text-xs text-muted">
+			Customer rings: <span class="text-emerald-800">green ≥60</span> · <span class="text-amber-800">amber 30–59</span> · <span class="text-red-800">red &lt;30</span> · grey dashed = churned (click to win back).
+		</p>
+	{/if}
+	{#if preparingKitchens.length > 0}
+		<ul class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted" aria-label="Kitchen preparation queues">
+			{#each preparingKitchens as kitchen (kitchen.id)}
+				<li>{kitchen.name}: {kitchen.queueLength} preparing / {kitchen.slots} slots</li>
+			{/each}
+		</ul>
+	{/if}
 
-	{#if closures.length > 0}
-		<ul class="mt-2 space-y-1 border-t border-edge pt-2 text-xs">
-			{#each closures as c (c.id)}
-				<li class="flex items-center justify-between gap-2 text-muted">
-					<span class="text-[var(--color-warn)]">{c.reason}</span>
-					<span class="text-faint">
-						at ({c.minX},{c.minY}) · reopens in {Math.max(0, c.ticksLeft)} tick{Math.max(0, c.ticksLeft) === 1
-							? ''
-							: 's'}
-					</span>
-				</li>
+	{#if disruptions.length > 0}
+		<ul class="mt-2 space-y-1 border-t border-edge pt-2 text-xs text-muted" aria-label="Active map disruptions">
+			{#each disruptions as disruption (disruption.id)}
+				<li>{disruptionName(disruption.kind)} · {disruptionArea(disruption)} · ends in {Math.max(0, disruption.endTick - tick)} ticks</li>
 			{/each}
 		</ul>
 	{/if}
 </div>
+
+{#if winBackCustomer}
+	<Modal title="Win back {winBackCustomer.name}?" onclose={() => { if (!winningBack) winBackId = null; }}>
+		<p class="text-sm text-muted">{relationshipLabel(winBackCustomer)}.</p>
+		{#if winBackPriceLoading}
+			<p class="mt-2 text-sm text-muted" role="status">Loading win-back price…</p>
+		{:else if winBackPrice === null}
+			<p class="mt-2 text-sm text-muted" role="status">{winBackPriceError ?? 'Win-back price unavailable. No purchase can be made.'}</p>
+		{:else if money < winBackPrice && onWinBack}
+			<p class="mt-2 text-sm text-muted">Not enough cash to win this customer back.</p>
+		{/if}
+		{#if !onWinBack}<p class="mt-2 text-sm text-muted">This city is read-only.</p>{/if}
+		{#if winBackError}<p class="mt-2 text-sm text-[var(--db-danger)]" role="alert">{winBackError}</p>{/if}
+		<div class="mt-4 flex flex-wrap gap-2">
+			<Button variant="secondary" disabled={winningBack} onclick={() => (winBackId = null)}>Not now</Button>
+			{#if onWinBack}
+				<Button disabled={disabled || winningBack || winBackPriceLoading || winBackPrice === null || money < winBackPrice} onclick={winBack}>
+					{winningBack ? 'Winning back…' : winBackPrice === null ? 'Win back' : `Win back ($${winBackPrice})`}
+				</Button>
+			{/if}
+		</div>
+	</Modal>
+{/if}
 
 <style>
 	.roof {
@@ -471,4 +690,7 @@
 	}
 	.road-vertical::after { width: 1px; height: 40%; }
 	.road-horizontal::after { width: 40%; height: 1px; }
+	.pixi-terrain { opacity: 0; }
+	.pixi-car { background: transparent; }
+	.pixi-car > span:first-child { visibility: hidden; }
 </style>

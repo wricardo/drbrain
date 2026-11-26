@@ -23,7 +23,7 @@ import (
 	"github.com/wricardo/drbrain/platform/pgdb/pgtest"
 )
 
-const cityViewFields = `id name gridSize status ownedByMe builtin ownerless rows`
+const cityViewFields = `id name width height status ownedByMe builtin ownerless rows`
 
 const (
 	createCityMutation = `mutation ($id: ID!, $config: String!) {
@@ -37,7 +37,7 @@ const (
 	validateCityMutation = `mutation ($config: String!) {
 		validateCity(config: $config) { valid publishable issues }
 	}`
-	citiesQuery               = `query { cities { id name gridSize status ownedByMe builtin ownerless } }`
+	citiesQuery               = `query { cities { id name width height status ownedByMe builtin ownerless } }`
 	cityQuery                 = `query ($id: ID) { city(id: $id) { ` + cityViewFields + ` } }`
 	cityConfigQuery           = `query ($id: ID!) { cityConfig(id: $id) }`
 	createSessionCityMutation = `mutation ($cityId: ID, $seed: Int) {
@@ -58,7 +58,7 @@ type testCityEnv struct {
 
 // newTestCityEnv wires the delivery schema over a temp builtin directory (the
 // repo city copied as "city" and "alpha") and a fresh PostgreSQL schema.
-func newTestCityEnv(t *testing.T, adminKey string, allowUnauthenticatedAdmin bool) *testCityEnv {
+func newTestCityEnv(t *testing.T, adminKey string) *testCityEnv {
 	t.Helper()
 	pool := pgtest.Pool(t)
 
@@ -96,11 +96,10 @@ func newTestCityEnv(t *testing.T, adminKey string, allowUnauthenticatedAdmin boo
 	}
 
 	resolver := &Resolver{
-		Mgr:                       mgr,
-		Catalog:                   cat,
-		Accounts:                  accounts,
-		AdminKey:                  adminKey,
-		AllowUnauthenticatedAdmin: allowUnauthenticatedAdmin,
+		Mgr:      mgr,
+		Catalog:  cat,
+		Accounts: accounts,
+		AdminKey: adminKey,
 	}
 	srv := handler.New(generated.NewExecutableSchema(generated.Config{Resolvers: resolver}))
 	srv.AddTransport(transport.POST{})
@@ -129,7 +128,8 @@ func newTestCityEnv(t *testing.T, adminKey string, allowUnauthenticatedAdmin boo
 type cityViewJSON struct {
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
-	GridSize  int      `json:"gridSize"`
+	Width     int      `json:"width"`
+	Height    int      `json:"height"`
 	Status    string   `json:"status"`
 	OwnedByMe bool     `json:"ownedByMe"`
 	Builtin   bool     `json:"builtin"`
@@ -148,7 +148,8 @@ type chargingViewJSON struct {
 type cityInfoJSON struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
-	GridSize  int    `json:"gridSize"`
+	Width     int    `json:"width"`
+	Height    int    `json:"height"`
 	Status    string `json:"status"`
 	OwnedByMe bool   `json:"ownedByMe"`
 	Builtin   bool   `json:"builtin"`
@@ -163,14 +164,13 @@ type cityValidationJSON struct {
 
 func cityJSON(name string, withDepot bool) string {
 	cfg := &engine.CityConfig{
-		Name:                name,
-		GridSize:            5,
+		Name:  name,
+		Width: 5, Height: 5,
 		TickMS:              300,
 		GroundExtraStepCost: 1,
 		TicksPerMonth:       600,
 		MaxEvents:           500,
 		MaxReputation:       5,
-		MaxChapter:          5,
 		AutosaveTicks:       60,
 		Layout: []string{
 			".....",
@@ -184,23 +184,33 @@ func cityJSON(name string, withDepot bool) string {
 			"#": "building",
 			"D": "depot",
 		},
+		Pressure: engine.PressureConfig{
+			AlphaPerMonth:    0.25,
+			MaxSpawnsPerTick: 1,
+			Curves: engine.CurvesConfig{
+				TargetPerCustomer: engine.Curve{Base: 0.75, PerP: 0, Min: 0.75, Max: 0.75},
+				CooldownScale:     engine.Curve{Base: 1, PerP: -0.5, Min: 0.5, Max: 1},
+				DeadlineSlack:     engine.Curve{Base: 2, PerP: 0, Min: 2, Max: 2},
+				RewardMultiplier:  engine.Curve{Base: 1, PerP: 0, Min: 1, Max: 1},
+				CostMultiplier:    engine.Curve{Base: 1, PerP: 0, Min: 1, Max: 1},
+				DisruptionRate:    engine.Curve{Base: 1, PerP: 0, Min: 1, Max: 1},
+			},
+		},
+		OrderKinds: map[engine.OrderKind]engine.OrderKindConfig{
+			"standard": {Weight: engine.Curve{Base: 1, Min: 1, Max: 1}, MinSize: 1, MaxSize: 1, DeadlineMult: 1, PayMult: 1},
+		},
 		Orders: engine.OrdersConfig{
-			MaxActiveOrders:          6,
-			TargetOrdersPerCustomer:  0.75,
-			MinSpawnGapTicks:         12,
-			DeadlineSlack:            2,
-			RewardBulkBase:           0.6,
-			RewardBulkPerBox:         0.4,
-			ExpireFineDivisor:        4,
-			MinRouteTicks:            5,
-			MinDeadlineTicks:         10,
-			UnreachableLegTicks:      20,
-			LatePayMultiplier:        0.6,
-			RampTicks:                2400,
-			CustomerCooldownMinScale: 0.5,
+			MinSpawnGapTicks:    12,
+			RewardBulkBase:      0.6,
+			RewardBulkPerBox:    0.4,
+			ExpireFineDivisor:   4,
+			MinRouteTicks:       5,
+			MinDeadlineTicks:    10,
+			UnreachableLegTicks: 20,
+			LatePayMultiplier:   0.6,
 		},
 		Charging: engine.ChargingConfig{DepotRate: 6, ChargerRate: 2},
-		Fleet:    &engine.FleetConfig{UpkeepBoxDivisor: 4, UpkeepPerBoxPerInterval: 1, DefaultUpkeepPerInterval: 1},
+		Fleet:    &engine.FleetConfig{},
 		Closures: &engine.ClosureConfig{},
 	}
 	if withDepot {
@@ -254,7 +264,7 @@ func publishCityAs(t *testing.T, env *testCityEnv, account, id string, headers m
 // charger-buying cap from the view, without reading the map file. The builtin
 // city is the repo map, which sets $150 and 6.
 func TestCityViewExposesCharging(t *testing.T) {
-	env := newTestCityEnv(t, "", false)
+	env := newTestCityEnv(t, "")
 	res := gqlAs(t, env.ts, env.alice, `query { city(id: "city") { charging { depotRate chargerRate chargerPricePerTick chargerPurchasePrice maxPurchasedChargers } } }`, nil)
 	var detail struct {
 		City *struct {
@@ -274,7 +284,7 @@ func TestCityViewExposesCharging(t *testing.T) {
 }
 
 func TestCityMutationsRequireSignedIn(t *testing.T) {
-	env := newTestCityEnv(t, "", false)
+	env := newTestCityEnv(t, "")
 	valid := cityJSON("Guest", true)
 
 	cases := []struct {
@@ -299,10 +309,10 @@ func TestCityMutationsRequireSignedIn(t *testing.T) {
 }
 
 func TestCityOwnerDraftLifecycle(t *testing.T) {
-	env := newTestCityEnv(t, "", false)
+	env := newTestCityEnv(t, "")
 
 	playable := createCityAs(t, env, env.alice, "playable", cityJSON("Playable", true))
-	if playable.Status != "DRAFT" || !playable.OwnedByMe || playable.GridSize != 5 || playable.Builtin || playable.Ownerless {
+	if playable.Status != "DRAFT" || !playable.OwnedByMe || playable.Width != 5 || playable.Height != 5 || playable.Builtin || playable.Ownerless {
 		t.Fatalf("create playable = %+v", playable)
 	}
 
@@ -376,7 +386,7 @@ func TestCityOwnerDraftLifecycle(t *testing.T) {
 }
 
 func TestCityOtherPlayerCannotSeeOrChangeDraft(t *testing.T) {
-	env := newTestCityEnv(t, "", false)
+	env := newTestCityEnv(t, "")
 	createCityAs(t, env, env.alice, "secret", cityJSON("Secret", true))
 
 	// Hidden from the other player's list and detail query.
@@ -449,7 +459,7 @@ func TestCityOtherPlayerCannotSeeOrChangeDraft(t *testing.T) {
 }
 
 func TestCityAdminBuiltinAndLegacyGates(t *testing.T) {
-	env := newTestCityEnv(t, "sekret", false)
+	env := newTestCityEnv(t, "sekret")
 
 	// Shipped cities are listed for everyone, ownerless.
 	res := gqlAs(t, env.ts, env.alice, citiesQuery, nil)
@@ -544,17 +554,8 @@ func TestCityAdminBuiltinAndLegacyGates(t *testing.T) {
 	}
 }
 
-func TestAdminOptOutAllowsKeylessAdmin(t *testing.T) {
-	env := newTestCityEnv(t, "", true)
-	edited := cityMutationView(t, gqlAs(t, env.ts, env.bob, updateCityMutation,
-		map[string]any{"id": "alpha", "config": cityJSON("Keyless Edit", true)}), "updateCity")
-	if edited.Status != "PUBLISHED" || edited.Name != "Keyless Edit" {
-		t.Fatalf("keyless admin update = %+v", edited)
-	}
-}
-
 func TestCityConfigReadVisibility(t *testing.T) {
-	env := newTestCityEnv(t, "", false)
+	env := newTestCityEnv(t, "")
 	createCityAs(t, env, env.alice, "raw-draft", cityJSON("Raw Draft", true))
 
 	read := func(account, id string) *string {
@@ -579,7 +580,7 @@ func TestCityConfigReadVisibility(t *testing.T) {
 	if err := json.Unmarshal([]byte(*raw), &doc); err != nil {
 		t.Fatalf("config is not JSON: %v", err)
 	}
-	if doc["name"] != "Raw Draft" || doc["grid_size"] != float64(5) {
+	if doc["name"] != "Raw Draft" || doc["width"] != float64(5) || doc["height"] != float64(5) {
 		t.Fatalf("config doc = %+v", doc)
 	}
 	if _, ok := doc["depots"]; !ok {
@@ -608,7 +609,7 @@ func TestCityConfigReadVisibility(t *testing.T) {
 }
 
 func TestCreateSessionCitySelection(t *testing.T) {
-	env := newTestCityEnv(t, "", false)
+	env := newTestCityEnv(t, "")
 
 	// Omitted cityId uses the default.
 	res := gqlAs(t, env.ts, env.alice, createSessionCityMutation, map[string]any{"seed": 1})
@@ -637,7 +638,7 @@ func TestCreateSessionCitySelection(t *testing.T) {
 }
 
 func TestValidateCity(t *testing.T) {
-	env := newTestCityEnv(t, "", false)
+	env := newTestCityEnv(t, "")
 
 	validate := func(config string) cityValidationJSON {
 		t.Helper()
@@ -768,7 +769,7 @@ func containsID(ids []string, want string) bool {
 }
 
 func TestDraftCitySessionVisibility(t *testing.T) {
-	env := newTestCityEnv(t, "", false)
+	env := newTestCityEnv(t, "")
 	createCityAs(t, env, env.alice, "private-city", cityJSON("Private City", true))
 	sid, ownerToken := createSessionOnCity(t, env, env.alice, "private-city")
 

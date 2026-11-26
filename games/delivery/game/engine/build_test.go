@@ -21,22 +21,22 @@ func TestApplyEffectRejectsMalformedEffects(t *testing.T) {
 
 	cases := []struct {
 		name   string
-		effect GrowthEffect
+		effect TierEffect
 		want   string
 	}{
-		{"no tiles", GrowthEffect{Type: EffectPaveRoad}, "no tiles to write"},
-		{"unknown terrain", GrowthEffect{Type: EffectBuildBridge, Tiles: []TileWrite{{X: 2, Y: 2, Terrain: "lava"}}}, "unknown terrain"},
-		{"off grid", GrowthEffect{Type: EffectPaveRoad, Tiles: []TileWrite{{X: 99, Y: 2, Terrain: "road"}}}, "off the 7x7 grid"},
-		{"unknown district", GrowthEffect{Type: EffectRevealDistrict, District: "harbour"}, "no district named"},
-		{"bad kitchen", GrowthEffect{Type: EffectAddKitchen, Entities: []json.RawMessage{json.RawMessage("{")}}, "bad kitchen"},
-		{"bad customer", GrowthEffect{Type: EffectAddCustomer, Entities: []json.RawMessage{json.RawMessage("{")}}, "bad customer"},
-		{"bad charger", GrowthEffect{Type: EffectAddCharger, Entities: []json.RawMessage{json.RawMessage("{")}}, "bad charger"},
-		{"charger without capacity", GrowthEffect{Type: EffectAddCharger, Entities: []json.RawMessage{raw(ChargerConfig{ID: "ch1", Pos: Position{3, 3}})}}, "must be positive"},
-		{"charger off grid", GrowthEffect{Type: EffectAddCharger, Entities: []json.RawMessage{raw(ChargerConfig{ID: "ch1", Pos: Position{99, 99}, Capacity: 1})}}, `charger "ch1"`},
-		{"bad depot", GrowthEffect{Type: EffectAddDepot, Entities: []json.RawMessage{json.RawMessage("{")}}, "bad depot"},
-		{"depot off grid", GrowthEffect{Type: EffectAddDepot, Entities: []json.RawMessage{raw(DepotConfig{ID: "d2", Pos: Position{99, 99}})}}, `depot "d2"`},
-		{"unknown depot", GrowthEffect{Type: EffectUpgradeDepot, DepotID: "nope"}, "no depot with id"},
-		{"unknown effect", GrowthEffect{Type: "mystery"}, "unknown effect type"},
+		{"no tiles", TierEffect{Type: EffectPaveRoad}, "no tiles to write"},
+		{"unknown terrain", TierEffect{Type: EffectBuildBridge, Tiles: []TileWrite{{X: 2, Y: 2, Terrain: "lava"}}}, "unknown terrain"},
+		{"off grid", TierEffect{Type: EffectPaveRoad, Tiles: []TileWrite{{X: 99, Y: 2, Terrain: "road"}}}, "off the 7x7 grid"},
+		{"unknown district", TierEffect{Type: EffectRevealDistrict, District: "harbour"}, "no district named"},
+		{"bad kitchen", TierEffect{Type: EffectAddKitchen, Entities: []json.RawMessage{json.RawMessage("{")}}, "bad kitchen"},
+		{"bad customer", TierEffect{Type: EffectAddCustomer, Entities: []json.RawMessage{json.RawMessage("{")}}, "bad customer"},
+		{"bad charger", TierEffect{Type: EffectAddCharger, Entities: []json.RawMessage{json.RawMessage("{")}}, "bad charger"},
+		{"charger without capacity", TierEffect{Type: EffectAddCharger, Entities: []json.RawMessage{raw(ChargerConfig{ID: "ch1", Pos: Position{3, 3}})}}, "must be positive"},
+		{"charger off grid", TierEffect{Type: EffectAddCharger, Entities: []json.RawMessage{raw(ChargerConfig{ID: "ch1", Pos: Position{99, 99}, Capacity: 1})}}, `charger "ch1"`},
+		{"bad depot", TierEffect{Type: EffectAddDepot, Entities: []json.RawMessage{json.RawMessage("{")}}, "bad depot"},
+		{"depot off grid", TierEffect{Type: EffectAddDepot, Entities: []json.RawMessage{raw(DepotConfig{ID: "d2", Pos: Position{99, 99}})}}, `depot "d2"`},
+		{"unknown depot", TierEffect{Type: EffectUpgradeDepot, DepotID: "nope"}, "no depot with id"},
+		{"unknown effect", TierEffect{Type: "mystery"}, "unknown effect type"},
 	}
 	for _, tc := range cases {
 		city := tinyWorld(t).City
@@ -66,7 +66,7 @@ func TestAddChargerAndDepotEffectsWriteTerrain(t *testing.T) {
 		}
 		return b
 	}
-	if err := city.applyEffect(GrowthEffect{Type: EffectAddCharger, Entities: []json.RawMessage{raw(charger)}}); err != nil {
+	if err := city.applyEffect(TierEffect{Type: EffectAddCharger, Entities: []json.RawMessage{raw(charger)}}); err != nil {
 		t.Fatalf("add charger: %v", err)
 	}
 	if !city.ChargingAt(charger.Pos) {
@@ -76,7 +76,7 @@ func TestAddChargerAndDepotEffectsWriteTerrain(t *testing.T) {
 		t.Fatalf("charger id = %q, want ch1", id)
 	}
 
-	if err := city.applyEffect(GrowthEffect{Type: EffectAddDepot, Entities: []json.RawMessage{raw(depot)}}); err != nil {
+	if err := city.applyEffect(TierEffect{Type: EffectAddDepot, Entities: []json.RawMessage{raw(depot)}}); err != nil {
 		t.Fatalf("add depot: %v", err)
 	}
 	if got, _ := city.At(depot.Pos); got != DepotTile {
@@ -93,14 +93,14 @@ func TestUpgradeDepotEffect(t *testing.T) {
 	city := tinyWorld(t).City
 	before := city.Depots[0]
 
-	if err := city.applyEffect(GrowthEffect{Type: EffectUpgradeDepot, DepotID: before.ID, Charge: 2}); err != nil {
+	if err := city.applyEffect(TierEffect{Type: EffectUpgradeDepot, DepotID: before.ID, Charge: 2}); err != nil {
 		t.Fatalf("upgrade: %v", err)
 	}
 	if got := city.Depots[0]; got.ChargeSlots != 2 {
 		t.Fatalf("upgraded depot = %+v, want 2 charge slots", got)
 	}
 
-	if err := city.applyEffect(GrowthEffect{Type: EffectUpgradeDepot, DepotID: before.ID}); err != nil {
+	if err := city.applyEffect(TierEffect{Type: EffectUpgradeDepot, DepotID: before.ID}); err != nil {
 		t.Fatalf("zero upgrade: %v", err)
 	}
 	if got := city.Depots[0]; got.ChargeSlots != 2 {
@@ -113,9 +113,8 @@ func TestUpgradeDepotEffect(t *testing.T) {
 func TestGrantEffectsAreNoOpsInTheCity(t *testing.T) {
 	city := tinyWorld(t).City
 	before, _ := city.At(Position{2, 2})
-	for _, effect := range []GrowthEffect{
+	for _, effect := range []TierEffect{
 		{Type: EffectGrantMoney, Amount: 500},
-		{Type: EffectGrantRep, Rep: 0.5},
 		{Type: EffectGrantCarClass, Class: "van"},
 	} {
 		if err := city.applyEffect(effect); err != nil {

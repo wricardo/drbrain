@@ -45,21 +45,41 @@ skipped).
 
 ## Progression
 
-The city grows on a fixed tick schedule; there are no purchases or currency
-gates. The schedule is also the demand ramp: the shipped map sets `ramp_ticks`
-to the last stage's tick, and new customers and kitchens are placed in the newly
-opened district so demand and restaurants spread out instead of cramming the
-starting blocks.
+The player buys tier licences when ready; the council forces eligible expansion
+if the player stalls (see §"Tiers"). New districts, customers and kitchens spread
+the work across the city. Pressure combines the current tier with time spent in
+it, so waiting does not freeze difficulty.
 
-The schedule ends, demand does not. `city.json` sets `max_active_orders` to 0
-(no ceiling), `target_growth_per_1000_ticks: 0.5` and
-`cooldown_decay_per_1000_ticks: 1`, so after tick 2400 the queue target keeps
-rising by one standing order every 2000 ticks and every customer cooldown loses
-one tick per 1000 ticks (down to a 1-tick floor). Measured on the default seed
-with the pacing harness: 150, 202 and 250 orders spawned per 1000 ticks in the
-0–6000, 6000–12000 and 12000–24000 windows — the ramp no longer flattens. The
-São Paulo maps keep their explicit `max_active_orders: 6` ceiling; giving them
-the same knobs is a three-line change.
+## Pressure
+
+`P = tier + pressure.alpha_per_month × (tick − tierStartTick) / ticksPerMonth`.
+`tierStartTick` is the last applied tier's tick (0 at tier 0); the snapshot's
+`pressure` is derived, not saved separately. Buying a tier resets its time term,
+so a long stay can make the pre-purchase P higher than the next tier's starting P.
+Pressure keeps growing after the last authored tier.
+
+Each curve in `pressure.curves` evaluates
+`clamp(base + per_p × P, min, max)`:
+
+| Curve | Effect |
+|---|---|
+| `target_per_customer` | Target live orders: `max(1, round(visibleCustomers × curve(P)))`, independent of fleet size and with no separate hard cap. |
+| `cooldown_scale` | Scales each customer's base cooldown and jitter; the resulting interval has a 1-tick floor. |
+| `deadline_slack` | Route-time multiplier used to quote order deadlines. |
+| `reward_multiplier` | Multiplies the base reward before quantity and distance adjustments. |
+| `cost_multiplier` | Scales operating costs and infrastructure build prices. |
+| `disruption_rate` | Expected disruption count per configured window. |
+
+`pressure.max_spawns_per_tick` bounds ordinary spawning toward the target, with
+distinct eligible customers in a tick; forced-first and anti-dead-air spawning
+remain. Each eligible kind evaluates its weight and optional size ceiling
+directly at P; no quantity-band progress remains. Individual curves can
+saturate at their configured bounds even while P continues to rise.
+
+To add a curve, add a typed field to `CurvesConfig`, explicit validation and a
+default in `engine/testconfig_test.go`; consumers use typed helpers rather than
+string lookup. City JSON migration converts previous pacing settings before
+strict decoding, including cities stored in PostgreSQL.
 
 | Stage | Tick | Opens |
 |---|---|---|
@@ -76,7 +96,7 @@ including a second scooter ($250), is bought. The **van** ($600, 24 boxes) is th
 natural upgrade; the **truck** ($2100, 40 boxes) can be bought whenever the player
 can afford it.
 The map has **eleven customers** spread across downtown, the harbour and the
-hills, and six kitchens once the growth schedule finishes. Early demand stays
+hills, and six kitchens once the tier ladder finishes. Early demand stays
 downtown; later homes and restaurants open in the districts instead of piling
 everything onto the starting blocks.
 
@@ -124,11 +144,19 @@ already in use rather than deferring to the process holding it.
   customer until delivery. Shared locations list all relevant fleet numbers.
 - The whole dashboard fits the viewport: panels scroll internally, the page
   never does.
-- **[analytics]** overlays up to six saved sessions on one tick axis in three
-  charts: cash, cumulative boxes delivered, and reputation. It reads the indexed
-  history projection, not the live session, so the last point can lag by one
-  autosave interval. Reputation before the ledger migration has no history and
-  starts at the session’s current value.
+- **How to play** (`/delivery/how-to-play`) is the player-facing guide: the core loop, every
+  action with its app control and mutation, and the clock, map, order, battery,
+  money, reputation and tier rules. Its numbers (prices, rewards, upkeep, tier
+  ladder and district pay model) are read from the selected city's `cityConfig`,
+  so they follow the map; the 70% resale is an engine constant.
+- **[analytics]** overlays up to six saved sessions on one tick axis: cash,
+  delivered boxes, reputation, a wall-clock timing series, order counters and
+  per-tick levels (open, unassigned, carrying, on-time streak), and money-flow
+  by category. It reads the indexed history projection, not the live session,
+  so the last point can lag by one autosave interval. Reputation before the
+  ledger migration has no history and starts at the session’s current value;
+  the per-tick levels start at the first tick recorded after the gauge tables
+  existed.
 
 **Sessions start paused.** This game is manual driving, so a live clock would
 expire orders while the player was still reading the screen. Unpausing is
@@ -164,7 +192,7 @@ bytea on every request, so the save path also maintains indexed derived tables:
 
 |table|contents|
 |---|---|
-|`delivery_sessions`|current city, account, tick, money, reputation, cash watermark|
+|`delivery_sessions`|current city/account, tick, money, reputation, ledger watermarks and run mode/seed/tier/score/end state|
 |`delivery_cash_entries`|append-only checking-account rows keyed by `(session_id, seq)`|
 |`delivery_order_history`|one row per order, keyed by `(session_id, order_id)`|
 
@@ -181,6 +209,19 @@ DRBRAIN_DATABASE_URL=... drbrain backfill-delivery-history --dry-run
 DRBRAIN_DATABASE_URL=... drbrain backfill-delivery-history
 ```
 
+The public `delivery { leaderboard(cityId: "city") { rank sessionId score seed } }`
+query reads this projection: finished STANDARD runs by default, optionally one
+exact seed, with at most 100 rows. Scores sort descending; creation time and id
+break ties deterministically. Public account display names are shown only while
+the profile is public. Seeds are returned as decimal strings to preserve all
+64 bits; seed filters use the signed 64-bit representation of those bits.
+
+New saves capture their exact score and tier. Rebuilding older finished saves
+keeps their recorded final score. Older unfinished payloads did not embed their
+city config, so rebuilding their score uses the same current-city restoration
+path as loading them; configure `DELIVERY_CITY`/`DELIVERY_CITIES_DIR` as for the
+server. A missing or invalid city is reported, never replaced with a zero score.
+
 ## Per-tick snapshots
 
 `delivery_tick_snapshots` is the replayable tick log: one row per completed
@@ -189,21 +230,38 @@ than from the autosave path. It exists so intra-save history — car positions,
 order assignments, battery, cargo — can be inspected after the fact; the
 authoritative save still holds only the latest state.
 
-`state` is a compact `engine.SavedState`: cars, orders, balances, counters and
-spawner memory. The append-only cash/reputation statements and the retained
-event feed are **not** duplicated per tick; they already have their own tables
-(or are rolling logs), and copying them would make storage quadratic in session
-length.
+`state` is a compact `engine.SavedState`: cars, live orders, balances, counters
+and spawner memory. The append-only cash/reputation statements, the retained
+event feed and terminal (done, expired or declined) orders are **not** duplicated per
+tick; they already have their own tables (or are rolling logs), and copying
+them would make storage quadratic in session length.
 
 The writer is asynchronous and never blocks the clock: a queue overflow drops
-frames and logs once. Rows are pruned to the newest `DELIVERY_TICK_SNAPSHOTS`
-ticks per session (default 1800, `0` disables the tick log) and are deleted with
-their session. Because a session ticks before its first save, there is no
-foreign key to `platform_sessions`; cleanup is explicit in `Manager.Delete`.
+frames and logs once. There is no retention window: every tick is kept for the
+life of the session and rows are deleted only with their session. Because a
+session ticks before its first save, there is no foreign key to
+`platform_sessions`; cleanup is explicit in `Manager.Delete`.
+
+The same writer also appends one small gauge row per tick to
+`delivery_order_ticks`: open, unassigned and carried order counts plus the
+on-time streak. That table is
+what the open/unassigned/carrying/streak analytics charts read. It is likewise
+kept in full for the life of the session. Neither table is backfilled; both
+start at their first recorded tick.
 
 Read them with `delivery { tickSnapshots(sessionId, fromTick, toTick, afterTick,
 limit) }` (inclusive bounds, exclusive keyset cursor, limit capped at 500) or
-`Manager.TickSnapshots` in Go.
+`Manager.TickSnapshots` in Go. Each frame carries `city` and `closures`, which
+`Session.FrameView` rebuilds by replaying the frame's tier log over the
+session's original config; without that a replay would draw today's grown map
+under an early tick.
+
+The player lives at `/delivery/replay/<sessionId>` (linked as **Rewatch** from
+the session list and the live header). It pages 500 frames at a time, plays
+from tick 1 with a scrubber and 1×–8× speeds, and deep-links a position with
+`?tick=N`. What it can show is bounded by the log: sessions recorded before the
+tick hook, or by an older build that still pruned, have no early frames and
+cannot be backfilled.
 
 The backfill is idempotent. Delete `delivery_*` rows freely if a projection needs
 to be rebuilt; the session payloads are the source of truth.
@@ -250,6 +308,9 @@ it and `cmd/gentypes` generates the TypeScript client, so neither side can drift
 go run ./games/delivery/cmd/drbrain map  [-f maps/city.json] [-reveal-all] [-stats]
 go run ./games/delivery/cmd/drbrain play [city.json]
 go run ./games/delivery/cmd/drbrain sim  [-f city.json] [-ticks N] [-every N] [-seed N]
+go run ./games/delivery/cmd/drbrain perfect [-f city.json] [-ticks N] [-every N] [-seed N] [-handback]
+go run ./games/delivery/cmd/drbrain oracle [-f city.json] [-ticks N] [-every N] [-seed N]
+go run ./games/delivery/cmd/drbrain beam  [-f city.json] [-ticks N] [-seeds 1..8] [-width N] [-rounds N]
 ```
 
 The defaults (`maps/city.json`) are relative to the working directory, so from
@@ -282,11 +343,9 @@ quoting this:
   1000     3     8     81     1       8       0    9716   4.17    2    0
 ```
 
-What is stable about it, and worth reading the columns for: `open` tracks `tgt`
-when the fleet can keep up, `tgt` keeps rising after the ramp on maps that set
-the demand-growth knobs, deliveries roughly double between the two rows, and
-expiries stay in single digits this early. Re-run the same command to refresh the
-numbers; they move with every pacing change.
+`open` tracks `tgt` when the fleet can keep up; `tgt` follows the configured
+pressure curve and visible customer population. Re-run the command to refresh
+the illustrative numbers above; they move with every pacing change.
 
 That command prints the final row **twice**: the loop emits a row whenever
 `tick % every == 0`, and then a summary row is printed unconditionally after the
@@ -295,16 +354,14 @@ twice in a row. It is one run, not two — do not read a duplicated final row as
 evidence the harness ran twice, and do not paste it into a doc as two samples.
 
 `open` is live orders, `tgt` is the engine's actual demand target
-(`World.TargetActive()` — visible customers × `target_orders_per_customer`,
-rounded, plus `floor(tick/1000 × target_growth_per_1000_ticks)`, and capped only
-by a positive `max_active_orders`), `box` is the box count of the **largest open
-order** (so the table shows whether quantity bands are actually rolling), and
+(`World.TargetActive()` — `max(1, round(visibleCustomers × target_per_customer(P)))`),
+`box` is the box count of the **largest open order** (so the table shows whether
+quantity bands are actually rolling), and
 `cls` is the number of **active street closures** — not a car class index,
 despite the name.
 
 `go run ./games/delivery/cmd/drbrain perfect` is the same harness with a planning
-driver instead of the reactive bot, and is the ceiling to read the sim against.
-It takes the same `-f`, `-ticks`, `-every` and `-seed`, plus `-v` to log
+driver instead of the reactive bot, and is the ceiling to read the sim against.It takes the same `-f`, `-ticks`, `-every` and `-seed`, plus `-v` to log
 assignments, purchases and every expiry, and prints the same table (with `cars`
 and `blocked` in place of `box` and `cls`) and a summary that adds **expiries by
 cause** and how many of them were avoidable.
@@ -323,18 +380,18 @@ ceiling for planning, not an oracle.
 On 3000 ticks of the shipped map, delivered / expired (avoidable) / tows:
 
 ```
-seed 0x5eed5eed   344 / 0 (0) / 0
+seed 0x5eed5eed   352 / 0 (0) / 0
 seed 1            348 / 0 (0) / 0
-seed 2            344 / 0 (0) / 0
-seed 3            346 / 0 (0) / 0
-seed 99           346 / 0 (0) / 0
-seed 7            345 / 1 (1) / 0
-seed 42           345 / 0 (0) / 0
-seed 123          348 / 0 (0) / 0
+seed 2            352 / 0 (0) / 0
+seed 3            360 / 0 (0) / 0
+seed 99           356 / 0 (0) / 0
+seed 7            356 / 0 (0) / 0
+seed 42           354 / 0 (0) / 0
+seed 123          349 / 0 (0) / 0
 ```
 
-Over seeds 1 to 48 it delivers 16631 orders and expires 10, all of them orders it
-accepted and then delivered a few ticks late, with 1 tow and no refused move; 40 of
+Over seeds 1 to 48 it delivers 16971 orders and expires 6: 2 never claimed and 4
+picked up but not delivered in time, with 1 tow and no refused move; 43 of
 the 48 seeds have no expiry at all. None of the expiries is unavoidable: the
 summary classifies an order that nothing in the fleet could carry and no balance
 could buy as `unavoidable`, and since the 5 to 24 box bands lost their
@@ -352,12 +409,133 @@ was recharged to full at a charger from which it could not set off, because the
 address was more than one battery plus its reserve away.
 
 `-handback` lets a car return an order it has not collected to the queue when its
-tour would now reach the customer late, so another car can take it. It cuts the
-avoidable expiries over the same 48 seeds from 10 to 6 (43 seeds have none), and
-it is **off by default** because part of that gain is a loophole: the engine
-re-quotes an order's deadline on every assignment and only ever extends it, so an
-order that is handed back and assigned again gets more time than it was
-quoted. The default numbers above do not use it.
+tour would now reach the customer late, so another car can take it. The engine
+re-quotes an order's deadline only on its first assignment and keeps it
+afterwards, so handback no longer buys extra time, and on the same 48 seeds it is
+now worse than the default: 10 expiries, all avoidable, with 39 of the 48 seeds
+clean, against 6 expiries and 43 clean without it. The order the first car gives
+up on has to be delivered by another car against the deadline it already had. It
+stays **off by default**.
+
+### The oracle (teleport) driver
+
+`go run ./games/delivery/cmd/drbrain oracle` is the same planning driver with
+travel skipped. Cars keep a plan; each tick the car is moved to the first stop of
+that plan instead of driving there, and the battery the skipped route would have
+cost is deducted. The last step of every pickup and dropoff is a real move
+through the engine's mover, so the pickup, the dropoff, the payment, the
+reputation change and the customer cooldown all run the real code; charging is
+the engine's, tick by tick, at the tile's real rate.
+
+It answers a different question from `perfect`. `perfect` asks how well this
+policy drives and pays for the answer in traffic (a `legSlack` on every leg, a
+real wait, one car per tile); `oracle` asks how much is left in the game when
+route length is the only cost, so it sets `legSlack` to zero and removes
+contention. Its numbers are an **upper bound for any policy whose route lengths
+are the real ones**, not an optimum. There is no exact answer to compute: the
+order stream depends on which orders are live (`eligibleCustomers` excludes sites
+that currently have an order and the draw indexes that filtered list), so
+delivering one order changes which order is raised next. A tier bought by the
+driver also reveals districts and adds customers at the driver's tick.
+
+On 3000 ticks of the shipped map, against `perfect` on the same seeds:
+
+| seed | perfect delivered | oracle delivered | perfect score | oracle score |
+|---|---|---|---|---|
+| 1 | 348 | 450 | 8611 | 9122 |
+| 2 | 352 | 448 | 8635 | 9102 |
+| 99 | 356 | 446 | 8727 | 9226 |
+| 0x5eed5eed | 352 | 449 | 8562 | 9064 |
+
+Both expire nothing, so the whole difference is service latency. That is what the
+spawner rewards: a customer's cooldown restarts on spawn **and** on completion, so
+a site's cycle is service time plus interval, and delivering faster raises the
+arrival rate. The board is starved at every point of the run (`open` stays at 0 to
+2 against a target of 8), so the planner is not the constraint on deliveries —
+arrival rate is.
+
+The oracle prints a `slips` column: final steps the engine refused because
+another car was physically standing there. One or two in 3000 ticks is the
+expected rate (the driver plans no contention but cannot place a car on an
+occupied tile); a large number would mean it is not modelling something it thinks
+it is.
+
+```
+$ go run ./games/delivery/cmd/drbrain oracle -ticks 3000 -every 1000
+oracle: DrBrain City, seed 0x5eed5eed, 3000 ticks, stats every 1000
+
+  tick  open   tgt  deliv  late expired  strand   money    rep cars   slips
+  1000     0     4     77     0       0       0    9264   5.00    7       0
+  2000     0     7    239     0       0       0   76051   5.00   11       0
+  3000     0     8    449     0       0       0  200186   5.00   11       1
+```
+
+### The beam search
+
+`go run ./games/delivery/cmd/drbrain beam` searches the harness policy instead of
+asking a human which constants are right. The pilot's tuning lives in
+`tuning.go` (fleet slack, cash reserve, charger rules, slack cap, battery margin,
+handback); `defaultTuning()` reproduces the shipped constants exactly, and a test
+pins it to them so a searched change cannot arrive without the tables being
+re-measured.
+
+A round takes each tuning in the beam, perturbs each knob one step along its
+ladder, scores every neighbour by a full rollout on the real engine and keeps the
+best `-width`. It prints the baseline, every round's best, the gain and the
+winning tuning, and `-out` writes the same as JSON.
+
+**A candidate is scored on every seed in `-seeds` and ranked by the MEAN**, with
+the per-seed rows printed too. Default `-seeds 1,99,0x5eed5eed`; use `1..8`
+before proposing anything.
+
+The mean is not the verdict. The run printed here scored a mean gain of **+4.8
+while six of eight seeds got worse** — one seed gained +152, another lost −93,
+and the mean was the residue of those two:
+
+```
+beam: perfect, DrBrain City, 3000 ticks, 8 seeds, width 3, 2 rounds
+round  evals      mean  baseline      gain
+base      1    8647.4    8647.4       0.0
+   1     18    8652.1    8647.4       4.8
+   2     46    8652.1    8647.4       4.8
+
+VERDICT: only 2 of 8 seeds improved
+  2 of 8 seeds improved, 6 worse; gain -93..+152 (stddev 70.8)
+
+        seed  baseline     found    gain
+         0x1      8611      8617      +6
+         0x2      8635      8630      -5
+         0x3      8711      8706      -5
+         0x4      8562      8557      -5
+         0x5      8634      8628      -6
+         0x6      8574      8726    +152
+         0x7      8756      8750      -6
+         0x8      8696      8603     -93
+```
+
+So the tool now states a verdict and requires all three of: a strict majority of
+seeds improved; the mean gain exceeds the standard deviation of the per-seed
+deltas; and the worst loss is not as large as the best gain. Anything else prints
+**NOT supported** and advises keeping `defaultTuning()`. The rule is deliberately
+conservative — the cost of a false "supported" is a default changed on luck, and
+every published table is measured against that default.
+
+The conclusion from this run: **the hand-tuned defaults sit at a local optimum of
+this policy family.** Nothing in these eleven knobs is worth changing, and the
+real headroom is structural, not parametric — the oracle's +27% latency gap
+(449 vs 352 deliveries) is where the game still has room.
+
+It is a search over a policy, not an exact optimum, and the output says so. Per
+tick the action space is per-car moves × assignments × purchases × tier, and the
+order stream is coupled to play, so there is nothing exact to compute. A rollout
+of 3000 ticks costs about 1.5 s (`Advance` alone is 18 µs/tick), which is why the
+search is over ~11 parameters and not over tick-level actions — and why `-seeds`
+multiplies the cost linearly.
+
+A winning tuning is **evidence, not a change**. Propose it against
+`defaultTuning()` with the numbers attached and re-run the pinned harness tests;
+never apply it silently. If the verdict is NOT supported, the answer is to keep
+the defaults.
 
 ```
 $ go run ./games/delivery/cmd/drbrain map -f games/delivery/maps/city.json
@@ -386,8 +564,8 @@ every third row and column, 2×2 blocks between them, a ring road at both edges)
 Downtown is split from the harbour by a two-wide canal; the harbour sits behind
 water to the east (reachable only after the Harbour Gate stage); the hills are
 hidden to the south. One depot, three starting kitchens (Pizza Palace, Harbour
-Fish Market, Hilltop Pharmacy), eleven customers after growth, two authored
-chargers, one scooter. Growth opens the harbour and hills and adds three more
+Fish Market, Hilltop Pharmacy), eleven customers after the tiers, two authored
+chargers, one scooter. Tiers open the harbour and hills and adds three more
 kitchens, so demand and restaurants spread across districts instead of piling
 onto the starting blocks.
 
@@ -395,6 +573,42 @@ Districts are declared as rectangles in `city.json` and can start hidden — a
 hidden tile renders `?` and is impassable until a build reveals it. This is what
 makes "explore the map" literal. 182 of 484 tiles (38%) start hidden; 118 of
 them are walkable, which is 51% of all 233 walkable tiles.
+
+### District service and daily demand
+
+Global `ledger.reputation` is a display aggregate: `max_reputation` times the
+mean of recent terminal outcome scores. With district reputation disabled or
+locked it still uses a fixed 100-outcome window and scores on-time 1, late 0.5,
+declined 0.5, expired 0 and spoiled 0; pay remains 100% before lateness and tips.
+The old global pay bands and fixed delivery/late/expiry reputation deltas are gone.
+
+The optional `reputation` config plus the `district_rep` unlock enables district
+pay. Suggested settings are `window: 50`, `global_window: 100`,
+`initial_rate: 0.9`, `pay_floor: 0.4`, and `scores` with `on_time: 1`,
+`late: 0.5`, `declined: 0.5`, `expired: 0`, `spoiled: 0`. Each customer belongs
+to the first containing district in sorted name order, or `"core"` outside all
+rectangles. A district's retained outcome mean (or `initial_rate` when empty)
+sets its reward share: `pay_floor + (1 - pay_floor) × rate`. Older outcomes age
+out as new ones enter. Global reputation uses the configured global window.
+Declines carry no cash fine but count as service outcomes; the reputation
+statement retains `declined` and `spoiled` reasons for analytics.
+
+Snapshots expose `districts { name rate outcomes payMultiplier customers }` and
+each order's `district` and current `payMultiplier`. This is a live quote, not
+the historical settlement rate: `paid` remains the actual money received.
+There is no `ledger.payMultiplier`.
+
+The optional `calendar` config and `calendar` unlock add repeating rush hours.
+`day_ticks` is positive and must divide `ticks_per_month`. `demand_curve` contains
+`[fractionOfDay, multiplier]` points with strictly increasing fractions from 0
+to 1 and positive multipliers; interpolation is linear. Example:
+`{"day_ticks":240,"demand_curve":[[0,0.4],[0.3,2.5],[0.6,0.9],[0.75,2.5],[1,0.4]],"peak_threshold":2}`.
+Demand targets multiply by the curve and cooldown intervals divide by it.
+`snapshot.calendar` is null while disabled/locked; otherwise it reports zero-based
+`day`, `timeOfDay` in `[0,1)`, `multiplier`, `isPeak`, `nextPeakTick` and `curve`.
+The next peak is a strictly future trough-to-peak entry; during a rush it skips
+to the next rush, always-peak curves return the next day boundary, and curves
+with no peak tick return -1. Neither mechanic is enabled in shipped maps yet.
 
 Builtin cities ship from `games/delivery/maps`: `city` (`DrBrain City`, the default
 22×22 map) and `saopaulo` (`São Paulo`, a 40×40 map with six districts). Builtin
@@ -410,10 +624,162 @@ Legacy custom city files, if any, are imported once with
 `drbrain import-maps --game=delivery --dir=<legacy dir>`; they become PUBLISHED
 and ownerless (admin-managed). See [docs/graphql.md](docs/graphql.md).
 
+### City schema versions
+
+City documents carry `schema_version` (absent = 1, current = `engine.CitySchemaVersion`).
+`DecodeCityConfig` first runs `MigrateCityJSON`, which applies the ordered steps in
+`engine/migrate.go` to the raw JSON and stamps the current version, then decodes
+strictly. Stored custom cities are therefore migrated lazily on read (the editor and
+`cityConfig` return the migrated document) and rewritten in the new shape on their next
+save; there is no bulk migration. A document newer than the server is rejected.
+
+To remove, rename or newly require a city key: bump `CitySchemaVersion`, append one
+step to `cityMigrations` that edits the raw document, add a test that decodes a
+minimal document of the previous version, and update the shipped maps. Never
+replace a migration with a silent runtime default.
+
+Schema 3 replaced `grid_size` with `width` and `height`: the grid need not be
+square, bounded by `MinDimension`..`MaxDimension` (5..200). The v2→v3 step
+(`migrateGridSizeToWidthHeight`) copies `grid_size` into both. The GraphQL
+`CityView`/`CityInfo` expose `width` and `height` instead of `gridSize`.
+
+The `grow_grid` growth effect (`width`, `height`; a zero axis is unchanged)
+enlarges the grid in place: it never shrinks, rejects anything above
+`MaxDimension`, and fills new cells with hidden buildings, so a stage can open
+new frontier that later stages pave and populate.
+
+## Tiers
+
+The city climbs a ladder of tiers (`tiers` in the city file; `CitySchemaVersion` 4
+replaced `growth` and `max_chapter`). Tier 0 is free, has no requirements and
+applies at tick 0. Each later tier has a `license_price`, `requires`
+(`min_tick`, `min_deliveries`, `min_reputation`), `council_grace_ticks`,
+`forced_fee_share`, `effects` (the old growth-effect vocabulary, now `TierEffect`)
+and `unlocks` (mechanic names, `engine/mechanics.go`).
+
+- **Pull.** `deliveryBuyTier` buys the next tier once it is eligible: it charges
+  the licence (`CashLicense`, reported under the `builds` category), applies the
+  effects atomically on a city clone and refuses a tier that would strand a
+  kitchen or customer. Only the next tier is ever eligible.
+- **Push.** The council runs in phase 5 of `Advance`. The first tick the next
+  tier is eligible starts its clock (`TierEligibleSince`, saved); when
+  `council_grace_ticks` have passed it applies the tier anyway and charges
+  `round(license_price × forced_fee_share)`. A warning event fires once when a
+  quarter of the grace remains (graces under 4 ticks do not warn). Grace 0 means
+  the council never forces the tier. With credit enabled, forced fees remain
+  owed and can push the business beyond its borrowing limit.
+- **Gating.** `World.Unlocked(m)` is true for a mechanic once an applied tier
+  lists it; a city with no tiers falls back to `legacyEnabled(m)` per mechanic
+  (configurable mechanics turn on only when their block exists; decline and
+  charger purchases remain available).
+- **Saves.** `SavedState.TierLog` (`Index`, `Tick`, `Forced`, `Fee`, `Skipped`) is
+  replayed over the fresh city on import; ledger rows are not replayed, so a
+  reload never charges twice. Saves older than version 3 get a log synthesized
+  from the saved tick.
+- **Migration.** The v3→v4 city step turns each growth stage into a free tier
+  with `min_tick = stage tick − 1` and `council_grace_ticks = 1`, so the council
+  applies it on exactly the old tick (`TestMigratedTiersFireOnTheOldStageTicks`).
+  A free tier 0 that unlocks `charging_purchase` is inserted in front, and the
+  street closures retain their tier gate (`closures.from_tier`). The subsequent
+  pressure migration replaces the former per-stage pacing tables with curves.
+
+## Credit, bankruptcy and run results
+
+The optional, unlocked `credit` block provides a borrowing limit of
+`credit_base + credit_per_tier × tier`. Purchases share `canSpend`; standard
+runs may spend down to the negative limit, never beyond it. Recurring bills
+and council fees remain owed even when the limit is exhausted.
+
+At positive month boundaries, standard runs pay
+`ceil(outstanding debt × interest_rate)` after operating bills. Phase 11 ends
+the run if the resulting balance is below the negative credit limit. A monthly
+warning projects expenses without assuming future deliveries. Relaxed credit
+runs have unlimited purchase credit, no interest and no bankruptcy; their mode
+remains visible with the score. Without credit configured/unlocked, purchases
+still require available cash and there is no bankruptcy.
+
+Snapshots expose credit, interest, risk, live score and nullable frozen final
+score. The dashboard shows day/time and rush state, cash and credit, runway,
+cost breakdown and current resale values. Run-over offers a new run, exact-seed
+retry and analytics. Seeds travel as decimal strings to avoid browser rounding.
+
+## Route planner and dispatcher
+
+Automation is optional, tier-unlocked and separately licensed. `automation`
+sets licence purchase prices/daily fees, recharge target, battery margin,
+idle-depot policy and maximum rule count. Fleet-wide `CashAutomation` fees
+are operating expenses, not a charge per car.
+
+`driveTo` replaces stops and immediately queues a closure-aware BFS path.
+Routes deliberately ignore cars and forecast disruptions. They queue at most
+64 steps; empty/rejected routes replan, and an unreachable destination clears
+the goal with an autopilot-stuck event. `setAutoRun` follows assigned pickups,
+then deadline-ordered cargo, with cold cargo first when supported. It diverts
+to reachable charging when the next leg plus margin will not fit, then stays
+until the recharge target. It never assigns or tows by itself. Manual movement,
+clearing moves or towing cancels automatic driving.
+
+The dispatcher runs before route planning. Rules run by priority/ID and pending
+orders by deadline/ID. The first matching rule filters kind, district, boxes and
+pay, then chooses among auto-run cars of allowed classes using nearest,
+least-loaded or most-battery selection. Reserved pickups consume capacity.
+Auto-decline requires no feasible eligible vehicle; a temporarily full hold is
+not itself proof of infeasibility.
+
+Licences, stops, auto-run/charging intent, rules, generated IDs and monthly
+assignment/decline counters survive saves. Reading a new month's counters
+does not mutate history. UI controls cover licences, per-car/fleet auto-run,
+click-to-drive, visible stops and rule editing/up/down priorities. `g` selects
+drive-to mode and `r` toggles auto-run.
+
+## Depot cargo transfer
+
+An applied tier must explicitly unlock `transfer`; tierless cities keep it
+disabled. `deliveryTransferOrder(id, orderId, toCarId, ownerToken)` moves one
+`PICKED_UP` order from its carrying car to a different car on the **same depot
+tile**. The receiver must have room after its other pickup reservations, and
+cold cargo cannot mix with other carried orders. Transfer is immediate and
+free: no tick, battery, delivery deadline or cold-chain timer changes.
+
+For hub-and-spoke service, collect several small orders in a truck, drive it to
+a satellite depot, and park last-mile scooters there. Transfer each fitting
+order to a scooter, then drive that scooter to its customer; a large order
+cannot be split across cars. The `order_transferred` event names both cars,
+the order and depot. Existing movement queues are unchanged: pause and replan
+them before resuming if the handoff changes your route.
+
+## Endless city
+
+An optional, unlocked `procedural` block adds tiers after the authored ladder.
+The next rung is generated on a mutation, never during a snapshot read. Licence
+prices grow geometrically; minimum tick is relative to the previous applied
+tier. Existing coordinates never move.
+
+Chunks fill outward shells from the top-left authored footprint, row then
+column. Seed/chunk-index labels deterministically create connected road
+lattices, kitchens, customers, chargers and later water strips/bridges. Entity
+reachability is validated, with bounded retries and a validated lattice
+fallback. Kitchens inherit preparation recipes/capacity where available;
+otherwise an explicit one-tick recipe with one slot and bay is generated.
+
+Generated tiers use the same grow/pave/add effects as authored tiers. Import
+regenerates the city from its pinned configuration, seed and applied tier log,
+including saved relative timing. Runtime growth has no authored-map dimension
+ceiling; authored inputs retain their validation bound.
+
+Large-map routing shares per-tick/topology distance fields across deadline
+quotes, dispatcher choices, charger searches and autopilot. Terrain, reveal,
+build and closure transitions invalidate the derived memo; it is never saved.
+Measure the engine tick with:
+
+```bash
+go test ./games/delivery/game/engine -run '^$' -bench '^BenchmarkAdvance$' -benchmem -count=5
+```
+
 ## Layout
 
 ```
-cmd/drbrain         engine CLI (map / play / sim)
+cmd/drbrain         engine CLI (map / play / sim / perfect / oracle / escalation)
 game/engine         world model: terrain, cars, orders, tick loop, builds, closures
 game/session        live sessions, persistence, rehydrate, ticker goroutine
 game/config         city catalogue (builtin files + PostgreSQL rows)
@@ -433,6 +799,33 @@ The engine is transport-agnostic: GraphQL and the SvelteKit UI in `web/` are
 adapters over `game/engine`, which knows nothing about HTTP or rendering.
 
 ## Engine rules encoded so far
+
+- **Run state and modes**: a session has a `Mode` (`standard` or `relaxed`,
+  set at tick 0 via `createSession(mode:)`, immutable) and can end:
+  `World.Retire()` / `deliveryRetire` end it on demand; configured credit can
+  cause bankruptcy in standard mode. `EndRun` freezes the result and pauses the
+  world for good and emits `run_over`; `Advance` becomes a no-op and every
+  world-changing method returns `ErrRunOver` (GraphQL `GAME_OVER`) through
+  `World.guard()`. **Any new mutation must call `guard()` first.** Saves carry
+  `version` (`engine.SavedStateVersion`; absent = 1), `mode`, `run_over`, `end_reason`, `end_tick`; an
+  old save imports as a live standard run and a save from a newer server is
+  refused. A finished session cannot be resumed (`setSpeed` > 0 fails with
+  `GAME_OVER`) and its list row reports `mode` and `runOver`.
+
+- **Score**: `World.Score()` is
+
+  ```
+  tier*1000 + max(0, Money - StartMoney + FleetSaleValue)/100 + round(onTimeRate*100)*10
+  ```
+
+  where `onTimeRate` is on-time deliveries over every terminal outcome
+  (`Deliveries + LateDeliveries + ExpiredOrders + DeclinedOrders`). Fleet resale counts so
+  turning cash into a truck is not a score loss; the cash term is a delta from
+  the map's opening balance, so opening capital is not an achievement; and the
+  reliability term is capped by construction at 1000, about one tier. `EndRun`
+  freezes the number into `FinalScore` (saved, backfilled on import for saves
+  written before it existed) and `Score()` returns the frozen value from then
+  on. A live HUD and the final screen therefore cannot disagree.
 
 - **Terrain**: water and buildings are impassable; ground costs one extra
   battery per step versus road.
@@ -495,8 +888,8 @@ adapters over `game/engine`, which knows nothing about HTTP or rendering.
   `charging.charger_rate` (6 and 2 per tick on the shipped map) and bill per
   tick. A full top-up therefore takes multiple ticks and competes with the
   delivery clock. This is what makes routing a decision instead of a free reset.
-- **No autopilot.** There is no pathfinding performed on the player's behalf.
-  The player drives, one queued step at a time.
+- **Driving can be manual or licensed automatic.** Manual queues execute one
+  step per tick; route planning is deliberately imperfect (see automation above).
 - **Concurrency lives in `game/session`, not the engine.** The engine is
   single-threaded and mutex-free; sessions serialise access through `Do(fn)`
   and own the ticker goroutine. This keeps every game rule testable without
@@ -504,63 +897,67 @@ adapters over `game/engine`, which knows nothing about HTTP or rendering.
 - **GraphQL is the only API.** The schema is the contract, and both the Go and
   TypeScript types are generated from it. A move command queues intent; the
   clock applies it.
-- **Saves store decisions, not grids.** A save records which builds were
-  completed, not the tiles they rewrote: loading replays those builds against the
-  current `city.json`, so `city.json` stays the terrain truth and fixing map
-  content still applies to existing saves.
-- **Closures are derived, never stored.** Street works are a pure function of
-  `(seed, tick, chapter)` exactly like order jitter, so a save needs no closure
-  state and a replay from the seed closes the same streets on the same ticks.
-  See §"Street works" below. The live list is a cache, and `ImportState` refills
-  it by re-deriving the current window, so a save taken *while a street is
-  closed* reloads with that same closure on the same tiles — verified at tick
-  802: `cl_801` on `[(15,2) (15,3) (15,4)]` both sides, and the two worlds stay
-  in step on the next tick.
-- **Pickup is automatic, dropoff is automatic.** Driving onto the kitchen with
-  the order assigned collects it; driving onto the customer delivers it. No
-  separate verbs, so a delivery costs two routes rather than four API calls.
-- **Orders carry a quantity, and pay scales sublinearly.** Quantity bands are
-  paced by session progress, not by chapter or the current fleet. Only the 1–3
-  box band has an early share; the 5–10, 13–24 and 30–40 box bands are
-  **absent until their `from_progress` gate**. A city starts with one 4-box
-  scooter and $0, and a van ($600) or truck ($2100) cannot be bought before an
-  early order's 25–35 tick window closes, so an oversized order in the first
-  few hundred ticks could only expire (about one run in two). The gates sit
-  after the point a good run has earned the price: $650 is earned by tick
-  ~200–260 in `city.json` and ~215–395 in the São Paulo maps, against van gates
-  at tick 420 and 540; $2150 by ~480–840, against truck gates at 1680 and 2160. Pay is
-  `base × chapter × (0.6 + 0.4×qty)` plus a per-tile distance bonus: linear
-  per-box pay would make bulk strictly better and order choice a non-decision.
-- **Orders are raised on tick boundaries through three gates**: the customer's
-  own cooldown, an optional hard cap, and a target queue depth derived from the
-  **visible customer population** (`round(customers × 0.6)`). Buying cars must
-  add throughput, not create more work. Customer cooldowns also scale with
-  progress, falling to 75% of their base interval at 100% ramp, so order
-  frequency grows over the session instead of stepping at a chapter boundary.
-- **Demand has no ceiling unless the map asks for one.** `max_active_orders: 0`
-  removes the hard cap, `target_growth_per_1000_ticks` adds `floor(tick/1000 ×
-  value)` standing orders forever, and `cooldown_decay_per_1000_ticks` shaves
-  `floor(tick/1000 × value)` ticks off every cooldown down to a 1-tick floor.
-  The target term deepens the queue; the cooldown term is what keeps the
-  *arrival rate* rising once the player's fleet keeps up. Both default to 0
-  (old behaviour) so existing custom cities keep their pacing; `city.json`
-  enables them and the São Paulo maps keep an explicit cap.
-- **The vehicle ladder is capacity-driven, with work bands on a progress
-  curve.** Scooter 4 boxes, van 24, truck 40; all three are purchasable with
-  money alone, and the depot parks any number of cars. The bands reach full
-  weight at 0% (1–3), 17.5% (5–10), 30% (13–24) and 70% (30–40) of
-  `ramp_ticks`. Scooter and van bands have a floor from tick 0; the truck band
-  starts at its gate, so 30–40 box work cannot appear before a truck is
-  affordable. A player who ignores the ladder sees oversized orders expire; a
-  player who buys capacity can take the larger work. There is no fleet-size
-  gate beyond money.
+- **Saves store decisions, not rewritten grids.** A session pins its original
+  city configuration. Import replays its tier log and seed, including generated
+  districts; later catalogue edits affect new sessions, not running ones.
+- **Disruptions are derived, never stored.** Announcements, active windows and
+  affected locations are reconstructed from the seed, scheduling window and
+  tier history, including the opening pressure. A save stores player decisions,
+  not a second random disruption schedule. See §"Disruptions" below.
+- **Pickup and dropoff are automatic.** Arrival with an assigned order collects
+  ready food or records a wait until preparation finishes. Arrival carrying the
+  order at its customer delivers it.
+- **Kinds own size and timing rules.** Standard needs no unlock; bulk requires
+  its mechanic. Eligible kinds pass mechanic, district and satisfaction gates,
+  then draw by `weight.At(P)` in stable kind order. Size is uniform from
+  `min_size` to the smaller of `max_size` and an optional pressure-based ceiling.
+  Deadline/pay multipliers belong to the kind. Specialized kinds add spawn,
+  assignment, pickup, tick and completion rules. Base quantity pay remains
+  sublinear, plus the route-distance bonus.
+
+  | Kind | Additional lifecycle rule |
+  |---|---|
+  | Standard / bulk | Ordinary pickup and delivery; bulk requires its unlock. |
+  | Express | Late delivery loses the express premium and applies `late_penalty_extra` satisfaction loss. |
+  | VIP | Requires configured district/customer thresholds, obeys `max_open`, and uses `on_time_bonus` / `expire_penalty` relationship effects. |
+  | Cold | An empty hold is required on assignment. While carried, no new assignments or other pickups; deliver by `spoilTick` inclusive or spoil on the next tick, with an expiry-like fine and service failure. |
+  | Scheduled | Deterministic `lead_min..lead_max` announcement; cannot collect before `readyTick`, even without kitchen prep. Deadline is ready + `window_ticks`, never re-quoted. It counts toward the live target only from ready − half its rolled lead. |
+  | Batch | `drops_min..drops_max` linked distinct customers, one kitchen/car, summed capacity. Assign/unassign/decline operates atomically on uncollected members; all-on-time completion earns `bonus_share` of summed rewards. |
+
+  These optional kinds remain disabled in shipped maps until content calibration.
+  City schema 9 migrates explicit lifecycle knobs for existing custom kinds;
+  save version 9 carries cargo timers, scheduled lead and batch membership.
+- **Vehicle access is an entry rule.** With `vehicle_access` unlocked, `lane`
+  (`L` in ASCII) requires a class with `lane_access`. Classes can list
+  `restricted_terrain` and `peak_banned_districts`; `ignores_closures` bypasses
+  current street works. Leaving a restricted origin remains allowed. The route
+  planner respects current class access, but customer deadline distance remains
+  class-agnostic: a promise must not become longer by assigning an unsuitable car.
+- **Ascension stacks after authored tiers.** Optional `ascension.pool` gives
+  named modifiers targeting one pressure curve, order-kind weight, kitchen
+  preparation duration or satisfaction churn threshold. Each successful
+  procedural tier takes the next item from a seeded per-cycle permutation:
+  no repeats before pool exhaustion; later cycles stack repeats. TierLog alone
+  reconstructs the modifier sequence on load. Pressure edits apply after
+  `Curve.At` clamping (without a second clamp); kind weights and preparation
+  stay nonnegative, and churn thresholds stay in [0,100].
+- **Orders are raised on tick boundaries.** Eligible customers have no live order
+  and have completed their pressure-scaled cooldown. The visible population and
+  target curve determine queue depth; the per-tick spawn budget lets multiple
+  distinct customers raise work without an unbounded burst. Buying cars adds
+  throughput, not demand.
+- **The vehicle ladder is capacity-driven.** Scooter 4 boxes, van 24, truck 40;
+  all three are purchasable with money alone, and the depot parks any number of
+  cars. Larger bulk offers arrive as pressure rises. A player who ignores
+  capacity sees oversized orders expire; a player who buys capacity can take
+  larger work. There is no fleet-size gate beyond money.
 - **Deadlines are computed, and only ever extended on assignment.** Spawn sets a
   window from `route * slack`; assigning recomputes it from the courier's actual
   position so a player is not punished for an order appearing while the fleet
   was busy. It does not *restart* the window: the new value is applied only when
   it is later than the existing one (`if fresh > o.DeadlineTick`), so assigning a
   car that is already close cannot shorten a deadline the player was quoted.
-  Slack starts at 3.0 and tightens to 2.6 by the last tuning step.
+  Slack is the city's `deadline_slack` pressure curve evaluated at quote time.
 - **Deadlines and rewards respect closures.** Route distance comes from a
   closure-aware path query, so a street closed mid-job lengthens the deadline
   rather than silently making a reachable order impossible. A car standing *on* a
@@ -574,15 +971,44 @@ adapters over `game/engine`, which knows nothing about HTTP or rendering.
   is never delivered (small penalty, reputation hit). The ledger tracks which
   stage each failure happened at — unclaimed, assigned, or in transit — because
   those point at different bugs.
+- **Decline is deliberate triage before pickup.** `deliveryDeclineOrder` accepts
+  pending or assigned orders and releases their reserved vehicle capacity.
+  Declined orders are terminal (`DECLINED`), leave `openOrders`, and increment
+  `ledger.declinedOrders`; `declinedTick` records when it happened (0 otherwise).
+  There is no cash fine, but the decline contributes to district and global
+  service windows. Picked-up cargo must be delivered or allowed to expire. Tiered cities must unlock `decline`; legacy
+  cities without tiers have it immediately. Shipped cities do not unlock it yet.
+  The command is API-only; no dashboard decline control is added here.
+  Declining starts the customer's normal cooldown, preserves any `assignedCar`
+  as history, and does not reset the on-time streak. It still counts in the
+  score's terminal-outcome denominator, so declining lowers the on-time rate.
+- **Customer relationships are optional.** The root `satisfaction` settings
+  block enables them in cities without tiers; tiered cities must also unlock
+  `satisfaction`. The root `customers` key remains the locations array.
+  Shipped maps do not enable relationships yet. Scores S clamp to [0,100].
+  Suggested settings start at 60; on-time/late/expired/declined/spoiled outcomes
+  change S by +4/−6/−15/−5/−15. Every 120 ticks, active scores drift one point
+  toward start. Cooldown frequency is a piecewise-linear multiplier through
+  `(0,1.6), (start,1), (100,0.7)`; lower intervals mean more frequent orders.
+  On-time tips use **pre-outcome S**:
+  `round(reward × tip_max × max(0,(S−start)/(100−start)))` (suggested `tip_max=0.25`).
+  The tip is paid first, then the outcome updates S and the next cooldown/churn;
+  late deliveries never tip. `TIP` cash rows are `DELIVERY_INCOME`.
+  Below `churn_below` (15), a customer raises no new orders until automatically
+  returning after `churn_ticks` (1200), at `return_satisfaction` (40).
+  Returns run after expiry processing; reads do not advance them.
+  `deliveryWinBackCustomer` pays `win_back_price` (150) for immediate return at
+  the same 40; its `WIN_BACK` cash row is `OTHER`.
+  These numbers are explicit city settings, not runtime defaults.
+  Read every revealed relationship, including idle/churned customers, from
+  `session.customers { id satisfaction churned churnedUntil }`; satisfaction
+  is null while disabled/locked. `session.city.customers` remains only the
+  active-order map markers. No new dashboard controls are added here.
 - **Reputation is clamped to [0, 5].**
-- **Growth is scheduled, not bought.** A growth stage fires once on its tick
-  and applies its effects atomically; it is derived from the session tick, not
-  stored. The stage count is the chapter, which drives the slack, reward and
-  quantity tables. There is no separate build currency.
-- **Chapter is derived from growth stages.** No chapter counter is stored:
-  `Chapter()` reads how many stages have applied, capped at the map's
-  `max_chapter`, and drives the slack, reward and quantity tables. Progress in
-  the city and progress in difficulty are therefore the same number.
+- **Tiers are pulled by the player and pushed by the council.** A tier applies
+  once, atomically (see §"Tiers"). The tier log is saved; the city is rebuilt
+  by replaying it. `Tier()` is the index of the last applied tier and contributes
+  to pressure together with time in the tier; pressure drives pacing curves.
 - **Charging rate is a per-charger config knob**, because it is the single most
   balance-sensitive number in the game. See §"Charging cost" and §"Tuning".
 - **Unknown config fields are errors**, because most knobs are pacing
@@ -625,15 +1051,12 @@ inherits `charging.charger_price_per_tick`; an explicit `0` makes that charger
 free. `charging.charger_price_per_tick` itself is required: an explicit `0`
 keeps a custom map's chargers free, while the shipped maps set $1/tick.
 
-Players can buy and place a charger with `deliveryBuyCharger`. The price is
-`charging.charger_purchase_price` and the per-session cap is
-`charging.max_purchased_chargers`; a cap of `0` (the default when omitted)
-disables buying. The shipped maps set $150 and 6.
-
-Both are per-city, and the client can read them without the map file:
-`CityView.charging` carries `depotRate`, `chargerRate`, `chargerPricePerTick`,
-`chargerPurchasePrice` and `maxPurchasedChargers`, on the static `city` query
-and inside every session snapshot.
+`CityView.charging` exposes the energy-service settings `depotRate`,
+`chargerRate` and `chargerPricePerTick` on static city previews and session
+snapshots. Snapshot `infrastructure` separately exposes `enabled`,
+`prices { charger roadGround roadDemolish bridge depot chargingHub }`,
+`limits { chargers hubLevels }` and enum-valued `allowedKinds`.
+Its prices are already scaled for current pressure, not unscaled config values.
 
 Charging is not a flat per-tick fee because the last tick is usually partial:
 billing a full tick for one missing unit overcharges the player. Charging per
@@ -641,92 +1064,138 @@ unit of energy is the fair rule; integer dollars are preserved by rounding each
 tick's fractional cost up, with the per-charger tick rate setting the unit
 price.
 
-## Fleet running cost
+## Infrastructure builds
 
-Owning a car is not free. A car standing on a **depot tile** costs nothing; a car
-anywhere else is charged every `fleet.upkeep_interval_ticks`:
+`deliveryBuild(id, kind, x, y, ownerToken)` buys one permanent change without
+advancing the clock. `Delivery_BuildKind` is `CHARGER`, `ROAD`, `BRIDGE`,
+`DEPOT` or `CHARGING_HUB`:
+
+| Kind | Placement and effect |
+|---|---|
+| `CHARGER` | Open road or ground becomes a standalone charging tile. |
+| `ROAD` | Ground or a building becomes road; demolition has its own price. |
+| `BRIDGE` | Water becomes road, with passable tiles on two opposite sides. |
+| `DEPOT` | An open road tile becomes a depot; operating-cost rent applies. |
+| `CHARGING_HUB` | Adds two charging slots to an existing finite-slot depot, up to the per-depot level limit. |
+
+Example city settings (illustrative prices, not automatic defaults):
+
+```json
+"infrastructure": {
+  "enabled": true,
+  "prices": {
+    "charger": 150,
+    "road_ground": 50,
+    "road_demolish": 150,
+    "bridge": 300,
+    "depot": 500,
+    "charging_hub": 250
+  },
+  "limits": {"chargers": 6, "hub_levels": 3}
+}
+```
+
+All fields are required when this optional block is present. Prices are
+`ceil(base × cost_multiplier(P))`; zero is free, not disabled. A zero charger
+limit disables additional chargers; hub levels are limited per depot, not
+city-wide. Road, bridge and depot builds have no count cap.
+
+Network builds require `enabled` and the `infrastructure` mechanic. Chargers
+also retain their independent `charging_purchase` unlock, so migrating a city's
+charger settings does not enable the rest of the network-building mechanic.
+The tile must be revealed, reachable from the main depot after building, and
+free of conflicting entities, cars and reserved future city sites. Announced
+closure tiles and currently closed tiles cannot be built on. Hubs are the
+exception to the entity/car exclusion because they upgrade an existing depot.
+
+Ask `delivery { buildQuote(id, kind, x, y) { price valid reason } }` before
+committing. Its engine `BuildPreview` uses the same validation and affordability
+checks as the command and returns the current price and refusal reason without
+changing gameplay state. `reason` is empty when `valid` is true.
+A quote does not reserve a tile or price: changes before the mutation can
+invalidate it. Successful decisions are saved in `builds` and replayed after
+the tier log without charging again; older placed-charger saves are migrated
+into this unified log.
+
+## Operating costs
+
+The optional `economy` block replaces fleet upkeep. Tiered cities must unlock
+`economy`; cities without tiers enable it by supplying the block.
+
+At each positive day boundary, after movement:
+
+- Wages are `class.wage_per_day × cost_multiplier(P)`. A car on a depot tile
+  pays `economy.parked_wage_share` of that wage; parking is cheaper, not free.
+- Maintenance is `class.maintenance_per_day × (1 + odometer / aging_steps)
+  × cost_multiplier(P)`, only when the car moved since its previous daily bill.
+  The saved last-day odometer prevents maintenance being charged again after a
+  restart or on a day without movement.
+
+Bills round upward to whole dollars per car. Use the unlocked calendar's
+`day_ticks`, or `economy.billing_day_ticks` when the calendar is absent or locked.
+At each positive month boundary, every depot after the first and every
+player-placed charger also pays its configured rent, scaled by the pressure cost
+multiplier. Authored and tier-granted chargers do not count as placed chargers.
+Recurring bills remain owed even when cash is exhausted.
+
+Resale with the economy unlocked is:
 
 ```
-upkeep per interval = capacity / fleet.upkeep_box_divisor
-                      * fleet.upkeep_per_box_per_interval   (min 1)
+paid price × resale_share × max(resale_floor,
+                                1 - odometer / (aging_steps × resale_life_factor))
 ```
 
-On the shipped map (`interval 120`, `per_box 1`) that is **scooter $1, van $6,
-truck $10 per 120 ticks**; the per-car-tick rate therefore varies by class. A
-class can override it with `upkeep_per_interval`.
+It rounds down; free starter/granted cars have no resale value. Without the
+economy mechanic, ordinary unaged resale remains 70% of actual paid price.
+Clients should use the car's `resaleValue`, not recalculate it from its list price.
 
-**The rate is deliberately small, and there is a measured cliff above it.** This
-is a `city.json` knob, but it is not a free one to raise. Measured over 8 seeds ×
-3000 ticks (`sim -seed N`, one isolated directory per config), occupancy on, on
-the tree at time of writing:
+The nullable snapshot `economy` reports daily and monthly cost estimates, cash
+runway in months, the next billing tick and per-car wage, maintenance, mileage
+and resale quotes. Forecasts assume cars away from a depot keep working; already
+incurred maintenance remains in the estimate when a car parks. They do not
+predict future income or purchases. Zero recurring cost reports zero runway,
+not an infinite JSON number.
 
-| upkeep | money/car-tick | mean deliveries | vs none | sd | min | rep | runs at rep 0 |
-|---|---|---|---|---|---|---|---|
-| off | 0 | 245.8 | — | 7.3 | 236 | — | 0 |
-| **120 / 1 (shipped)** | **0.008** | **240.6** | **−5.1** | **13.5** | 220 | 4.65 | 0 |
+`Ledger.OperationsPaid` and `Ledger.TowFees` are lifetime recognized expenses;
+neither reduces `moneyEarned`. Wages, maintenance and rent have separate cash
+kinds and the common `OPERATIONS` report category. Historical upkeep entries and
+counters are migrated to operations when old saves load; stored analytics also
+include historical upkeep costs. City schema v7 converts old upkeep knobs into
+the explicit economy block.
 
-Above roughly 0.02 money per car-tick the economy is **bistable, not gradual**.
-Seed 6 finishes at 238 deliveries / rep 4.81 at 45 ticks and collapses to 139 /
-rep **0.00** at 40 ticks, deterministically, in separate directories. The
-divergence starts around tick 800: money stalls near $5k while expiries climb, the
-bot cannot fund the next build from its $100 reserve, and the run never recovers.
-Upkeep is a fixed cost per car against variable income, and nothing in the game
-provides credit to absorb a bad patch. (Those two figures were measured on an
-earlier tree; the cliff's *position* is what matters and it has been stable while
-absolute delivery counts drifted ~+20.)
+`game/engine/economy_pacing_test.go` retains the stable canary workload. Content
+calibration also measures the perfect driver's runway over 12,000 ticks.
 
-So the honest summary, which has survived every re-measurement: **the shipped
-rate costs a few percent of deliveries and never zeroes a seed; a rate you could
-actually feel occasionally destroys a run.** Do not raise
-`upkeep_per_box_per_interval` without re-running seed 6.
+`towCar` still charges route distance times `tow_fee_per_tile`, floored at
+`tow_fee_min`, clamped to available cash so a broke stranded car can recover.
+It can also recall a healthy car.
 
-**Do not read the per-seed deltas as noise.** They are paired and can be large in
-both directions — on the tree above, seeds 2 and 8 lose 26 and 22 deliveries while
-seed 7 gains 12. Changing an economy knob changes which orders the bot can afford
-next, so the whole downstream path diverges; that is variance in the *run*, not
-measurement error. Judge the rate on the mean, the minimum and the zero count,
-never on one seed.
+Every balance movement lands in `Ledger.Cash`, exposed as `cashEntries`: signed
+amount, resulting balance and car attribution where applicable. Wages and
+maintenance are per-car rows; rent is fleet-wide. A charging session is one row
+when it fills or leaves, not one row each tick. Non-recurring expenses clamp to
+available cash. The full statement is saved; query and stream snapshots retain
+the same recent window, bounded at 200 rows.
 
-`game/engine/upkeep_pacing_test.go` guards the canary seed and the rate bound.
+## Kitchen preparation
 
-Two things about the shape are deliberate, not simplifications:
+The optional `kitchen_prep` mechanic gives kitchens `prep_ticks` per menu item,
+parallel `slots`, and physical car `bays`. Without it, pickup remains immediate
+on arrival and kitchens hold one car unless bays are explicitly authored.
 
-- **It is "unparked", not "idle".** `CarState` idles for reasons the player does
-  not control — an empty board, a full battery, a screen still being read — and
-  there is no sell or scrap action, so a per-tick charge on an unsellable asset
-  would be an unrecoverable mistake with no exit. Parking is the exit, it already
-  exists, and parking is always available at the depot regardless of fleet size.
-  The depot is not a fleet cap; it is the free parking state.
-  A literal idle-only variant (free while carrying or assigned) was measured too:
-  it does **not** remove the cliff — 40/2 idle-only still collapses seed 6 to 139
-  / rep 0.00 — so the rate, not the shape, is what breaks a run.
-- **Rates scale with capacity.** Revenue scales with how much a car carries, so a
-  hand-tuned rate that ignores capacity makes either the scooter pointless or the
-  truck free money.
+Food reserves preparation slots when an order spawns, in deterministic
+creation-tick/ID order. `readyTick` is saved; finished preparation frees its slot
+even while food is waiting for collection. Quoted travel deadlines include
+remaining preparation time. Snapshot kitchen points expose queue length
+(preparing or waiting to prepare, not ready food) and slot count.
 
-`towCar` charges `tow_fee_per_tile * route distance`, floored at `tow_fee_min`,
-and the fee is **clamped to the balance rather than refusing the tow**: a broke
-player with a stranded car must still be able to recover it, or abandoning the
-save is the only exit. Towing a healthy car is allowed (it is a recall, not just
-a rescue) — before this fee it was a free unconditional teleport home, which made
-every running-cost rule trivially optional.
+A car assigned before arrival can wait on the kitchen tile and collect on the
+first ready tick without another move. Arriving after readiness collects
+immediately. Assigning work to a car already parked there is not an arrival:
+it must leave and return. The saved arrival marker preserves this distinction
+across restarts. Kitchen preparation stays disabled in the shipped maps until
+the authored progression enables it.
 
-`Ledger.UpkeepPaid` and `Ledger.TowFees` are lifetime totals, exposed as
-`upkeepPaid` / `towFees` / `upkeepDue` on `LedgerView`. `upkeepDue` is what the
-next interval would charge at the cars' current positions, so a client can show
-the drain before it lands. Neither is subtracted from `moneyEarned`: upkeep is a
-cost, not negative income, and achievements read `moneyEarned`.
-
-Every balance movement also lands in `Ledger.Cash`, the checking-account
-statement surfaced as `cashEntries`: signed amount, running balance, and the car
-it belongs to when there is one. Upkeep is billed per car so each interval
-produces one tagged row per unparked vehicle; deliveries, charging sessions,
-tows and car purchases tag their car, while builds and grants are fleet-wide.
-A charging session is one row (not one per tick), written when the car fills or
-leaves. Charges clamp at a zero balance, and the row records what was actually
-charged so the balance column still adds up. The full statement is saved with
-the session; a snapshot carries the newest three months' rows, capped at 200,
-and the query and live stream carry the same window.
 
 ### Monthly report
 
@@ -762,9 +1231,9 @@ category breakdown. The categories group the statement kinds:
 Opening capital is deliberately not income: a map that starts with $500 has not
 earned $500 in month 1. The account statement still shows the opening row.
 
-On the current demand ramp, eight seeds × 3000 ticks produced **216–266
+Before the pressure-curve migration, eight seeds × 3000 ticks produced **216–266
 deliveries** (mean ~236), **44–79 expiries**, and reputation **3.14–5.00**. Every
-seed reached chapter 5 with 11 cars (1 scooter, 7 vans, 3 trucks); fleet size is
+seed reached tier 5 with 11 cars (1 scooter, 7 vans, 3 trucks); fleet size is
 money-limited, not slot-limited.
 
 A single seed is not evidence about the mechanic, and it is how this feature was
@@ -786,60 +1255,102 @@ upkeep explicitly, which keeps the pre-upkeep economy. A `_comment` key is *not*
 allowed in the block: the loader uses `DisallowUnknownFields`, so documentation
 lives here rather than in the JSON.
 
-## Street works (closures)
+## Disruptions
 
-From chapter 1 onward a stretch of street closes for a while — a burst pipe, a
-parade, resurfacing — and reopens later. It is the mechanic the generated
-Manhattan layout exists to make possible: on an open plaza there is nothing
-worth closing.
+Optional `disruptions` settings and the `disruptions` mechanic enable announced
+shocks. `announce_lead_ticks` separates announcement from activation;
+`window_ticks` defines the sampling window. Each configured kind has `weight`,
+`duration_min`, `duration_max` and `from_tier`; omitted kinds do not participate.
+Without `disruptions` there are no shocks; there is no separate closure scheduler.
+The closure kind also requires `max_concurrent` (0 means uncapped). Its cap uses
+chronological timing reservations; rejecting an unsafe placement can leave a
+reserved slot unused rather than rerolling a replacement.
+The `disruption_rate` pressure curve gives the expected count per window, using
+the tier and pressure at that window's opening, not the time a client reads it.
+Selection is deterministic; rejected unsafe closure candidates can reduce the
+number actually scheduled.
 
-- **Derived, not stored.** `closures: { enabled, from_chapter, every_ticks,
-  duration_ticks, max_concurrent, segment_tiles }` in `city.json`. The closure
-  that starts on a tick is a pure function of seed, tick and chapter, so a save
-  carries no closure state and a replay from the seed closes the same streets.
-  The live list (`w.closures`) is a cache of what has been announced, not saved
-  state — and `ImportState` refills it with `rebuildClosures`, which walks the
-  current closure window rather than replaying from tick 0. A save taken during
-  street works therefore reloads with the same closure on the same tiles.
-- **Nothing before chapter 1.** `from_chapter: 1` means a fresh game has no
-  street works at all: 2000 ticks at chapter 0 produced zero closures, while
-  chapter 1 had one active on 518 of those ticks. Traffic is a mid-game problem
-  by design, so a new player is never asked to route around a closure before
-  they have learned the map.
-- **Never disconnects anything.** Every candidate run is checked with the same
-  reachability primitive that guards builds: nothing currently reachable may
-  become unreachable, and no kitchen or customer may lose its route. A closure
-  that would fail the check is silently skipped and the next candidate is
-  tried. The figure that motivated it — 72 of 175 orders undrivable with the
-  bridge shut — is historical and cannot be re-measured without reverting the
-  guard; what *can* be checked is the current guarantee. Verified by hiding the
-  harbour district (and separately the hills) and running 4000 ticks: 267 orders
-  spawned, 0 with an unreachable kitchen-to-customer route. The guard validates
-  one candidate at a time, so the "never" holds only because `max_concurrent` is
-  1 — see the next point.
-- **Not a wall.** The block is on *entry*, so a car standing on a tile that
-  closes under it can still drive off. Sealing a car in with a scheduled event
-  the player did not choose would be a bug with a timer, not a decision. The
-  movement rule and `RouteWalkable` implement this; `RouteDistance` does not —
-  it reports `-1` for an origin inside a closure — so route estimates and
-  movement disagree for exactly that one tile.
-- **Never closes an entity tile or a charging tile**, so a pickup, dropoff or
-  charger cannot be made unusable, and a car cannot be stranded by works.
-- **`max_concurrent` above 1 is unsound, but also currently unreachable.** The
-  guard checks each candidate against the live grid and never against a sibling
-  that is already closed, so two runs that each pass can jointly cut a pocket
-  off. Measured on the shipped map: all 182 candidates pass individually, but
-  `[(3,0)(4,0)(5,0)] + [(0,3)(1,3)(2,3)]` disconnects 5 tiles from the depot (2 is
-  the mildest case, not the worst). Note the second half of that: with the shipped
-  pacing (`every_ticks: 900`, `duration_ticks: 260`) a second closure can never
-  start while the first is live, so raising `max_concurrent` alone changes
-  nothing. Overlap needs `duration_ticks >= every_ticks` *and*
-  `max_concurrent > 1`; only then does the unsound guard matter, and the guard
-  must validate the union rather than the candidate.
-- **Only from chapter 1.** The early game stays quiet: a player with one scooter
-  and no money has no interesting answer to a detour.
-- Rendered as `X` under cars, reported on `Snapshot.closures`, and rejected
-  with `RejectReason.CLOSED`.
+| Kind | Active effect |
+|---|---|
+| `closure` | Blocks entry to its street tiles, rendered `X`; a car already there can leave. |
+| `storm` | Adds `storm_step_add` on ground, then multiplies affected movement battery drain by `storm_drain_mult`; scoped to a district or the whole map. |
+| `outage` | Stops charging at affected district chargers and depots; charging-route queries omit them. |
+| `festival` | Multiplies district demand and customer frequency by `festival_mult`, and adds `festival_express_add` to eligible express weight. |
+| `strike` | Stops one kitchen's pickups and new order routing, and pauses unfinished preparation; order deadlines are not extended. |
+
+The snapshot's `forecast` contains announcements only during
+`announceTick <= tick < startTick`; `activeDisruptions` contains effects only
+during `startTick <= tick < endTick`. Thus an event moves out of the forecast
+exactly at its start and has no effect at its end tick. Both lists expose id,
+kind, timestamps, affected tiles, district and kitchen id as applicable.
+`closures` is the active closure map/routing view, not the full disruption list.
+Forecasts warn the dispatcher; they do not block roads or disable charging early.
+
+`disruption_announced`, `disruption_started` and `disruption_ended` events mark
+the lifecycle. The schedule and targets are re-derived after loading; announced
+targets do not reroll because of a subsequent build or tier. Closure placement
+uses the city at announcement and preserves the reachability safety rule,
+including overlapping closures; entity and charging tiles are excluded.
+
+## Monthly contracts
+
+With optional `contracts` settings and the `contracts` mechanic unlocked,
+`contractOffers` presents deterministic monthly offers. The config sets
+`offers_per_month`, `offer_window_ticks`, `max_active` and each template's
+pressure curves. Terms use the month's opening pressure, not pressure at
+acceptance or settlement. Accept a returned id with
+`deliveryAcceptContract(id, contractId, ownerToken)`.
+
+- `district_volume`: deliver the target in one district and meet the minimum
+  on-time rate across its recorded outcomes for a bonus; failure costs a penalty.
+- `kitchen_exclusive`: kitchen orders pay 20% extra while the commitment is
+  active. Declines are refused; each expiry incurs `penaltyEach`.
+- `zero_expiry`: avoid expiry for `target` ticks starting at acceptance.
+
+`offerUntilTick` and `endTick` are **exclusive**. An offer cannot be accepted at
+its cutoff. Outcomes count only from `acceptedTick` through `endTick - 1`;
+an outcome on the next month's opening does not count against the expired
+monthly commitment. Zero-expiry ends at `acceptedTick + target`, not at a
+freshly recomputed month boundary. Settlement follows outcomes and operating
+bills, before the bankruptcy check. Read returned timestamps and terms rather
+than predicting an offer from current city settings.
+
+`activeContracts` lists active accepted commitments; `contractHistory` lists settled
+ones, with delivered/on-time/outcome/failure counters and settlement status.
+Accepted terms and progress are saved, so later tiers and reloads cannot rewrite
+the commitment. Bonus and penalty cash rows use `CONTRACT_BONUS` and
+`CONTRACT_PENALTY`.
+
+## Escalation report (evidence for pacing and economy changes)
+
+`sim`, `perfect` and `escalation` share one reporter that closes a window per
+accounting month (`ticks_per_month`, plus a final partial window) by differencing
+the ledger between boundaries. Any change to pacing or economy quotes its
+before/after numbers from this report.
+
+```
+just escalation                                   # perfect driver, city.json, 24000 ticks, seeds 1..48 -> tmp/escalation.json
+just escalation sim games/delivery/maps/saopaulo.json 12000 1..8
+go run ./games/delivery/cmd/drbrain escalation -driver perfect -f maps/city.json -ticks 4800 -seeds 1..4 -parallel 8 -out /tmp/esc.json
+go run ./games/delivery/cmd/drbrain sim -report json -out run.json   # one seed; text table stays the default
+```
+
+`-report text|json|none` and `-out PATH` (`-` = stdout) apply to `sim` and
+`perfect`; the default is the unchanged text table. `-seeds` takes `N`, `A..B`
+(inclusive) or `A,B,C`; runs are listed in the order given and the output is
+deterministic. The JSON is `{ "runs": [...], "aggregate": [...] }` (aggregate
+only from `escalation`: mean/min/max/p10/p90 of every numeric field per window).
+
+Per window: `start_tick`, `end_tick`, `spawned`, `delivered` (= `on_time` +
+`late`), `expired`, `declined`, `money_end`, `income` and `costs` (sum of
+positive and of negative cash entries in the window, so car and build purchases
+count as costs), `runway_months` (`money_end` divided by the window's costs scaled to one month, floored at 1),
+`reputation_end`, `cars_end`, `fleet` by class, `target_end`
+(`World.TargetActive()`), `tier_end`, `pressure_end`, `peak_on_time_rate` and
+`trough_on_time_rate`. Per run: `seed`, `map`, `ticks`, `bankrupt_tick` (-1 when
+none) and `score`. These read current engine rules: bankruptcy reports the
+actual frozen end tick, and peak/trough rates classify outcomes at their
+transition tick.
 
 ## Tuning (what the harness found)
 
@@ -877,11 +1388,11 @@ actually a memory, so what follows is the shape and the command instead:
 - **Deliveries rise while the city and fleet grow**, then plateau when the
   schedule is exhausted and the demand queue is comfortably served.
 - **Expiries cluster after a demand step**, when the city adds customers or a
-  new quantity band before the player has bought the matching vehicle.
-- **Every seed reaches chapter 5 with a money-limited fleet**, typically 11 cars
+  newly eligible kind before the player has bought the matching vehicle.
+- **Every seed reaches tier 5 with a money-limited fleet**, typically 11 cars
   (1 scooter, 7 vans, 3 trucks) because the bot stops adding throughput once the
   demand target is covered.
-- **Seeds disagree by roughly ±10%** on deliveries after the demand ramp. That
+- **Seeds disagree by roughly ±10%** on deliveries in the historical pacing run. That
   spread is the reason a single-seed claim about a balance change is not
   evidence; see §"Fleet running cost" for the 8-seed method used when a number
   actually matters.

@@ -125,8 +125,7 @@ Configured via `TESLA_*` environment variables:
 - `TESLA_ALLOWED_ORIGINS` for the WebSocket origin allowlist
 - Map creation is owner-gated: `createMap`/`create_map` create a DRAFT owned by
   the signed-in caller; shipped and legacy ownerless maps need `X-Admin-Key`.
-- `TESLA_ADMIN_API_KEY` (X-Admin-Key) authorizes built-in/legacy map changes
-- `TESLA_ALLOW_UNAUTHENTICATED_ADMIN=true` for local-only admin bypass
+- `TESLA_ADMIN_API_KEY` (X-Admin-Key) authorizes built-in/legacy map changes; an unset key disables admin operations
 
 ### Configuration System
 

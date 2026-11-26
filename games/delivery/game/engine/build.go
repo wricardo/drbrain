@@ -3,12 +3,13 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 )
 
-// applyEffects applies one growth stage's effects in order to this city. It
+// applyEffects applies one tier's effects in order to this city. It
 // mutates the receiver, so callers that need atomicity must run it on a Clone
-// and only commit the clone if it succeeds (see World.applyGrowth).
-func (c *City) applyEffects(effects []GrowthEffect) error {
+// and only commit the clone if it succeeds (see World.applyTier).
+func (c *City) applyEffects(effects []TierEffect) error {
 	for i, e := range effects {
 		if err := c.applyEffect(e); err != nil {
 			return fmt.Errorf("effect %d (%s): %w", i, e.Type, err)
@@ -19,7 +20,7 @@ func (c *City) applyEffects(effects []GrowthEffect) error {
 
 // applyEffect applies one effect. Every case is deterministic and touches only
 // the grid, hidden flags and entity lists.
-func (c *City) applyEffect(e GrowthEffect) error {
+func (c *City) applyEffect(e TierEffect) error {
 	switch e.Type {
 	case EffectBuildBridge, EffectPaveRoad:
 		// Both are "write these tiles to this terrain". The distinction is
@@ -58,6 +59,7 @@ func (c *City) applyEffect(e GrowthEffect) error {
 			}
 			c.Kitchens = append(c.Kitchens, Kitchen{
 				ID: k.ID, Name: k.Name, Pos: k.Pos, Menu: append([]string(nil), k.Menu...),
+				PrepTicks: maps.Clone(k.PrepTicks), Slots: k.Slots, Bays: k.Bays,
 			})
 		}
 		return nil
@@ -129,7 +131,10 @@ func (c *City) applyEffect(e GrowthEffect) error {
 		}
 		return fmt.Errorf("no depot with id %q", e.DepotID)
 
-	case EffectGrantCarClass, EffectGrantMoney, EffectGrantRep:
+	case EffectGrowGrid:
+		return c.growGrid(e.Width, e.Height)
+
+	case EffectGrantCarClass, EffectGrantMoney:
 		// These do not touch the grid: they unlock economy options or pay out.
 		// They are carried here so a stage's effect list stays a single
 		// ordered script; the world applies the economic half.
@@ -140,4 +145,4 @@ func (c *City) applyEffect(e GrowthEffect) error {
 }
 
 // effectCities are the effects that mutate the grid or the entity lists; the
-// grant effects are applied by World.applyGrowth.
+// grant effects are applied by World.applyTier.

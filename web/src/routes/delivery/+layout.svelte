@@ -7,9 +7,11 @@
 	const tabs = [
 		{ href: '/delivery', label: 'Play' },
 		{ href: '/delivery/sessions', label: 'Sessions' },
+		{ href: '/delivery/leaderboard', label: 'Leaderboard' },
 		{ href: '/delivery/analytics', label: 'Analytics' },
 		{ href: '/delivery/cities', label: 'Cities' },
-		{ href: '/delivery/editor', label: 'Editor' }
+		{ href: '/delivery/editor', label: 'Editor' },
+		{ href: '/delivery/how-to-play', label: 'How to play' }
 	];
 
 	function isActive(href: string, pathname: string): boolean {

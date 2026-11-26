@@ -27,14 +27,13 @@ const (
 // is the observable snapshot marker in these tests.
 func multiCityConfig(name string) *engine.CityConfig {
 	return &engine.CityConfig{
-		Name:                name,
-		GridSize:            5,
+		Name:  name,
+		Width: 5, Height: 5,
 		TickMS:              300,
 		GroundExtraStepCost: 1,
 		TicksPerMonth:       600,
 		MaxEvents:           500,
 		MaxReputation:       5,
-		MaxChapter:          5,
 		AutosaveTicks:       60,
 		Layout: []string{
 			".....",
@@ -51,24 +50,33 @@ func multiCityConfig(name string) *engine.CityConfig {
 		Depots: []engine.DepotConfig{
 			{ID: "home", Pos: engine.Position{X: 2, Y: 2}},
 		},
+		Pressure: engine.PressureConfig{
+			AlphaPerMonth:    0.25,
+			MaxSpawnsPerTick: 1,
+			Curves: engine.CurvesConfig{
+				TargetPerCustomer: engine.Curve{Base: 0.75, PerP: 0, Min: 0.75, Max: 0.75},
+				CooldownScale:     engine.Curve{Base: 1, PerP: -0.5, Min: 0.5, Max: 1},
+				DeadlineSlack:     engine.Curve{Base: 2, PerP: 0, Min: 2, Max: 2},
+				RewardMultiplier:  engine.Curve{Base: 1, PerP: 0, Min: 1, Max: 1},
+				CostMultiplier:    engine.Curve{Base: 1, PerP: 0, Min: 1, Max: 1},
+				DisruptionRate:    engine.Curve{Base: 1, PerP: 0, Min: 1, Max: 1},
+			},
+		},
+		OrderKinds: map[engine.OrderKind]engine.OrderKindConfig{
+			"standard": {Weight: engine.Curve{Base: 1, Min: 1, Max: 1}, MinSize: 1, MaxSize: 1, DeadlineMult: 1, PayMult: 1},
+		},
 		Orders: engine.OrdersConfig{
-			MaxActiveOrders:          6,
-			TargetOrdersPerCustomer:  0.75,
-			MinSpawnGapTicks:         12,
-			DeadlineSlack:            2,
-			RewardBulkBase:           0.6,
-			RewardBulkPerBox:         0.4,
-			ExpireFineDivisor:        4,
-			MinRouteTicks:            5,
-			MinDeadlineTicks:         10,
-			UnreachableLegTicks:      20,
-			LatePayMultiplier:        0.6,
-			RampTicks:                2400,
-			CustomerCooldownMinScale: 0.5,
+			MinSpawnGapTicks:    12,
+			RewardBulkBase:      0.6,
+			RewardBulkPerBox:    0.4,
+			ExpireFineDivisor:   4,
+			MinRouteTicks:       5,
+			MinDeadlineTicks:    10,
+			UnreachableLegTicks: 20,
+			LatePayMultiplier:   0.6,
 		},
 		Charging: engine.ChargingConfig{DepotRate: 6, ChargerRate: 2},
-		Fleet:    &engine.FleetConfig{UpkeepBoxDivisor: 4, UpkeepPerBoxPerInterval: 1, DefaultUpkeepPerInterval: 1},
-		Closures: &engine.ClosureConfig{},
+		Fleet:    &engine.FleetConfig{},
 	}
 }
 
@@ -113,11 +121,11 @@ func TestBuiltinCitiesCoexist(t *testing.T) {
 	writeCityFile(t, dir, "alpha", multiCityConfig("Alpha"))
 	mgr := memoryManager(t, openCityCatalog(t, dir, nil))
 
-	alpha, _, err := mgr.Create("alpha-session", 1, "", "alpha")
+	alpha, _, err := mgr.Create("alpha-session", 1, "", "alpha", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	def, _, err := mgr.Create("default-session", 2, "", "")
+	def, _, err := mgr.Create("default-session", 2, "", "", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,16 +150,16 @@ func TestUnknownAndHiddenCityRejectedAtCreate(t *testing.T) {
 	cat := openCityCatalog(t, dir, pool)
 	mgr := memoryManager(t, cat)
 
-	if _, _, err := mgr.Create("nope", 1, "", "missing"); !errors.Is(err, ErrCityNotFound) {
+	if _, _, err := mgr.Create("nope", 1, "", "missing", engine.ModeStandard, ""); !errors.Is(err, ErrCityNotFound) {
 		t.Fatalf("unknown city = %v, want ErrCityNotFound", err)
 	}
 	if err := cat.CreateDraft("draft", multiCityConfig("Draft"), ownerA); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := mgr.Create("hidden", 1, ownerB, "draft"); !errors.Is(err, ErrCityNotFound) {
+	if _, _, err := mgr.Create("hidden", 1, ownerB, "draft", engine.ModeStandard, ""); !errors.Is(err, ErrCityNotFound) {
 		t.Fatalf("other player's draft = %v, want ErrCityNotFound", err)
 	}
-	if _, _, err := mgr.Create("mine", 1, ownerA, "draft"); err != nil {
+	if _, _, err := mgr.Create("mine", 1, ownerA, "draft", engine.ModeStandard, ""); err != nil {
 		t.Fatalf("owner could not play their draft: %v", err)
 	}
 }
@@ -175,11 +183,11 @@ func TestCustomCitySessionSnapshotAndPersistence(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = mgr.Close() })
 
-	b, _, err := mgr.Create("on-b", 7, ownerA, "bravo")
+	b, _, err := mgr.Create("on-b", 7, ownerA, "bravo", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, _, err := mgr.Create("on-a", 8, ownerA, "city")
+	a, _, err := mgr.Create("on-a", 8, ownerA, "city", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +236,7 @@ func TestCustomCitySessionSnapshotAndPersistence(t *testing.T) {
 	if got := reloaded.Snapshot().City.Name; got != "Bravo Edited" {
 		t.Fatalf("reloaded draft-city session = %q, want the edited content", got)
 	}
-	newB, _, err := mgr.Create("new-b", 9, ownerA, "bravo")
+	newB, _, err := mgr.Create("new-b", 9, ownerA, "bravo", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +293,7 @@ func TestLegacyPayloadWithoutCityIDLoadsDefault(t *testing.T) {
 	writeCityFile(t, dir, "city", multiCityConfig("Default City"))
 	mgr := memoryManager(t, openCityCatalog(t, dir, nil))
 
-	sess, _, err := mgr.Create("legacy", 3, "", "")
+	sess, _, err := mgr.Create("legacy", 3, "", "", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -258,7 +258,6 @@ func TestPlayerTypesHaveNoFullLayoutFields(t *testing.T) {
 
 func TestAdminMapNeedsKey(t *testing.T) {
 	t.Setenv("ADMIN_API_KEY", "secret")
-	t.Setenv("ALLOW_UNAUTHENTICATED_ADMIN", "")
 	ts := newFogServer(t)
 	const q = `{ adminMap(id: "fog") { id levelCount levels start { level x y } finish { level x y } portals { glyph a { level x y } b { level x y } } } }`
 

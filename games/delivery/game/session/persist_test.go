@@ -95,7 +95,7 @@ func rewritePayload(t *testing.T, mgr *Manager, id string, fn func(map[string]an
 func TestSaveLoadRoundTripPreservesState(t *testing.T) {
 	mgr := newTestManager(t)
 
-	sess, _, err := mgr.Create("rt", 7, "", "")
+	sess, _, err := mgr.Create("rt", 7, "", "", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -164,7 +164,7 @@ func TestSaveLoadRoundTripPreservesState(t *testing.T) {
 
 func TestClassNameSurvivesPersistence(t *testing.T) {
 	mgr := newTestManager(t)
-	sess, _, err := mgr.Create("cls", 1, "", "")
+	sess, _, err := mgr.Create("cls", 1, "", "", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,9 +188,11 @@ func TestClassNameSurvivesPersistence(t *testing.T) {
 		t.Fatalf("cars = %d, want 2", len(snap.Cars))
 	}
 	var vanClass string
+	var vanResale int
 	for _, c := range snap.Cars {
 		if c.Name != "Scooter One" {
 			vanClass = c.Class
+			vanResale = c.ResaleValue
 		}
 	}
 	if vanClass != "van" {
@@ -217,18 +219,18 @@ func TestClassNameSurvivesPersistence(t *testing.T) {
 		if c.PurchasePrice <= 0 {
 			t.Errorf("van purchase price after reload = %d, want the paid price", c.PurchasePrice)
 		}
-		if c.ResaleValue != c.PurchasePrice*engine.CarResalePercent/100 {
-			t.Errorf("van resale = %d for a %d purchase, want 70%%", c.ResaleValue, c.PurchasePrice)
+		if c.ResaleValue != vanResale {
+			t.Errorf("van resale after reload = %d, want saved quote %d", c.ResaleValue, vanResale)
 		}
 	}
 }
 
-// TestGrowthTerrainSurvivesPersistence checks the TILES the schedule rewrote,
+// TestTierTerrainSurvivesPersistence checks the TILES the schedule rewrote,
 // which is a different question from the entities it added. Both come back
 // because ImportState replays the schedule by tick rather than storing either.
-func TestGrowthTerrainSurvivesPersistence(t *testing.T) {
+func TestTierTerrainSurvivesPersistence(t *testing.T) {
 	mgr := newTestManager(t)
-	sess, _, err := mgr.Create("deltas", 3, "", "")
+	sess, _, err := mgr.Create("deltas", 3, "", "", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +240,7 @@ func TestGrowthTerrainSurvivesPersistence(t *testing.T) {
 
 	// Apply the whole schedule: the persistence question is whether its terrain
 	// writes survive, not whether the player can afford them.
-	sess.Do(advancePastGrowth)
+	sess.Do(advancePastTiers)
 
 	// Record the actual TERRAIN at the bridge tiles before saving. RenderRows
 	// overlays entity glyphs, and the stage also adds a charger on this row, so
@@ -252,7 +254,7 @@ func TestGrowthTerrainSurvivesPersistence(t *testing.T) {
 	// the map is generated and its coordinates move when the layout changes.
 	bridgeTiles := engine.BridgeTilesForTest(testCityPath(t), "g02_harbour_gate")
 	if len(bridgeTiles) == 0 {
-		t.Fatalf("growth stage declares no bridge tiles")
+		t.Fatalf("tier declares no bridge tiles")
 	}
 	got := make([]engine.CellType, len(bridgeTiles))
 	sess.Do(func(w *engine.World) {
@@ -292,7 +294,7 @@ func TestGrowthTerrainSurvivesPersistence(t *testing.T) {
 func TestSaveAllPersistsEveryLiveSession(t *testing.T) {
 	mgr := newTestManager(t)
 	for _, id := range []string{"s1", "s2", "s3"} {
-		sess, _, err := mgr.Create(id, 1, "", "")
+		sess, _, err := mgr.Create(id, 1, "", "", engine.ModeStandard, "")
 		if err != nil {
 			t.Fatalf("create %s: %v", id, err)
 		}
@@ -312,7 +314,7 @@ func TestSaveAllPersistsEveryLiveSession(t *testing.T) {
 
 func TestListIncludesUnloadedSessions(t *testing.T) {
 	mgr := newTestManager(t)
-	sess, _, err := mgr.Create("unloaded", 5, "", "")
+	sess, _, err := mgr.Create("unloaded", 5, "", "", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +345,7 @@ func TestListIncludesUnloadedSessions(t *testing.T) {
 
 func TestDeleteRemovesStoredSession(t *testing.T) {
 	mgr := newTestManager(t)
-	if _, _, err := mgr.Create("gone", 1, "", ""); err != nil {
+	if _, _, err := mgr.Create("gone", 1, "", "", engine.ModeStandard, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := mgr.Delete("gone"); err != nil {
@@ -359,7 +361,7 @@ func TestDeleteRemovesStoredSession(t *testing.T) {
 
 func TestEvictKeepsStoredSession(t *testing.T) {
 	mgr := newTestManager(t)
-	sess, _, err := mgr.Create("kept", 1, "", "")
+	sess, _, err := mgr.Create("kept", 1, "", "", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +394,7 @@ func TestSessionWithoutStoreSaveIsNoOp(t *testing.T) {
 
 func TestPersistedPayloadHasExpectedShape(t *testing.T) {
 	mgr := newTestManager(t)
-	sess, _, err := mgr.Create("shape", 9, "", "")
+	sess, _, err := mgr.Create("shape", 9, "", "", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatal(err)
 	}

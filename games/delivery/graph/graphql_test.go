@@ -232,9 +232,10 @@ func TestCreateSessionReturnsSnapshot(t *testing.T) {
 				Tick   int
 				Paused bool
 				City   struct {
-					GridSize int
-					Rows     []string
-					Hidden   int `json:"hiddenTiles"`
+					Width  int
+					Height int
+					Rows   []string
+					Hidden int `json:"hiddenTiles"`
 				}
 				Cars []struct {
 					ID        string
@@ -249,7 +250,7 @@ func TestCreateSessionReturnsSnapshot(t *testing.T) {
 		ownerToken
 		session {
 			id tick paused
-			city { gridSize rows hiddenTiles }
+			city { width height rows hiddenTiles }
 			cars { id className battery state }
 		}
 	} }`, nil, &out)
@@ -267,11 +268,11 @@ func TestCreateSessionReturnsSnapshot(t *testing.T) {
 	}
 	// The map is generated, so assert internal consistency rather than a
 	// literal size: the rows returned must match the declared grid.
-	if s.City.GridSize < 20 {
-		t.Errorf("gridSize = %d, want at least 20", s.City.GridSize)
+	if s.City.Width < 20 || s.City.Height < 20 {
+		t.Errorf("size = %dx%d, want at least 20x20", s.City.Width, s.City.Height)
 	}
-	if len(s.City.Rows) != s.City.GridSize {
-		t.Errorf("rows = %d, want %d", len(s.City.Rows), s.City.GridSize)
+	if len(s.City.Rows) != s.City.Height {
+		t.Errorf("rows = %d, want %d", len(s.City.Rows), s.City.Height)
 	}
 	if s.City.Hidden == 0 {
 		t.Error("expected hidden tiles in a fresh city")
@@ -284,6 +285,57 @@ func TestCreateSessionReturnsSnapshot(t *testing.T) {
 	}
 	if s.Cars[0].State != "IDLE" {
 		t.Errorf("state = %q, want IDLE", s.Cars[0].State)
+	}
+}
+
+// TestCreateSessionNamesTheSave covers displayName on createSession: the name is
+// set with the session, so no second rename is needed, and a blank name leaves
+// the save unnamed (views fall back to the city name).
+func TestCreateSessionNamesTheSave(t *testing.T) {
+	ts := newTestServer(t)
+	var out struct {
+		CreateSession struct {
+			Session struct {
+				ID          string
+				DisplayName string `json:"displayName"`
+			}
+			OwnerToken string `json:"ownerToken"`
+		}
+	}
+	mustQuery(t, ts, `mutation { createSession(id: "named", seed: 3, displayName: "  Rush hour  ") {
+		ownerToken
+		session { id displayName }
+	} }`, nil, &out)
+	if got := out.CreateSession.Session.DisplayName; got != "Rush hour" {
+		t.Errorf("created displayName = %q, want trimmed %q", got, "Rush hour")
+	}
+
+	// Persisted, not just echoed in memory: evict (save + unload) and read the
+	// save back from the store.
+	mustQuery(t, ts, `mutation ($t: String) { evictSession(id: "named", ownerToken: $t) }`,
+		map[string]any{"t": out.CreateSession.OwnerToken}, nil)
+	var read struct {
+		Session struct {
+			DisplayName string `json:"displayName"`
+		}
+	}
+	mustQuery(t, ts, `{ session(id: "named") { displayName } }`, nil, &read)
+	if got := read.Session.DisplayName; got != "Rush hour" {
+		t.Errorf("stored displayName = %q, want %q", got, "Rush hour")
+	}
+
+	var blank struct {
+		CreateSession struct {
+			Session struct {
+				DisplayName string `json:"displayName"`
+			}
+		}
+	}
+	mustQuery(t, ts, `mutation { createSession(id: "unnamed", seed: 3, displayName: "   ") {
+		session { displayName }
+	} }`, nil, &blank)
+	if got := blank.CreateSession.Session.DisplayName; got != "" {
+		t.Errorf("blank displayName = %q, want empty", got)
 	}
 }
 
@@ -693,24 +745,30 @@ func TestSpeedValidation(t *testing.T) {
 func TestEventsSinceTick(t *testing.T) {
 	ts, mgr := newTestServerAndManager(t)
 	tok := createSession(t, ts, "e1", 1)
-	_ = tok
-	advanceTicks(t, mgr, "e1", 5)
+
+	// The feed carries outcomes, not every tick: a tow is one, so two tows
+	// with a gap between them give a known tick for each row.
+	tow := `mutation { towCar(id: "e1", carId: "car_1", ownerToken: "` + tok + `") { id } }`
+	mustQuery(t, ts, tow, nil, nil)
+	advanceTicks(t, mgr, "e1", 3)
+	mustQuery(t, ts, tow, nil, nil)
+	advanceTicks(t, mgr, "e1", 1)
 
 	var all struct {
 		Events struct{ Events []struct{ Tick int } }
 	}
 	mustQuery(t, ts, `query { events(id: "e1", sinceTick: 0) { events { tick } } }`, nil, &all)
-	if len(all.Events.Events) == 0 {
-		t.Fatal("expected events after ticking")
+	if len(all.Events.Events) < 2 {
+		t.Fatalf("events after two tows = %v, want both reported", all.Events.Events)
 	}
 
 	var later struct {
 		Events struct{ Events []struct{ Tick int } }
 	}
-	mustQuery(t, ts, `query { events(id: "e1", sinceTick: 4) { events { tick } } }`, nil, &later)
+	mustQuery(t, ts, `query { events(id: "e1", sinceTick: 2) { events { tick } } }`, nil, &later)
 	for _, e := range later.Events.Events {
-		if e.Tick < 4 {
-			t.Errorf("event at tick %d is older than sinceTick 4", e.Tick)
+		if e.Tick < 2 {
+			t.Errorf("event at tick %d is older than sinceTick 2", e.Tick)
 		}
 	}
 	if len(later.Events.Events) >= len(all.Events.Events) {
@@ -834,7 +892,11 @@ func TestCashEntriesConvertEveryKind(t *testing.T) {
 		engine.CashDelivery,
 		engine.CashLateDelivery,
 		engine.CashOrderFine,
-		engine.CashUpkeep,
+		engine.CashWage,
+		engine.CashMaintenance,
+		engine.CashRent,
+		engine.CashAutomation,
+		engine.CashInterest,
 		engine.CashCharging,
 		engine.CashTow,
 		engine.CashCarPurchase,
@@ -874,7 +936,7 @@ func TestMonthsConvertEveryCategory(t *testing.T) {
 		engine.CashCategoryDeliveryIncome,
 		engine.CashCategoryRewards,
 		engine.CashCategoryOrderFines,
-		engine.CashCategoryUpkeep,
+		engine.CashCategoryOperations,
 		engine.CashCategoryCharging,
 		engine.CashCategoryTows,
 		engine.CashCategoryCarPurchases,
@@ -997,5 +1059,71 @@ func TestMetricHistoryQuery(t *testing.T) {
 	}
 	if rep := out.Reputation[0].Points; rep[0].Value < 0 || rep[0].Value > 5 || rep[len(rep)-1].Value < 0 || rep[len(rep)-1].Value > 5 {
 		t.Fatalf("reputation = %+v, want 0..5", rep)
+	}
+}
+
+// tierSnapshot is the slice of the snapshot the tier tests read.
+type tierSnapshot struct {
+	Tier  int `json:"tier"`
+	Tiers []struct {
+		ID             string
+		Index          int
+		Applied        bool
+		AppliedTick    int `json:"appliedTick"`
+		Forced         bool
+		Eligible       bool
+		Unmet          []string
+		LicensePrice   int  `json:"licensePrice"`
+		CouncilDueTick *int `json:"councilDueTick"`
+		Unlocks        []string
+	}
+}
+
+const tierFields = `tier tiers { id index applied appliedTick forced eligible unmet licensePrice councilDueTick unlocks }`
+
+func TestSnapshotExposesTiersAndBuyTierWorksEndToEnd(t *testing.T) {
+	ts, mgr := newTestServerAndManager(t)
+	tok := createSession(t, ts, "tier1", 1)
+
+	var out struct{ Session tierSnapshot }
+	mustQuery(t, ts, `query { session(id: "tier1") { `+tierFields+` } }`, nil, &out)
+	s := out.Session
+	if s.Tier != 0 || len(s.Tiers) < 2 {
+		t.Fatalf("tier %d with %d tiers, want tier 0 and a ladder", s.Tier, len(s.Tiers))
+	}
+	if !s.Tiers[0].Applied || s.Tiers[0].Index != 0 || len(s.Tiers[0].Unlocks) == 0 {
+		t.Errorf("tier 0 = %+v, want applied and unlocking charging", s.Tiers[0])
+	}
+	next := s.Tiers[1]
+	if next.Applied || next.Eligible || len(next.Unmet) == 0 || next.CouncilDueTick != nil {
+		t.Errorf("tier 1 = %+v, want pending with unmet requirements and no council clock", next)
+	}
+
+	// Not eligible yet: refused with a conflict, and nothing changes.
+	res := query(t, ts, `mutation { buyTier(id: "tier1", ownerToken: "`+tok+`") { tier } }`, nil)
+	if len(res.Errors) == 0 || res.Errors[0].Extensions["code"] != "CONFLICT" {
+		t.Fatalf("early buyTier errors = %+v, want CONFLICT", res.Errors)
+	}
+
+	// Run to the tick the migrated tier becomes eligible (the tick before the
+	// old stage), then buy it ahead of the council.
+	sess, _ := mgr.Get("tier1")
+	sess.Do(func(w *engine.World) {
+		w.Ledger.Money = 100 // Cover wages while testing the tier eligibility clock.
+		for w.Tick < 179 {
+			w.AdvanceNoPause()
+		}
+	})
+	var bought struct{ BuyTier tierSnapshot }
+	mustQuery(t, ts, `mutation { buyTier(id: "tier1", ownerToken: "`+tok+`") { `+tierFields+` } }`, nil, &bought)
+	got := bought.BuyTier
+	if got.Tier != 1 || !got.Tiers[1].Applied || got.Tiers[1].Forced || got.Tiers[1].AppliedTick != 179 {
+		t.Fatalf("after buyTier: tier %d, tier 1 = %+v, want a player-bought tier at tick 179", got.Tier, got.Tiers[1])
+	}
+
+	// Mutations are creator-only.
+	res = query(t, ts, `mutation { buyTier(id: "tier1") { tier } }`, nil)
+	if len(res.Errors) == 0 {
+		t.Fatal("buyTier without the owner token was accepted")
 	}
 }

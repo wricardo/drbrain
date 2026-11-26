@@ -376,7 +376,7 @@
 			>
 		{/if}
 		{#if ownsMap}
-			<span class="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-900" data-testid="editor-yours">Your map</span>
+			<span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900" data-testid="editor-yours">Your map</span>
 		{/if}
 	</div>
 	<p class="mt-1 text-sm text-slate-700">

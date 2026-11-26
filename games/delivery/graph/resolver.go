@@ -24,10 +24,8 @@ type Resolver struct {
 	// owner as a public name and handle. Nil keeps the game guest-only (the
 	// zero value in tests): ownership checks still work from stored ids/hashes.
 	Accounts *account.Service
-	// AdminKey gates shipped and legacy ownerless city writes. Requests must
-	// send it as X-Admin-Key. Empty disables those writes unless
-	// AllowUnauthenticatedAdmin opts out for local development.
+	// AdminKey gates shipped and legacy ownerless city writes and the admin
+	// namespace. Requests must send it as X-Admin-Key or pass it as admin(key).
+	// Empty disables admin operations.
 	AdminKey string
-	// AllowUnauthenticatedAdmin is honoured only when AdminKey is empty.
-	AllowUnauthenticatedAdmin bool
 }

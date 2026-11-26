@@ -9,6 +9,7 @@ import (
 	"errors"
 
 	"github.com/wricardo/drbrain/games/motor/game/service"
+	motorsession "github.com/wricardo/drbrain/games/motor/game/session"
 	"github.com/wricardo/drbrain/games/motor/graph/generated"
 	"github.com/wricardo/drbrain/games/motor/graph/model"
 	"github.com/wricardo/drbrain/games/motor/validate"
@@ -18,6 +19,9 @@ import (
 // already validated by Mutation.admin, so this bypasses the owner check and
 // stops any running program. Idempotent: a missing session is true.
 func (r *adminResolver) DeleteSession(ctx context.Context, obj *model.Admin, id string) (bool, error) {
+	if !motorsession.ValidID(id) {
+		return false, codedError(service.CodeInvalidArgument, "invalid session id")
+	}
 	if err := r.Service.DeleteSession(id); err != nil {
 		if isNotFound(err) {
 			return true, nil

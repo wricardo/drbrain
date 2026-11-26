@@ -32,3 +32,54 @@
 	--color-danger: #dc2626;
 	--color-warn: #92400e;
 }
+
+/*
+ * Dark variant, in Delivery's blue hue from the artwork (static/art/delivery.webp): pale-blue
+ * buildings over slate roads with a yellow van. The @theme tokens above are re-pointed here so
+ * panels, edges and the map terrain all follow the theme; the accents stay as they are, since
+ * they already carry white text and read on both surfaces.
+ */
+.dark[data-game='delivery'],
+.dark [data-game='delivery'] {
+	--db-page: #0b1220;
+	--db-surface: #111a2b;
+	--db-ink: #e8f0fc;
+	--db-muted: #a7b8d4;
+	--db-line: #24334c;
+	--db-control: #6b81a3;
+	--db-accent: #7cb0f5;
+	--db-accent-wash: #16273f;
+	--db-brand: #7cb0f5;
+	--db-brand-hover: #a3c8f8;
+	--db-tint: #16273f;
+	--db-focus: #7cb0f5;
+	--db-solid: #234d9e;
+	--db-solid-hover: #2c5fbc;
+	--db-solid-ink: #fff;
+
+	--color-surface-muted: #16273f;
+	--color-edge-faint: #64748b;
+	--color-track: #1c2c44;
+	--color-faint: #9fb0ca;
+	--color-ink: #e8f0fc;
+
+	/* Terrain: the same streets and roofs, lit for night. */
+	--color-map: #131d2f;
+	--color-road: #1b2740;
+	--color-road-marking: #46587a;
+	--color-ground: #241f18;
+	--color-water: #1f4a63;
+	--color-building: #26364f;
+	--color-roof-edge: #38506f;
+
+	--color-depot: #60a5fa;
+	--color-charger: #22d3ee;
+	--color-kitchen: #fbbf24;
+	--color-customer: #a78bfa;
+	--color-money: #34d399;
+	--color-danger: #f87171;
+	--color-warn: #fbbf24;
+}
+.dark [data-game='delivery'] .bg-white,
+.dark [data-game='delivery'] .focus\:bg-white:focus { background-color: var(--db-surface); }
+.dark [data-game='delivery'] .text-slate-500 { color: #96a8c6; }

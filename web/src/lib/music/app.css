@@ -1,0 +1,84 @@
+/*
+ * Music Region's palette follows its artwork (static/art/music.webp): an orange-gold surface,
+ * a cream folded score, and charcoal-plum notes. The screens are written in Tailwind's `amber`
+ * and `stone` families, so the game re-points those ramps here instead of editing each class —
+ * `stone` is the neutral the notes and staff lines sit in.
+ */
+[data-game='music'] {
+  /* Amber stays warm gold; only the ink steps are tuned so text on a wash keeps AA contrast. */
+  --color-amber-50: #fdf6e8;
+  --color-amber-100: #faecd0;
+  --color-amber-200: #f4dbab;
+  --color-amber-300: #ebc37c;
+  --color-amber-400: #dda44a;
+  --color-amber-500: #c8871f;
+  --color-amber-600: #a86c0d;
+  --color-amber-700: #87530a;
+  --color-amber-800: #6b420a;
+  --color-amber-900: #4e3008;
+  --color-amber-950: #341f05;
+
+  /* Neutrals lean warm brown rather than the suite's blue-grey. */
+  --color-stone-100: #f4efe6;
+  --color-stone-200: #e6dece;
+  --color-stone-300: #d3c7b2;
+  --color-stone-600: #6f6354;
+  --color-stone-700: #574c40;
+  --color-stone-900: #2e2620;
+
+  /* The engraved score (MusicPuzzle.svelte, engrave.ts). */
+  --score-paper: #fbe2b5;
+  --score-paper-edge: #d9b581;
+  --score-ink: #49434b;
+  --score-staff: #a78563;
+  --score-highlight: #ffad43;
+}
+
+/*
+ * Dark variant: the same orange-gold hue at night. The staff paper stays cream (it is the
+ * subject, like the artwork's lit sheet), so `--score-*` keeps its light values and only the
+ * surfaces around it go dark.
+ */
+.dark[data-game='music'],
+.dark [data-game='music'] {
+  --db-page: #14100a;
+  --db-surface: #1e1811;
+  --db-ink: #f6ecdc;
+  --db-muted: #c8b49a;
+  --db-line: #3a2f22;
+  --db-control: #8d7a61;
+  --db-accent: #e5aa60;
+  --db-accent-wash: #33260f;
+  --db-brand: #e5aa60;
+  --db-brand-hover: #efc286;
+  --db-tint: #33260f;
+  --db-focus: #e5aa60;
+  /* Deep ochre keeps white text readable on dark. */
+  --db-solid: #79490b;
+  --db-solid-hover: #8f580e;
+  --db-solid-ink: #fff;
+
+  --color-amber-50: #241c10;
+  --color-amber-100: #2f2413;
+  --color-amber-200: #3f3019;
+  --color-amber-300: #5b4522;
+  --color-amber-400: #8d6828;
+  --color-amber-500: #b88a35;
+  --color-amber-600: #93650f;
+  --color-amber-700: #a87b1c;
+  --color-amber-800: #f3d79a;
+  --color-amber-900: #f9e8c4;
+  --color-amber-950: #fdf3e2;
+
+  --color-stone-100: #1b1610;
+  --color-stone-200: #251f17;
+  --color-stone-300: #332a1f;
+  --color-stone-600: #c8b49a;
+  --color-stone-700: #d8c8b3;
+  --color-stone-900: #f6ecdc;
+}
+.dark [data-game='music'] .bg-white,
+.dark [data-game='music'] .focus\:bg-white:focus { background-color: var(--db-surface); }
+
+/* The score card keeps its paper colour on dark; the hover wash behind it darkens instead. */
+.dark [data-game='music'] .bg-\[\#fdf8ee\] { background-color: var(--db-surface); }

@@ -22,7 +22,6 @@ import (
 // --- optional map fields through the HTTP path ---
 
 func TestCreateMapMaxMovesOverHTTP(t *testing.T) {
-	t.Setenv("ALLOW_UNAUTHENTICATED_ADMIN", "")
 	t.Setenv("ADMIN_API_KEY", "")
 	ts := newTestServer(t, Options{})
 	const levels = `[["...", "SoF", "..."]]`

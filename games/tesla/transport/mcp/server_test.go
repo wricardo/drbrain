@@ -581,13 +581,16 @@ func TestGetMapHidesDraftsFromNonAdmins(t *testing.T) {
 	}
 }
 
-func TestMapMutationsOpenWithDevBypass(t *testing.T) {
+func TestMapMutationsRequireAdminKey(t *testing.T) {
 	svc := &mockGameService{mapEntry: &service.MapEntry{Name: "mine", Config: &engine.GameConfig{Name: "mine"}}}
-	server := NewServer(svc, nil, WithAdminPolicy(appconfig.AdminPolicy{AllowUnauthenticated: true}))
+	server := NewServer(svc, nil, WithAdminPolicy(appconfig.AdminPolicy{APIKey: "s3cret"}))
 	res, err := server.handleDeleteMap(context.Background(), mcp.CallToolRequest{Params: mcp.CallToolParams{Arguments: map[string]interface{}{
 		"name": "mine",
 	}}})
-	if err != nil || strings.Contains(resultText(t, res), "error:") {
-		t.Fatalf("dev bypass delete: %v %v", resultText(t, res), err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := resultText(t, res); !strings.Contains(text, "error:") {
+		t.Fatalf("delete without admin key = %q, want an error", text)
 	}
 }

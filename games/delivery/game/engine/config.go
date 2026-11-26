@@ -1,6 +1,9 @@
 package engine
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+)
 
 // CityConfig is the static definition of the city, loaded from city.json.
 //
@@ -9,14 +12,21 @@ import "encoding/json"
 // on top. Nothing in a running session mutates the CityConfig it came from,
 // which is what makes two sessions on the same map independent.
 type CityConfig struct {
+	// SchemaVersion is the document shape version (see CitySchemaVersion).
+	// DecodeCityConfig migrates older documents before decoding, so a decoded
+	// config always reports the current version; zero only appears on configs
+	// built in Go, and is omitted on write so the next read treats it as v1.
+	SchemaVersion int `json:"schema_version,omitempty"`
+
 	// Name is display text only; nothing keys off it.
 	// Suggested: "DrBrain City".
 	Name string `json:"name"`
 
-	// GridSize is the side length of the square grid, in tiles. Must be in
-	// [MinGridSize, MaxGridSize]; a mismatch with Layout is a load error.
-	// Suggested: 22.
-	GridSize int `json:"grid_size"`
+	// Width and Height are the grid's columns and rows, in tiles. Each must be
+	// in [MinDimension, MaxDimension]; a mismatch with Layout is a load error.
+	// The grid need not be square. Suggested: 22 and 22.
+	Width  int `json:"width"`
+	Height int `json:"height"`
 
 	// TickMS is the wall-clock length of one tick at 1x for live sessions.
 	// Required: positive. Suggested: 600. The sim harness ignores it and
@@ -40,27 +50,21 @@ type CityConfig struct {
 	// Suggested: 5.0.
 	MaxReputation float64 `json:"max_reputation"`
 
-	// MaxChapter caps the chapter index used by tuning tables. Chapters count
-	// applied growth stages. Required: positive. Suggested: 5.
-	MaxChapter int `json:"max_chapter"`
-
 	// AutosaveTicks is how many world ticks may pass between background
 	// saves. Required: positive. Suggested: 60.
 	AutosaveTicks int `json:"autosave_ticks"`
 
 	// StartMoney is the opening cash balance. Money is not a score: it is
-	// spent on cars, charging, tows and upkeep, while MoneyEarned (lifetime)
-	// never decreases. Suggested: 0.
+	// spent on cars, charging, tows and operating costs, while MoneyEarned
+	// (lifetime) never decreases. Suggested: 0.
 	StartMoney int `json:"starting_money"`
 
-	// Layout is GridSize rows of GridSize legend characters.
+	// Layout is Height rows of Width legend characters.
 	Layout []string `json:"layout"`
 
-	// Legend maps a layout character to a terrain type name. Keys are single
-	// characters; values must be one of the eight terrain names (water,
-	// building, road, ground, depot, charger, kitchen, house). A layout
-	// character missing from the legend, or a legend value the engine does not
-	// know, is a load error.
+	// Legend maps one layout character to a known terrain name: water,
+	// building, road, lane, ground, depot, charger, kitchen or house.
+	// Missing glyphs and unknown terrain names are load errors.
 	Legend map[string]string `json:"legend"`
 
 	// Items maps item id to display label. Kitchens, customers and
@@ -99,24 +103,58 @@ type CityConfig struct {
 	// Orders is the spawn pacing and economy table.
 	Orders OrdersConfig `json:"orders"`
 
+	// OrderKinds defines the weighted, pressure-driven order mix.
+	// Standard is required and never needs a mechanic unlock.
+	OrderKinds map[OrderKind]OrderKindConfig `json:"order_kinds"`
+
+	// Pressure drives demand, deadlines, pay and later economy/disruption rules.
+	// Every curve is required; old city documents acquire them in migration.
+	Pressure PressureConfig `json:"pressure"`
+
+	// Ascension adds deterministic stacking modifiers after authored tiers.
+	Ascension *AscensionConfig `json:"ascension,omitempty"`
+
+	// Satisfaction enables customer relationships when present in a legacy
+	// city; tiered cities must also unlock the satisfaction mechanic.
+	Satisfaction *SatisfactionConfig `json:"satisfaction,omitempty"`
+
+	// Reputation enables district service-rate pay when unlocked.
+	Reputation *ReputationConfig `json:"reputation,omitempty"`
+
+	// Calendar enables daily demand variation when unlocked.
+	Calendar *CalendarConfig `json:"calendar,omitempty"`
+
+	// Economy enables wages, maintenance, property rent and mileage-based resale.
+	// Tiered cities must also unlock the economy mechanic.
+	Economy *EconomyConfig `json:"economy,omitempty"`
+
+	// Credit enables borrowing, interest and standard-mode bankruptcy.
+	Credit *CreditConfig `json:"credit,omitempty"`
+
+	// Automation prices the optional route-planner licence and its operation.
+	Automation *AutomationConfig `json:"automation,omitempty"`
+
+	// Procedural extends the authored tier ladder with generated districts.
+	Procedural *ProceduralConfig `json:"procedural,omitempty"`
+
+	Disruptions    *DisruptionsConfig    `json:"disruptions,omitempty"`
+	Contracts      *ContractsConfig      `json:"contracts,omitempty"`
+	Infrastructure *InfrastructureConfig `json:"infrastructure,omitempty"`
+
 	// Charging is the per-tick refill rate of each charge source.
 	Charging ChargingConfig `json:"charging"`
 
-	// Closures is the street-works pacing table. The block is required so a
-	// map states whether closures are on; set enabled=false for a quiet map.
-	Closures *ClosureConfig `json:"closures"`
-
-	// Fleet is the running-cost table for the vehicles. The block is required
-	// so a map states its upkeep choice; set upkeep_interval_ticks=0 to
-	// disable upkeep explicitly.
+	// Fleet holds the required towing fee settings.
 	Fleet *FleetConfig `json:"fleet"`
 
-	// Growth is the city's scheduled expansion. Each stage fires once, on its
-	// own tick, and applies its effects atomically: districts open, roads and
-	// bridges appear, chargers and depots are added, car classes are licensed.
-	// Nothing here is purchased; the player's economy is spent on cars and
-	// running the fleet, while the city grows on a fixed timeline.
-	Growth []GrowthConfig `json:"growth"`
+	// Tiers is the city's progression ladder. Tier 0 applies at tick 0; each
+	// later tier is pulled by the player (BuyTier, which charges its licence)
+	// or pushed by the council once its requirements have been met for
+	// council_grace_ticks. A tier's effects apply atomically: districts open,
+	// roads and bridges appear, chargers and depots are added, car classes
+	// and mechanics are unlocked. An empty list is a legacy city: nothing is
+	// gated and no tier ever applies.
+	Tiers []TierConfig `json:"tiers"`
 }
 
 // KitchenConfig is a restaurant: a pickup point serving a menu of items.
@@ -136,6 +174,12 @@ type KitchenConfig struct {
 	// case-sensitive. A typo is a load error, not a kitchen that silently
 	// serves nothing.
 	Menu []string `json:"menu"`
+
+	// PrepTicks is the preparation duration per menu item. Declaring prep or
+	// unlocking kitchen_prep requires every menu item, Slots and Bays.
+	PrepTicks map[string]int `json:"prep_ticks,omitempty"`
+	Slots     int            `json:"slots,omitempty"`
+	Bays      int            `json:"bays,omitempty"`
 }
 
 // CustomerConfig is a dropoff point that raises orders for the items it
@@ -154,7 +198,7 @@ type CustomerConfig struct {
 
 	// Demands lists the item ids this customer orders. Must be non-empty,
 	// every entry must be declared in Items, and at load time some authored
-	// kitchen must already serve it: a demand added by a later growth stage
+	// kitchen must already serve it: a demand added by a later tier
 	// cannot satisfy that check, so the starting map must cover it.
 	Demands []string `json:"demands"`
 
@@ -232,10 +276,10 @@ type InitialCarConfig struct {
 // Price. Inferring was a trap: a priced class with no grant effect anywhere in
 // the city is advertised in the UI and can never be bought. With this field a
 // map author states the intent, and the content test can verify every gated
-// class actually has a growth stage that grants it.
+// class actually has a tier that grants it.
 //
 //	RequiresGrant=false  buyable with money alone (every shipped class)
-//	RequiresGrant=true   locked until a growth stage grants it
+//	RequiresGrant=true   locked until a tier grants it
 type CarClassConfig struct {
 	// Capacity is the cargo hold in boxes (not orders). Required: positive.
 	// It gates both how much a single order may ask for and how much a car
@@ -256,26 +300,29 @@ type CarClassConfig struct {
 
 	// Price is the purchase price in dollars. Required: non-negative. Zero
 	// means the class is free, but requires_grant can still lock it behind a
-	// growth stage. Suggested: 0 (scooter), 600 (van), 2100 (truck).
+	// tier. Suggested: 0 (scooter), 600 (van), 2100 (truck).
 	Price int `json:"price"`
 
 	// RequiresGrant, when true, means money alone cannot buy this class: a
-	// growth stage with a grant_car_class effect must unlock it first. When
+	// tier with a grant_car_class effect must unlock it first. When
 	// false the class is buyable with money alone. Suggested: false.
 	RequiresGrant bool `json:"requires_grant,omitempty"`
 
-	// UpkeepPerInterval is this class's operating cost per upkeep interval,
-	// charged while it is away from a depot. Zero or negative means "derive
-	// one from Capacity and the map's fleet.upkeep_per_box_per_interval", NOT
-	// "free": there is no per-class way to declare a free class, because
-	// hand-tuned rates that disagree with capacity quietly make one class
-	// strictly worse to own. Any positive value overrides the derivation.
-	// Suggested: 0 (derive).
-	UpkeepPerInterval int `json:"upkeep_per_interval"`
+	// WagePerDay and MaintenancePerDay are non-negative operating costs.
+	// AgingSteps is the positive mileage interval that increases maintenance.
+	// All three are authored explicitly when Economy is present.
+	WagePerDay        int `json:"wage_per_day,omitempty"`
+	MaintenancePerDay int `json:"maintenance_per_day,omitempty"`
+	AgingSteps        int `json:"aging_steps,omitempty"`
+
+	LaneAccess          bool     `json:"lane_access,omitempty"`
+	RestrictedTerrain   []string `json:"restricted_terrain,omitempty"`
+	IgnoresClosures     bool     `json:"ignores_closures,omitempty"`
+	PeakBannedDistricts []string `json:"peak_banned_districts,omitempty"`
 }
 
 // DistrictConfig marks a named region. Hidden districts render as unexplored
-// and are impassable until a growth stage reveals them.
+// and are impassable until a tier reveals them.
 //
 // A district is a set of rectangles, each written [x0,y0,x1,y1] inclusive.
 // Rectangles are used rather than legend characters because terrain chars are
@@ -286,7 +333,7 @@ type DistrictConfig struct {
 	Description string `json:"description"`
 
 	// Hidden makes every tile in Rects start unexplored and impassable until
-	// a growth stage reveals the district. The tiles still exist in Layout;
+	// a tier reveals the district. The tiles still exist in Layout;
 	// hiding is applied on top of the terrain.
 	Hidden bool `json:"hidden"`
 
@@ -295,64 +342,16 @@ type DistrictConfig struct {
 	Rects [][4]int `json:"rects,omitempty"`
 }
 
-// OrdersConfig holds every pacing and economy knob for order spawning.
-// See spawnOrders and the surrounding comments in spawn.go for the gate
-// order these values feed.
+// OrdersConfig holds order-specific timing and economy knobs. Difficulty
+// scaling lives in PressureConfig so these values do not introduce a second
+// progression clock.
 type OrdersConfig struct {
-	// MaxActiveOrders is the hard cap on live orders (pending, assigned and
-	// picked up; done and expired do not count). Required: non-negative.
-	// Zero means NO CAP: the governor's target is the only bound and may grow
-	// without limit through TargetGrowthPer1000Ticks. A positive value is a
-	// hard ceiling that also caps the governor's target. Suggested: 0 for a
-	// map that should keep escalating, or a small number for a fixed-pace map.
-	MaxActiveOrders int `json:"max_active_orders"`
-
-	// TargetOrdersPerCustomer is the queue depth the governor aims for per
-	// visible customer. Demand is anchored to the map's population, not to the
-	// player's fleet: buying cars must not create more work, or the queue
-	// treadmill makes fleet growth unable to catch up. Visible customers are
-	// the ones whose district is revealed; a hidden district contributes
-	// nothing until a growth stage opens it.
-	//
-	// The target is round(visible customers × ratio), floored at 1, then raised
-	// by TargetGrowthPer1000Ticks and finally capped by a positive
-	// MaxActiveOrders. Required: positive. Suggested: 0.75.
-	TargetOrdersPerCustomer float64 `json:"target_orders_per_customer"`
-
-	// TargetGrowthPer1000Ticks adds queue depth as the clock advances, after
-	// the growth schedule and the demand ramp have both run out:
-	//
-	//	target += floor(tick / 1000 * target_growth_per_1000_ticks)
-	//
-	// This is the only unbounded term in the governor, and it is what makes a
-	// long session keep getting harder once the city stops adding customers.
-	// Previously a finished map settled at round(visible × ratio) forever.
-	// Required: non-negative. Zero keeps the old population-only behaviour.
-	// Suggested: 0.5 (one extra standing order every 2000 ticks).
-	TargetGrowthPer1000Ticks float64 `json:"target_growth_per_1000_ticks"`
-
 	// MinSpawnGapTicks is the anti-dead-air floor: when nothing is live and
 	// no car is carrying anything, at least this many ticks must pass since
 	// the last spawn. It is not a gap between ordinary spawns, which are
 	// governed by the customers' own cooldowns. Required: positive.
 	// Suggested: 12.
 	MinSpawnGapTicks int `json:"min_spawn_gap_ticks"`
-
-	// DeadlineSlack multiplies the estimated route length to set the deadline.
-	// At spawn the estimate is first depot → kitchen → customer; assigning a
-	// car re-estimates from the car's position and only ever extends the
-	// deadline. It is the fallback used when DeadlineSlackByChapter is empty:
-	// a non-empty chapter table replaces this value entirely.
-	//
-	// An on-time delivery on the deadline tick still counts as on time.
-	// Required: positive. Suggested: 2.0.
-	DeadlineSlack float64 `json:"deadline_slack"`
-
-	// DeadlineSlackByChapter is the per-chapter version of DeadlineSlack,
-	// indexed by growth stages applied. The last entry is reused for later
-	// chapters. When set it wins over DeadlineSlack. Every entry must be
-	// positive.
-	DeadlineSlackByChapter []float64 `json:"deadline_slack_by_chapter"`
 
 	// RewardBase is the base pay per item id. Every item declared in Items
 	// must have a positive entry; there is no fallback. It doubles as the
@@ -361,7 +360,7 @@ type OrdersConfig struct {
 	RewardBase map[string]int `json:"reward_base"`
 
 	// RewardBulkBase and RewardBulkPerBox shape the affine quantity
-	// multiplier: pay = base × chapter × (RewardBulkBase +
+	// multiplier: pay = base × pressure multiplier × (RewardBulkBase +
 	// RewardBulkPerBox × quantity). The affine shape keeps a full truck a good
 	// job without making bulk strictly better than small runs.
 	//
@@ -384,22 +383,10 @@ type OrdersConfig struct {
 	// estimating a deadline. Required: positive. Suggested: 20.
 	UnreachableLegTicks int64 `json:"unreachable_leg_ticks"`
 
-	// ChapterRewardMultiplier scales pay by chapter (growth stages applied),
-	// reusing the last entry for later chapters. Empty means 1.0 throughout.
-	// Every entry must be positive. Suggested: 1.0 for one chapter.
-	ChapterRewardMultiplier []float64 `json:"chapter_reward_multiplier"`
-
 	// DistanceBonusPerTile is dollars added to the reward per tile of the
 	// kitchen-to-customer route. It is flat per order, not per box, so it only
 	// dominates on long hauls. Required: non-negative. Suggested: 3.
 	DistanceBonusPerTile int `json:"distance_bonus_per_tile"`
-
-	// ExpirePenaltyReputation is the MAXIMUM reputation lost when an order
-	// expires: it applies at standing 1.0 and above, and scales down linearly
-	// below that (see World.ExpirePenalty), so a collapsed fleet can climb back.
-	// Reputation is clamped to [0, max_reputation]. Required: non-negative.
-	// Suggested: 0.10.
-	ExpirePenaltyReputation float64 `json:"expire_penalty_reputation"`
 
 	// LatePayMultiplier is the fraction of the reward paid for a delivery that
 	// lands after the deadline but before the expiry sweep. On-time pay is the
@@ -410,89 +397,246 @@ type OrdersConfig struct {
 	// regardless of every gate, so a player never starts in an empty world.
 	// Zero raises it on the first tick; there is no fallback. Suggested: 0.
 	ForceFirstOrderAtTick int `json:"force_first_order_at_tick"`
-
-	// ReputationPerDelivery is reputation gained per on-time delivery.
-	// Required: non-negative. Suggested: 0.02.
-	ReputationPerDelivery float64 `json:"reputation_per_delivery"`
-
-	// ReputationPerLate is reputation lost per late delivery. Expiry uses
-	// ExpirePenaltyReputation instead. Required: non-negative.
-	// Suggested: 0.05.
-	ReputationPerLate float64 `json:"reputation_per_late"`
-
-	// RampTicks is the session tick at which demand scaling reaches 100%.
-	// Quantity bands and customer cooldowns are percentages of this ramp, not
-	// chapter steps. Required: positive. Suggested: the last growth-stage
-	// tick, or 2400 when the map has no growth.
-	RampTicks int64 `json:"ramp_ticks"`
-
-	// CustomerCooldownMinScale is the fraction of a customer's base cooldown
-	// that remains at 100% ramp. Required: > 0 and <= 1. Suggested: 0.5:
-	// orders arrive twice as often at the end of the ramp as at the start.
-	CustomerCooldownMinScale float64 `json:"customer_cooldown_min_scale"`
-
-	// CooldownDecayPer1000Ticks keeps the arrival rate rising after the ramp
-	// has finished, by shaving ticks off every customer's cooldown:
-	//
-	//	interval -= floor(tick / 1000 * cooldown_decay_per_1000_ticks)
-	//
-	// down to a floor of 1 tick. Target growth alone only deepens the standing
-	// queue; once the player's fleet keeps up, queue depth stops mattering and
-	// the rate of new work is the difficulty. This is that rate knob, and it
-	// has no upper bound other than the 1-tick floor and the engine's
-	// one-order-per-tick spawn loop. Required: non-negative. Zero keeps the
-	// old behaviour where cooldowns stop shrinking at ramp_ticks.
-	// Suggested: 1 (one tick faster every 1000 ticks, reaching the floor at
-	// roughly 30-60k ticks for the shipped intervals).
-	CooldownDecayPer1000Ticks float64 `json:"cooldown_decay_per_1000_ticks"`
-
-	// Quantity bands: how many boxes a customer can ask for. Bands are
-	// filtered by ramp progress and drawn with relative weights. With no bands,
-	// or none eligible, every order is a single box. A band may exceed the
-	// current fleet's largest hold on purpose: the pending oversized order is
-	// the demand signal to upgrade a vehicle.
-	QuantityBands []QuantityBandConfig `json:"quantity_bands,omitempty"`
 }
 
-// QuantityBandConfig is one band of order sizes a customer may ask for.
-//
-// MinSize and MaxSize are inclusive box counts. FromProgress is the ramp
-// fraction (0..1) at which the band reaches its full Weight; EarlyWeight is the
-// share it keeps before that point. Weight is its share relative to the other
-// eligible bands.
-//
-// Bands are NOT filtered by the player's current fleet. A map should be able
-// to offer a thirteen-box job before the player owns a van: the unassignable
-// order is the demand signal that makes upgrading a vehicle a decision rather
-// than an optional luxury. The assign check still refuses to put more boxes in
-// a car than its hold allows, so an oversized order can never corrupt the
-// cargo invariant.
-//
-// EarlyWeight is what keeps every vehicle class in the game at every stage: a
-// band with a positive EarlyWeight stays in the draw from tick 0 at a small
-// share, so a late-game city still asks for scooter- and van-sized hauls, and
-// an early city can occasionally ask for a bigger one. Zero (the default)
-// keeps the original hard gate: the band does not exist until FromProgress.
-type QuantityBandConfig struct {
-	// MinSize is the smallest box count this band can roll.
-	MinSize int `json:"min_size"`
+// ReputationConfig controls rolling district service scores and delivery pay.
+type ReputationConfig struct {
+	Window       int              `json:"window"`
+	GlobalWindow int              `json:"global_window"`
+	InitialRate  float64          `json:"initial_rate"`
+	PayFloor     float64          `json:"pay_floor"`
+	Scores       ReputationScores `json:"scores"`
+}
 
-	// MaxSize is the largest box count, inclusive.
-	MaxSize int `json:"max_size"`
+// ReputationScores assigns a service score to every terminal order outcome.
+type ReputationScores struct {
+	OnTime   float64 `json:"on_time"`
+	Late     float64 `json:"late"`
+	Declined float64 `json:"declined"`
+	Expired  float64 `json:"expired"`
+	Spoiled  float64 `json:"spoiled"`
+}
 
-	// FromProgress is the ramp fraction (0..1) at which this band starts using
-	// its full Weight. It is progress through RampTicks, not a chapter count.
-	FromProgress float64 `json:"from_progress,omitempty"`
+// CalendarConfig defines a repeating day with linearly interpolated demand.
+type CalendarConfig struct {
+	DayTicks    int64        `json:"day_ticks"`
+	DemandCurve [][2]float64 `json:"demand_curve"`
+	// Zero selects the default threshold of 2.
+	PeakThreshold float64 `json:"peak_threshold,omitempty"`
+}
 
-	// EarlyWeight is this band's relative share before FromProgress. Zero keeps
-	// the band out of the draw until FromProgress; a positive value makes the
-	// band available from tick 0 at that reduced weight. Required:
-	// non-negative. Suggested: 1-3 for bands that should always exist.
-	EarlyWeight int `json:"early_weight,omitempty"`
+// SatisfactionConfig governs customer relationships. Omitting the block keeps
+// legacy demand and delivery pay unchanged.
+type SatisfactionConfig struct {
+	// Start is the initial score and drift target, strictly between 0 and 100.
+	// Suggested: 60.
+	Start float64 `json:"start"`
 
-	// Weight is a relative share, not a percentage, so the bands need not sum
-	// to anything. Required: positive. Suggested: 30-40 per band.
-	Weight int `json:"weight"`
+	// Outcome deltas must be finite: OnTime is non-negative, all others
+	// non-positive. Suggested: +4, -6, -15, -5 and -15.
+	OnTime   float64 `json:"on_time"`
+	Late     float64 `json:"late"`
+	Expired  float64 `json:"expired"`
+	Declined float64 `json:"declined"`
+	Spoiled  float64 `json:"spoiled"`
+
+	// DriftEveryTicks is the positive interval for moving one point toward
+	// Start. Suggested: 120.
+	DriftEveryTicks int64 `json:"drift_every_ticks"`
+
+	// FrequencyAtZero and FrequencyAt100 multiply the customer cooldown at
+	// scores 0 and 100, with multiplier 1 at Start. Both must be finite and
+	// positive. Suggested: 1.6 and 0.7.
+	FrequencyAtZero float64 `json:"frequency_at_zero"`
+	FrequencyAt100  float64 `json:"frequency_at_100"`
+
+	// TipMax is the maximum on-time tip as a reward fraction, in [0,1].
+	// Suggested: 0.25.
+	TipMax float64 `json:"tip_max"`
+
+	// ChurnBelow is the score below which orders stop, in [0,Start).
+	// ChurnTicks is the positive time before automatic return.
+	// Suggested: 15 and 1200.
+	ChurnBelow float64 `json:"churn_below"`
+	ChurnTicks int64   `json:"churn_ticks"`
+
+	// ReturnSatisfaction is the score after automatic return or win-back,
+	// in [ChurnBelow,100]. Suggested: 40.
+	ReturnSatisfaction float64 `json:"return_satisfaction"`
+
+	// WinBackPrice is the non-negative cost of returning immediately.
+	// Suggested: 150.
+	WinBackPrice int `json:"win_back_price"`
+}
+
+// Curve is a linear pressure response bounded at both ends.
+type Curve struct {
+	Base float64 `json:"base"`
+	PerP float64 `json:"per_p"`
+	Min  float64 `json:"min"`
+	Max  float64 `json:"max"`
+}
+
+func (c Curve) At(p float64) float64 {
+	return min(max(c.Base+c.PerP*p, c.Min), c.Max)
+}
+
+// PressureConfig combines the tier's pull with the clock's push.
+type PressureConfig struct {
+	// AlphaPerMonth is the additional pressure per month spent in one tier.
+	// Required: finite and non-negative. Suggested: 0.15.
+	AlphaPerMonth float64 `json:"alpha_per_month"`
+	// MaxSpawnsPerTick bounds the work raised in one tick, not the live queue.
+	// Required: positive. Suggested: 3.
+	MaxSpawnsPerTick int          `json:"max_spawns_per_tick"`
+	Curves           CurvesConfig `json:"curves"`
+}
+
+// CurvesConfig uses named fields so hot paths need no string lookup.
+// To add a curve, add its field, required decode entry, loader validation and
+// testconfig default, then migrate documents to provide its authored value.
+type CurvesConfig struct {
+	TargetPerCustomer Curve `json:"target_per_customer"`
+	CooldownScale     Curve `json:"cooldown_scale"`
+	DeadlineSlack     Curve `json:"deadline_slack"`
+	RewardMultiplier  Curve `json:"reward_multiplier"`
+	CostMultiplier    Curve `json:"cost_multiplier"`
+	DisruptionRate    Curve `json:"disruption_rate"`
+
+	// Go struct literals already supply every field. JSON needs presence bits
+	// because an explicitly authored all-zero curve is valid.
+	missing uint8
+}
+
+const allPressureCurves uint8 = 1<<6 - 1
+
+func (c *CurvesConfig) UnmarshalJSON(raw []byte) error {
+	var fields struct {
+		TargetPerCustomer *Curve `json:"target_per_customer"`
+		CooldownScale     *Curve `json:"cooldown_scale"`
+		DeadlineSlack     *Curve `json:"deadline_slack"`
+		RewardMultiplier  *Curve `json:"reward_multiplier"`
+		CostMultiplier    *Curve `json:"cost_multiplier"`
+		DisruptionRate    *Curve `json:"disruption_rate"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&fields); err != nil {
+		return err
+	}
+	*c = CurvesConfig{missing: allPressureCurves}
+	for i, field := range []struct {
+		src *Curve
+		dst *Curve
+	}{
+		{fields.TargetPerCustomer, &c.TargetPerCustomer},
+		{fields.CooldownScale, &c.CooldownScale},
+		{fields.DeadlineSlack, &c.DeadlineSlack},
+		{fields.RewardMultiplier, &c.RewardMultiplier},
+		{fields.CostMultiplier, &c.CostMultiplier},
+		{fields.DisruptionRate, &c.DisruptionRate},
+	} {
+		if field.src != nil {
+			*field.dst = *field.src
+			c.missing &^= 1 << i
+		}
+	}
+	return nil
+}
+
+// OrderKindConfig defines one kind's eligibility, size and reward distribution.
+type OrderKindConfig struct {
+	Mechanic     Mechanic `json:"mechanic,omitempty"`
+	Weight       Curve    `json:"weight"`
+	MinSize      int      `json:"min_size"`
+	MaxSize      int      `json:"max_size"`
+	SizeByP      *Curve   `json:"size_by_p,omitempty"`
+	DeadlineMult float64  `json:"deadline_mult"`
+	PayMult      float64  `json:"pay_mult"`
+	// Keep explicit zeroes when custom cities are serialized: active kinds
+	// require their lifecycle knobs to be present on the next strict decode.
+	MinDistrictRate  float64 `json:"min_district_rate"`
+	MinSatisfaction  float64 `json:"min_satisfaction"`
+	LatePenaltyExtra float64 `json:"late_penalty_extra"`
+	OnTimeBonus      float64 `json:"on_time_bonus"`
+	ExpirePenalty    float64 `json:"expire_penalty"`
+	MaxOpen          int     `json:"max_open"`
+	MaxCargoTicks    int     `json:"max_cargo_ticks"`
+	LeadMin          int     `json:"lead_min"`
+	LeadMax          int     `json:"lead_max"`
+	WindowTicks      int     `json:"window_ticks"`
+	DropsMin         int     `json:"drops_min"`
+	DropsMax         int     `json:"drops_max"`
+	BonusShare       float64 `json:"bonus_share"`
+
+	missing []string
+}
+
+// CreditConfig sets the tier-scaled credit line and monthly interest rate.
+type CreditConfig struct {
+	CreditBase    int     `json:"credit_base"`
+	CreditPerTier int     `json:"credit_per_tier"`
+	InterestRate  float64 `json:"interest_rate"`
+
+	missing []string
+}
+
+// AutomationConfig prices purchased planning and optional dispatcher rules.
+type AutomationConfig struct {
+	RoutePlannerPrice  int     `json:"route_planner_price"`
+	RoutePlannerPerDay int     `json:"route_planner_per_day"`
+	RechargeTo         float64 `json:"recharge_to"`
+	IdleReturnDepot    bool    `json:"idle_return_depot"`
+	ChargeMargin       int     `json:"charge_margin"`
+	DispatcherPrice    int     `json:"dispatcher_price,omitempty"`
+	DispatcherPerDay   int     `json:"dispatcher_per_day,omitempty"`
+	MaxRules           int     `json:"max_rules,omitempty"`
+
+	missing []string
+}
+
+// ProceduralConfig defines deterministic districts beyond the authored ladder.
+type ProceduralConfig struct {
+	ChunkSize         int                       `json:"chunk_size"`
+	ChunksPerTier     int                       `json:"chunks_per_tier"`
+	LicenseBase       int                       `json:"license_base"`
+	LicenseGrowth     float64                   `json:"license_growth"`
+	MinTicksInTier    int64                     `json:"min_ticks_in_tier"`
+	CouncilGraceTicks int64                     `json:"council_grace_ticks"`
+	ForcedFeeShare    float64                   `json:"forced_fee_share"`
+	Customers         ProceduralCustomersConfig `json:"customers"`
+	Kitchens          ProceduralKitchensConfig  `json:"kitchens"`
+	Chargers          ProceduralChargersConfig  `json:"chargers"`
+	WaterFromTier     int                       `json:"water_from_tier"`
+	MaxAttempts       int                       `json:"max_attempts"`
+
+	missing []string
+}
+
+type ProceduralCustomersConfig struct {
+	Min         int   `json:"min"`
+	Max         int   `json:"max"`
+	IntervalMin int64 `json:"interval_min"`
+	IntervalMax int64 `json:"interval_max"`
+	Jitter      int64 `json:"jitter"`
+
+	missing []string
+}
+
+type ProceduralKitchensConfig struct {
+	Min     int `json:"min"`
+	Max     int `json:"max"`
+	MenuMin int `json:"menu_min"`
+	MenuMax int `json:"menu_max"`
+
+	missing []string
+}
+
+type ProceduralChargersConfig struct {
+	Min int `json:"min"`
+	Max int `json:"max"`
+
+	missing []string
 }
 
 // ChargingConfig is how fast batteries refill, per vehicle charge source.
@@ -517,65 +661,31 @@ type ChargingConfig struct {
 	// suggested: 1. A charger may override it with its own price_per_tick.
 	// Depots are always free: they are the home base, not a service station.
 	ChargerPricePerTick int `json:"charger_price_per_tick"`
-
-	// ChargerPurchasePrice is what a player pays to buy and place a charger
-	// with the buyCharger mutation. Non-negative; zero makes it free.
-	// Suggested: 150.
-	ChargerPurchasePrice int `json:"charger_purchase_price"`
-
-	// MaxPurchasedChargers caps how many chargers a player may buy in one
-	// session. Non-negative; zero (also the value when omitted) disables
-	// buying chargers on this map. Suggested: 6.
-	MaxPurchasedChargers int `json:"max_purchased_chargers"`
 }
 
-// FleetConfig is the running cost of owning more vehicles than you drive.
-//
-// The cost applies to cars that are NOT parked on a depot tile. That is a
-// deliberate choice over "idle cars cost money": the engine has no sell or
-// scrap action, so a per-tick charge on an unsellable asset is an unrecoverable
-// mistake for the player, with no exit. Parking is the exit, and it needs no new
-// verb: depots accept any number of cars, so a car is always somewhere to park.
-//
-// The block is required (CityConfig.Fleet is a pointer) so a map cannot omit
-// its upkeep choice by accident. Set UpkeepIntervalTicks to 0 to disable upkeep
-// explicitly; any positive interval charges once per that many ticks.
-//
-// Rates are charged every UpkeepIntervalTicks rather than every tick on purpose.
-// Gross income on the shipped map is roughly $3.50 per car-tick, so an
-// integer-dollars-per-tick charge has no usable setting: $1/tick is ~29% of one
-// car's revenue and $0 is nothing at all. A per-interval charge recovers the
-// tuning room the integer floor throws away. Suggested: 120.
+// EconomyConfig defines operating costs and mileage-based vehicle resale.
+// Omitting the block keeps operating costs disabled in legacy cities.
+type EconomyConfig struct {
+	// ParkedWageShare is the wage fraction paid at a depot, in [0, 1].
+	ParkedWageShare float64 `json:"parked_wage_share"`
+
+	// Rent is charged monthly for depots beyond the first and placed chargers.
+	DepotRentPerMonth   int `json:"depot_rent_per_month"`
+	ChargerRentPerMonth int `json:"charger_rent_per_month"`
+
+	// ResaleShare scales paid price; ResaleFloor bounds the remaining mileage
+	// factor. Both are fractions in [0, 1]. ResaleLifeFactor must be positive.
+	ResaleShare      float64 `json:"resale_share"`
+	ResaleFloor      float64 `json:"resale_floor"`
+	ResaleLifeFactor float64 `json:"resale_life_factor"`
+
+	// BillingDayTicks is required whenever calendar can be locked or absent.
+	// The selected billing day must divide ticks_per_month exactly.
+	BillingDayTicks int64 `json:"billing_day_ticks,omitempty"`
+}
+
+// FleetConfig holds towing fees independently of optional operating costs.
 type FleetConfig struct {
-	// UpkeepIntervalTicks is how many ticks pass between upkeep charges.
-	// Required field: 0 disables upkeep, a negative value is rejected.
-	// Suggested: 120.
-	UpkeepIntervalTicks int `json:"upkeep_interval_ticks"`
-
-	// DefaultUpkeepPerInterval is the charge only for a class that has no
-	// capacity to derive one from (Capacity <= 0) and declares no
-	// upkeep_per_interval of its own. It does not override the derivation.
-	// Required: non-negative. Suggested: 1.
-	DefaultUpkeepPerInterval int `json:"default_upkeep_per_interval"`
-
-	// UpkeepBoxDivisor is the number of cargo boxes per unit of the
-	// capacity-derived rate: a class's charge is
-	// Capacity*UpkeepPerBoxPerInterval/UpkeepBoxDivisor in integer
-	// arithmetic, floored at 1. Required: positive. Suggested: 4, which makes
-	// a capacity-4 scooter pay $1 and a capacity-40 truck pay $10 per interval
-	// with UpkeepPerBoxPerInterval=1.
-	UpkeepBoxDivisor int `json:"upkeep_box_divisor"`
-
-	// UpkeepPerBoxPerInterval scales the capacity-derived rate. Scaling by
-	// capacity rather than hand-tuning each class keeps the rate proportional
-	// to the revenue headroom the class actually has, so a new class cannot be
-	// added with a rate that contradicts its own hold size. Required:
-	// non-negative. Suggested: 1.
-	//
-	// WARNING: this knob has a measured collapse threshold, not a smooth curve.
-	// See the long comment in fleet.go before raising it.
-	UpkeepPerBoxPerInterval int `json:"upkeep_per_box_per_interval"`
-
 	// TowFeePerTile is dollars per tile of route distance between the car and
 	// the depot it is towed to. Required: non-negative. Suggested: 2. Zero
 	// (with a zero minimum) makes towing free.
@@ -587,32 +697,54 @@ type FleetConfig struct {
 	TowFeeMin int `json:"tow_fee_min"`
 }
 
-// GrowthConfig is one scheduled expansion of the city. Stages fire in file
-// order as the clock reaches Tick; each applies at most once per session.
+// TierConfig is one rung of the progression ladder.
 //
-// Tick is absolute session time (0 is session start), so a 240-tick stage is
-// four minutes into a 1x game and one minute at 4x. The schedule is content,
-// not a rule: a map can expand fast and hard or slowly, and a replay of the
-// same seed always sees the same city at the same tick.
-type GrowthConfig struct {
+// The player PULLS a tier by buying its licence once Requires is met; the
+// council PUSHES it when the requirements have been met for CouncilGraceTicks
+// and the player still has not bought it, charging ForcedFeeShare of the
+// licence (the fee may drive money negative). Tier 0 must be free, have no
+// requirements and applies at tick 0.
+type TierConfig struct {
 	// ID is a stable identifier used by saves, events and the API.
 	ID string `json:"id"`
 
-	// Tick is the session tick at or after which this stage applies.
-	Tick int64 `json:"tick"`
-
-	// Title is display text for the growth timeline.
-	Title string `json:"title"`
-
-	// Description is display text: what the city gains at this stage.
+	// Title and Description are display text.
+	Title       string `json:"title"`
 	Description string `json:"description"`
+
+	// LicensePrice is what BuyTier charges, in dollars. Required:
+	// non-negative; 0 for tier 0.
+	LicensePrice int `json:"license_price"`
+
+	// Requires gates both BuyTier and the council clock.
+	Requires TierRequires `json:"requires"`
+
+	// CouncilGraceTicks is how long the tier may sit eligible before the
+	// council applies it. 0 means the council never forces it.
+	CouncilGraceTicks int64 `json:"council_grace_ticks"`
+
+	// ForcedFeeShare is the share of LicensePrice the council charges when it
+	// forces the tier, in [0,1].
+	ForcedFeeShare float64 `json:"forced_fee_share"`
 
 	// Effects are applied in order and atomically: if any effect fails, or
 	// would strand a kitchen or customer, none of them land.
-	Effects []GrowthEffect `json:"effects"`
+	Effects []TierEffect `json:"effects"`
+
+	// Unlocks names the mechanics (World.Unlocked) this tier enables. Each
+	// must be a known Mechanic.
+	Unlocks []string `json:"unlocks"`
 }
 
-// GrowthEffect is one atomic change a growth stage makes to the world. The Type
+// TierRequires are the conditions that make a tier eligible. A zero field is
+// not a condition.
+type TierRequires struct {
+	MinTick       int64   `json:"min_tick,omitempty"`
+	MinDeliveries int     `json:"min_deliveries,omitempty"`
+	MinReputation float64 `json:"min_reputation,omitempty"`
+}
+
+// TierEffect is one atomic change a tier makes to the world. The Type
 // selects which fields are meaningful; see applyEffect for the vocabulary.
 //
 //	build_bridge, pave_road   Tiles
@@ -624,11 +756,11 @@ type GrowthConfig struct {
 //	upgrade_depot             DepotID, Charge
 //	grant_car_class           Class
 //	grant_money               Amount
-//	grant_reputation          Rep
+//	grow_grid                 Width, Height (only grows; new cells are hidden buildings)
 //
-// The geographic effects mutate the City. The three grant effects are no-ops
-// there and are applied by World.applyGrowth after the city effects succeed.
-type GrowthEffect struct {
+// The geographic effects mutate the City. The two grant effects are no-ops
+// there and are applied by World.applyTier after the city effects succeed.
+type TierEffect struct {
 	// Type is one of the effect names listed above. Unknown types fail the
 	// whole stage.
 	Type string `json:"type"`
@@ -660,8 +792,11 @@ type GrowthEffect struct {
 	// lifetime MoneyEarned.
 	Amount int `json:"amount,omitempty"`
 
-	// Rep is reputation granted by grant_reputation, clamped to [0,5].
-	Rep float64 `json:"reputation,omitempty"`
+	// Width and Height are the new grid size for grow_grid. The grid only
+	// grows: a dimension smaller than the current one fails the stage, and
+	// zero keeps the current value. New cells are hidden building tiles.
+	Width  int `json:"width,omitempty"`
+	Height int `json:"height,omitempty"`
 }
 
 // TileWrite is one terrain change: put Terrain at (X,Y).
@@ -674,7 +809,7 @@ type TileWrite struct {
 
 	// Terrain is one of the eight terrain names (water, building, road,
 	// ground, depot, charger, kitchen, house). An unknown name fails the
-	// growth stage.
+	// tier.
 	Terrain string `json:"terrain"`
 }
 
@@ -690,5 +825,5 @@ const (
 	EffectUpgradeDepot   = "upgrade_depot"
 	EffectGrantCarClass  = "grant_car_class"
 	EffectGrantMoney     = "grant_money"
-	EffectGrantRep       = "grant_reputation"
+	EffectGrowGrid       = "grow_grid"
 )

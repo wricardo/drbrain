@@ -16,6 +16,7 @@ const STYLES: Record<string, GlyphStyle> = {
 	'#': { cls: 'bg-[var(--color-water)]', label: 'Water — impassable', passable: false },
 	B: { cls: 'bg-[var(--color-building)]', label: 'Building — impassable', passable: false },
 	'.': { cls: 'bg-[var(--color-road)]', label: 'Road', passable: true },
+	L: { cls: 'bg-teal-100 text-teal-900', label: 'Bike lane — requires a vehicle with lane access', passable: true },
 	',': { cls: 'bg-[var(--color-ground)]', label: 'Ground — costs 2 battery', passable: true },
 	X: { cls: 'bg-[var(--color-warn)]/40', label: 'Street works — closed for now', passable: false },
 	D: { cls: 'bg-[var(--color-depot)]', label: 'Depot — parks and recharges fast', passable: true },

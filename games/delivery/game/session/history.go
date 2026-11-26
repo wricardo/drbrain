@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/wricardo/drbrain/games/delivery/game/engine"
+	"github.com/wricardo/drbrain/platform/sessionstore"
 )
 
 // historyTimeout bounds one projection transaction. Saves already have a
@@ -41,6 +42,15 @@ type historySnapshot struct {
 	Tick       int64
 	Money      int
 	Reputation float64
+	DisplayName string
+	SavedAt     time.Time
+	Mode        engine.Mode
+	Seed        uint64
+	Tier        int
+	Score       int
+	RunOver     bool
+	EndReason   string
+	EndTick     int64
 
 	// Cash is the batch to insert. Entries already projected are omitted.
 	Cash []engine.CashEntry
@@ -55,6 +65,19 @@ type historySnapshot struct {
 }
 
 func (h *historyWriter) Project(ctx context.Context, s historySnapshot) error {
+	mode := s.Mode
+	if mode == "" {
+		mode = engine.ModeStandard
+	}
+	var savedAt *int64
+	if !s.SavedAt.IsZero() {
+		value := s.SavedAt.UnixNano()
+		savedAt = &value
+	}
+	var endTick *int64
+	if s.RunOver {
+		endTick = &s.EndTick
+	}
 	ctx, cancel := context.WithTimeout(ctx, historyTimeout)
 	defer cancel()
 
@@ -66,21 +89,35 @@ func (h *historyWriter) Project(ctx context.Context, s historySnapshot) error {
 
 	if _, err := tx.Exec(ctx, `
 INSERT INTO delivery_sessions
-    (id, city_id, account_id, created_at, tick, money, reputation, last_cash_seq, last_reputation_seq, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
+    (id, city_id, account_id, created_at, tick, money, reputation, last_cash_seq, last_reputation_seq,
+     display_name, mode, seed, tier, score, run_over, end_reason, end_tick, projection_saved_at_ns, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, now())
 ON CONFLICT (id) DO UPDATE SET
     city_id       = EXCLUDED.city_id,
     account_id    = EXCLUDED.account_id,
-    tick          = GREATEST(delivery_sessions.tick, EXCLUDED.tick),
-    money         = CASE WHEN EXCLUDED.tick >= delivery_sessions.tick
-                         THEN EXCLUDED.money ELSE delivery_sessions.money END,
-    reputation    = CASE WHEN EXCLUDED.tick >= delivery_sessions.tick
-                         THEN EXCLUDED.reputation ELSE delivery_sessions.reputation END,
+    tick          = EXCLUDED.tick,
+    money         = EXCLUDED.money,
+    reputation    = EXCLUDED.reputation,
     last_cash_seq = GREATEST(delivery_sessions.last_cash_seq, EXCLUDED.last_cash_seq),
     last_reputation_seq = GREATEST(delivery_sessions.last_reputation_seq, EXCLUDED.last_reputation_seq),
-    updated_at    = now()`,
+    display_name  = EXCLUDED.display_name,
+    mode          = EXCLUDED.mode,
+    seed          = EXCLUDED.seed,
+    tier          = EXCLUDED.tier,
+    score         = EXCLUDED.score,
+    run_over      = EXCLUDED.run_over,
+    end_reason    = EXCLUDED.end_reason,
+    end_tick      = EXCLUDED.end_tick,
+    projection_saved_at_ns = EXCLUDED.projection_saved_at_ns,
+    updated_at    = now()
+WHERE (NOT delivery_sessions.run_over OR EXCLUDED.run_over)
+  AND (EXCLUDED.projection_saved_at_ns >= delivery_sessions.projection_saved_at_ns
+       OR (delivery_sessions.projection_saved_at_ns IS NULL AND EXCLUDED.projection_saved_at_ns IS NOT NULL)
+       OR (delivery_sessions.projection_saved_at_ns IS NULL AND EXCLUDED.projection_saved_at_ns IS NULL
+           AND EXCLUDED.tick >= delivery_sessions.tick))`,
 		s.ID, s.CityID, s.AccountID, s.CreatedAt, s.Tick, s.Money, s.Reputation,
-		s.LastCashSeq, s.LastReputationSeq,
+		s.LastCashSeq, s.LastReputationSeq, s.DisplayName, string(mode), int64(s.Seed),
+		s.Tier, s.Score, s.RunOver, s.EndReason, endTick, savedAt,
 	); err != nil {
 		return fmt.Errorf("history: upsert session %s: %w", s.ID, err)
 	}
@@ -124,8 +161,8 @@ ON CONFLICT (session_id, seq) DO NOTHING`,
 			batch.Queue(`
 INSERT INTO delivery_order_history
     (session_id, order_id, item, quantity, kitchen_id, customer_id, assigned_car,
-     state, created_tick, deadline_tick, delivered_tick, reward, penalty, paid, late, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now())
+     state, created_tick, deadline_tick, delivered_tick, reward, penalty, paid, late, spoil_tick, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, now())
 ON CONFLICT (session_id, order_id) DO UPDATE SET
     item           = EXCLUDED.item,
     quantity       = EXCLUDED.quantity,
@@ -140,12 +177,13 @@ ON CONFLICT (session_id, order_id) DO UPDATE SET
     penalty        = EXCLUDED.penalty,
     paid           = EXCLUDED.paid,
     late           = EXCLUDED.late,
+    spoil_tick     = EXCLUDED.spoil_tick,
     updated_at     = now()
-WHERE delivery_order_history.state NOT IN ('done', 'expired')
+WHERE delivery_order_history.state NOT IN ('done', 'expired', 'declined', 'spoiled')
    OR EXCLUDED.state = delivery_order_history.state`,
 				s.ID, o.ID, o.Item, o.Boxes(), o.KitchenID, o.CustomerID, o.AssignedCar,
 				string(o.State), o.CreatedTick, o.DeadlineTick, o.DeliveredTick,
-				o.Reward, o.Penalty, o.Paid, o.Late,
+				o.Reward, o.Penalty, o.Paid, o.Late, o.SpoilTick,
 			)
 		}
 		if err := tx.SendBatch(ctx, batch).Close(); err != nil {
@@ -185,7 +223,7 @@ func (h *historyWriter) loadState(ctx context.Context, id string) (int, int, map
 
 	rows, err := h.pool.Query(ctx, `
 SELECT order_id, item, quantity, kitchen_id, customer_id, assigned_car, state,
-       created_tick, deadline_tick, delivered_tick, reward, penalty, paid, late
+       created_tick, deadline_tick, delivered_tick, reward, penalty, paid, late, spoil_tick
 FROM delivery_order_history
 WHERE session_id = $1`, id)
 	if err != nil {
@@ -200,7 +238,7 @@ WHERE session_id = $1`, id)
 		if err := rows.Scan(
 			&orderID, &sig.Item, &sig.Quantity, &sig.KitchenID, &sig.CustomerID,
 			&sig.AssignedCar, &sig.State, &sig.CreatedTick, &sig.DeadlineTick,
-			&sig.DeliveredTick, &sig.Reward, &sig.Penalty, &sig.Paid, &sig.Late,
+			&sig.DeliveredTick, &sig.Reward, &sig.Penalty, &sig.Paid, &sig.Late, &sig.SpoilTick,
 		); err != nil {
 			return 0, 0, nil, fmt.Errorf("history: scan order %s: %w", id, err)
 		}
@@ -225,6 +263,7 @@ type orderSignature struct {
 	CreatedTick   int64
 	DeadlineTick  int64
 	DeliveredTick int64
+	SpoilTick     int64
 	Reward        int
 	Penalty       int
 	Paid          int
@@ -242,6 +281,7 @@ func orderSignatureOf(o *engine.Order) orderSignature {
 		CreatedTick:   o.CreatedTick,
 		DeadlineTick:  o.DeadlineTick,
 		DeliveredTick: o.DeliveredTick,
+		SpoilTick:     o.SpoilTick,
 		Reward:        o.Reward,
 		Penalty:       o.Penalty,
 		Paid:          o.Paid,
@@ -313,6 +353,15 @@ func (s *Session) projectHistory(data persisted) {
 		Tick:              data.World.Tick,
 		Money:             data.World.Ledger.Money,
 		Reputation:        data.World.Ledger.Reputation,
+		DisplayName:       data.DisplayName,
+		SavedAt:           data.SavedAt,
+		Mode:              data.World.Mode,
+		Seed:              data.World.Seed,
+		Tier:              data.Tier,
+		Score:             data.Score,
+		RunOver:           data.World.RunOver,
+		EndReason:         data.World.EndReason,
+		EndTick:           data.World.EndTick,
 		Cash:              newCash,
 		LastCashSeq:       lastSeq,
 		ReputationEntries: newReputation,
@@ -338,6 +387,9 @@ func (s *Session) projectHistory(data persisted) {
 type BackfillOptions struct {
 	// DryRun decodes and validates every delivery save without writing.
 	DryRun bool
+	// Catalog uses the normal session-load path only for old unfinished saves
+	// that predate captured scores; their original config was not embedded.
+	Catalog CityCatalog
 }
 
 const (
@@ -421,10 +473,10 @@ ORDER BY id`)
 	var written int
 	var errs []error
 	for _, id := range ids {
-		var payload []byte
+		var payload, metaJSON []byte
 		if err := pool.QueryRow(ctx,
-			`SELECT payload FROM platform_sessions WHERE id = $1`, id,
-		).Scan(&payload); err != nil {
+			`SELECT payload, meta FROM platform_sessions WHERE id = $1`, id,
+		).Scan(&payload, &metaJSON); err != nil {
 			errs = append(errs, fmt.Errorf("backfill %s: read payload: %w", id, err))
 			continue
 		}
@@ -437,6 +489,20 @@ ORDER BY id`)
 			continue
 		}
 
+		var meta sessionstore.Meta
+		if err := json.Unmarshal(metaJSON, &meta); err != nil {
+			errs = append(errs, fmt.Errorf("backfill %s: decode metadata: %w", id, err))
+			continue
+		}
+		score, tier, err := backfillRunScore(p, opts.Catalog)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("backfill %s: score: %w", id, err))
+			continue
+		}
+		savedAt := p.SavedAt
+		if savedAt.IsZero() {
+			savedAt = meta.LastActionAt
+		}
 		cityID := p.CityID
 		if cityID == "" {
 			cityID = legacyCityFileBase(p.CityFile)
@@ -465,6 +531,15 @@ ORDER BY id`)
 			Tick:              p.World.Tick,
 			Money:             p.World.Ledger.Money,
 			Reputation:        p.World.Ledger.Reputation,
+			DisplayName:       p.DisplayName,
+			SavedAt:           savedAt,
+			Mode:              p.World.Mode,
+			Seed:              p.World.Seed,
+			Tier:              tier,
+			Score:             score,
+			RunOver:           p.World.RunOver,
+			EndReason:         p.World.EndReason,
+			EndTick:           p.World.EndTick,
 			Cash:              p.World.Ledger.Cash,
 			LastCashSeq:       lastSeq,
 			ReputationEntries: p.World.Ledger.ReputationEntries,

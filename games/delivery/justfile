@@ -22,3 +22,7 @@ sim *args:
 # Run the planning driver (the ceiling to read the sim against)
 perfect *args:
     go run ./cmd/drbrain perfect {{args}}
+
+# Per-month balance report over many seeds (the evidence format for tuning)
+escalation *args:
+    go run ./cmd/drbrain escalation {{args}}

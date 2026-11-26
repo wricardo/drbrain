@@ -91,47 +91,34 @@ func TestCashLedgerLateDeliveryIsItsOwnKind(t *testing.T) {
 	checkCashChain(t, w)
 }
 
-// TestCashLedgerUpkeepIsPerCarAndParkedIsFree proves the cost is attributed to
-// the car that incurred it and that parking produces no statement row.
-func TestCashLedgerUpkeepIsPerCarAndParkedIsFree(t *testing.T) {
-	w := fleetWorld(t, 10)
+func TestCashLedgerWagesArePerCarAndParkingReducesThem(t *testing.T) {
+	w := economyWorld(t, 10)
 	car := w.Cars[0]
 	w.Ledger.Money = 100
-	car.Pos = Position{4, 1} // off the depot, so the interval bills it
-
-	for range 10 {
-		w.AdvanceNoPause()
-	}
-	if len(w.Ledger.Cash) != 1 {
-		t.Fatalf("cash entries = %d, want one upkeep row: %+v", len(w.Ledger.Cash), w.Ledger.Cash)
-	}
+	car.Pos = Position{4, 1}
+	w.Tick = 10
+	w.billEconomy()
 	e := w.Ledger.Cash[0]
-	if e.Kind != CashUpkeep || e.Amount != -1 || e.Balance != 99 {
-		t.Errorf("upkeep entry = %+v, want -1 with balance 99", e)
+	if e.Kind != CashWage || e.Amount != -4 || e.Balance != 96 || e.CarID != car.ID || e.CarName != car.Name {
+		t.Fatalf("wage entry = %+v", e)
 	}
-	if e.CarID != car.ID || e.CarName != car.Name {
-		t.Errorf("upkeep car = %q/%q, want %q/%q", e.CarID, e.CarName, car.ID, car.Name)
-	}
-
-	car.Pos = Position{1, 1} // back on the depot
-	for range 10 {
-		w.AdvanceNoPause()
-	}
-	if len(w.Ledger.Cash) != 1 {
-		t.Fatalf("parked car added a cash row: %+v", w.Ledger.Cash)
+	car.Pos = Position{1, 1}
+	w.Tick = 20
+	w.billEconomy()
+	e = w.Ledger.Cash[1]
+	if e.Kind != CashWage || e.Amount != -1 || e.Balance != 95 {
+		t.Fatalf("parked wage entry = %+v", e)
 	}
 	checkCashChain(t, w)
 }
 
-// TestCashLedgerUpkeepSplitsAcrossCarsTaggedPerVehicle is the "per car" half
-// of a fleet bill: two cars away from the depot produce two rows, each tagged
-// to its own vehicle.
-func TestCashLedgerUpkeepSplitsAcrossCarsTaggedPerVehicle(t *testing.T) {
-	w := fleetWorld(t, 10)
+// A daily wage bill retains attribution for every owned car.
+func TestCashLedgerWagesSplitAcrossCarsTaggedPerVehicle(t *testing.T) {
+	w := economyWorld(t, 10)
 	scooter := w.Cars[0]
 	scooter.Pos = Position{4, 1}
 	van, err := NewCar("van_1", "V", "van", Position{5, 1}, map[string]CarClassConfig{
-		"van": {Capacity: 3, MaxBattery: 20, StepCost: 1},
+		"van": {Capacity: 3, MaxBattery: 20, StepCost: 1, WagePerDay: 12, MaintenancePerDay: 2, AgingSteps: 100},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -139,17 +126,16 @@ func TestCashLedgerUpkeepSplitsAcrossCarsTaggedPerVehicle(t *testing.T) {
 	w.Cars = append(w.Cars, van)
 	w.Ledger.Money = 100
 
-	for range 10 {
-		w.AdvanceNoPause()
-	}
+	w.Tick = 10
+	w.billEconomy()
 	if len(w.Ledger.Cash) != 2 {
 		t.Fatalf("cash entries = %d, want one per car: %+v", len(w.Ledger.Cash), w.Ledger.Cash)
 	}
-	if got := w.Ledger.Cash[0]; got.CarID != scooter.ID || got.Amount != -1 {
-		t.Errorf("first row = %+v, want scooter -1", got)
+	if got := w.Ledger.Cash[0]; got.CarID != scooter.ID || got.Amount != -4 {
+		t.Errorf("first row = %+v, want scooter -4", got)
 	}
-	if got := w.Ledger.Cash[1]; got.CarID != van.ID || got.Amount != -3 {
-		t.Errorf("second row = %+v, want van -3", got)
+	if got := w.Ledger.Cash[1]; got.CarID != van.ID || got.Amount != -12 {
+		t.Errorf("second row = %+v, want van -12", got)
 	}
 	checkCashChain(t, w)
 }
@@ -158,7 +144,7 @@ func TestCashLedgerUpkeepSplitsAcrossCarsTaggedPerVehicle(t *testing.T) {
 // statement level: a $25+ tow against $5 moves $5 and says so, so the balance
 // column still adds up.
 func TestCashLedgerTowRecordsTheChargedNotTheBilledAmount(t *testing.T) {
-	w := fleetWorld(t, 10)
+	w := economyWorld(t, 10)
 	car := w.Cars[0]
 	car.Pos = Position{5, 5}
 	w.Ledger.Money = 5
@@ -235,14 +221,14 @@ func TestCashLedgerCarPurchaseIsTagged(t *testing.T) {
 	checkCashChain(t, w)
 }
 
-// TestCashLedgerGrowthGrantsAreFleetWide covers scheduled money grants: they
+// TestCashLedgerTierGrantsAreFleetWide covers tier money grants: they
 // enter the balance through the same door and are not attributed to a car.
-func TestCashLedgerGrowthGrantsAreFleetWide(t *testing.T) {
+func TestCashLedgerTierGrantsAreFleetWide(t *testing.T) {
 	w := tinyWorld(t)
-	w.applyGrowthGrants(GrowthConfig{
+	w.applyTierGrants(TierConfig{
 		Title:   "Harvest",
-		Effects: []GrowthEffect{{Type: EffectGrantMoney, Amount: 50}},
-	})
+		Effects: []TierEffect{{Type: EffectGrantMoney, Amount: 50}},
+	}, false)
 
 	if len(w.Ledger.Cash) != 1 {
 		t.Fatalf("cash entries = %d, want the grant: %+v", len(w.Ledger.Cash), w.Ledger.Cash)
@@ -329,7 +315,7 @@ func TestSellCarBanksSeventyPercentAndRemovesTheCar(t *testing.T) {
 	if van.PurchasePrice != 400 {
 		t.Fatalf("purchase price = %d, want 400", van.PurchasePrice)
 	}
-	if got := van.SaleValue(); got != 280 {
+	if got := w.CarSaleValue(van); got != 280 {
 		t.Fatalf("sale value = %d, want 70%% of 400", got)
 	}
 
@@ -532,8 +518,8 @@ func TestSellCarKeepsTheLastVehicle(t *testing.T) {
 func TestStarterCarHasNoResaleValue(t *testing.T) {
 	w := tinyWorld(t)
 	car := w.Cars[0]
-	if car.PaidPrice() != 0 || car.SaleValue() != 0 {
-		t.Fatalf("starter car paid %d sale %d, want 0/0", car.PaidPrice(), car.SaleValue())
+	if car.PaidPrice() != 0 || w.CarSaleValue(car) != 0 {
+		t.Fatalf("starter car paid %d sale %d, want 0/0", car.PaidPrice(), w.CarSaleValue(car))
 	}
 }
 
@@ -554,7 +540,7 @@ func TestImportBackfillsLegacyPurchasePrice(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := restored.Cars[0]
-	if got.PurchasePrice != 400 || got.SaleValue() != 280 {
-		t.Fatalf("restored paid %d sale %d, want 400/280", got.PurchasePrice, got.SaleValue())
+	if got.PurchasePrice != 400 || restored.CarSaleValue(got) != 280 {
+		t.Fatalf("restored paid %d sale %d, want 400/280", got.PurchasePrice, restored.CarSaleValue(got))
 	}
 }

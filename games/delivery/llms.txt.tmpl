@@ -1,10 +1,11 @@
 # Dr Brain - Delivery — LLM Guide
 
-Dr Brain - Delivery is a manual fleet game for humans and AI agents. You run one
-city: assign orders to cars, drive each car to its kitchen (pickup is automatic),
-then to its customer (dropoff is automatic), and deliver before the deadline.
-There is no win condition; the city grows on a fixed tick schedule, demand rises,
-and the fleet is limited only by money.
+Dr Brain - Delivery is a fleet-management game for humans and AI agents. Assign
+orders, drive to kitchens and customers, and deliver before deadlines. Optional
+purchased route planning can drive assigned work; it is deliberately imperfect.
+Buy tier licences to expand before the council forces expansion. With procedural
+growth enabled, new districts keep appearing after authored tiers. Standard runs
+can end in bankruptcy; relaxed runs are flagged separately.
 
 Humans: open {{.BaseURL}}/ , pick a city, and drive with `w a s d`, the arrow keys
 or the on-screen D-pad. The game starts paused so orders cannot expire while you
@@ -44,17 +45,29 @@ in requests.
 
 ## Commands vs. the clock
 
-- `moveCar` appends one step to that car's movement queue. It does **not** move
+- `moveCar` appends one step to that car's movement queue and overrides auto-run,
+  clearing route destinations. It does **not** move
   the car and does not advance the clock. A car runs at most one queued step per
   tick, in order, so you can preload a route (up to 64 steps per car) and let the
   clock run it. The overflow is `LIMIT_REACHED`. A rejected step (wall, battery,
   closure, occupied tile) is spent, not retried; the rest of the queue stays.
-- `buyCharger` places a roadside charger for `city.charging.chargerPurchasePrice`;
-  `city.charging.maxPurchasedChargers` caps how many you may buy (0 disables).
-  `city.charging.chargerRate` is the battery it restores per tick and
-  `chargerPricePerTick` what it bills per full tick.
-- `clearMoves` drops a car's whole queue, including the step for the next tick.
-  Use it when traffic, closures or a better order invalidate a preloaded route.
+- `build(id, kind, x, y, ownerToken)` buys permanent infrastructure without
+  advancing the clock. Kind is CHARGER, ROAD, BRIDGE, DEPOT or CHARGING_HUB
+  (`Delivery_BuildKind`). Snapshot `infrastructure` reports enabled, allowedKinds,
+  prices and limits; prices are already scaled for current pressure.
+  Query `delivery { buildQuote(id, kind, x, y) { price valid reason } }` for the
+  authoritative tile quote before buying; it does not reserve the price or tile.
+  Charger energy rate and usage cost remain in `city.charging.chargerRate` and
+  `chargerPricePerTick`; these are not construction prices.
+  CHARGER needs open road/ground; ROAD converts ground/buildings (demolition
+  has its own price); BRIDGE needs water with passable opposite sides; DEPOT needs
+  road; CHARGING_HUB adds two charge slots to a finite-slot depot. Tiles must
+  be revealed and reachable after building, with no conflicting entity/car or
+  future reserved site; hubs upgrade the existing depot. Announced closure
+  tiles are reserved. Network builds require infrastructure enabled/unlocked;
+  chargers may instead use charging_purchase. Prices scale with pressure.
+- `clearMoves` drops a car's whole queue, including the next step, and disables
+  auto-run/clears destinations. Use it when traffic or closures invalidate a route.
 - `setSpeed` changes the clock multiplier: 0 pauses, 1/2/4 run in real time.
   The clock is the only thing that advances the world; there is no manual tick.
   For deterministic agent play, pause while planning, then resume at 1/2/4× and
@@ -75,7 +88,7 @@ in requests.
 
 ## Coordinates and the map
 
-- The grid is `gridSize x gridSize`. `x` grows to the right; `y` grows downward.
+- The grid is `width x height` tiles (it need not be square). `x` grows to the right; `y` grows downward.
   Row 0 is the TOP row. NORTH = y-1, SOUTH = y+1, EAST = x+1, WEST = x-1.
 - `session.city.rows` is the current map as glyph rows. `hiddenTiles` is the
   number of unexplored tiles.
@@ -107,27 +120,190 @@ in requests.
   figures. `freeBoxes` is only the currently empty hold, so subtract outstanding
   assignments yourself before batching. Buy a van or truck at a depot when the
   work outgrows the scooter; the depot id comes from `session.city.depots`.
+- With `transfer` explicitly unlocked by an applied tier, transfer PICKED_UP
+  orders between distinct cars on the same depot tile. Receiver capacity counts
+  its other pickup reservations; cold cargo cannot mix with other cargo.
+  Transfer costs no time, money or battery and never refreshes deadlines or
+  spoil timers. Tierless cities do not enable transfer.
+- `kind` is STANDARD, BULK, EXPRESS, COLD, SCHEDULED, BATCH or VIP; it is separate
+  from item and quantity. City `order_kinds` settings give each kind a pressure
+  weight curve, min/max size, optional size_by_p upper bound, deadline/pay
+  multipliers and optional service thresholds. Locked kinds never spawn.
+  Standard and bulk use the normal delivery lifecycle; specialized rules require
+  their mechanics. Old saved orders become STANDARD. New city documents use
+  order_kinds, not retired quantity bands or pressure.bands_full_p.
+- EXPRESS pays its premium only on time; late service loses the premium and
+  applies the configured extra satisfaction penalty. VIP offers require strong
+  customer satisfaction and district service; their city-wide open limit and
+  larger success/failure relationship effects come from the city's kind config.
+- COLD cargo must arrive by `spoilTick`, the last safe delivery tick. It becomes
+  terminal SPOILED on the following tick, with an expiry-like fine and service
+  failure. Deliver it first: cold cargo cannot share a pickup run or accept new
+  assignments while carried. A cold assignment also requires an empty hold.
+- SCHEDULED is assignable before `readyTick`, but cannot be collected early,
+  even when kitchen preparation is disabled. Its delivery deadline is the ready
+  tick plus the configured window; assignment does not extend that promise.
+- BATCH members share `batchId`, one kitchen and distinct destinations. Assign,
+  unassign or decline any uncollected member to act atomically on the group;
+  one car must fit the whole reservation. Each drop pays normally. Deliver
+  every member on time for the configured BATCH_BONUS.
+- With `vehicle_access` unlocked, lane tiles require `lane_access`, configured
+  restricted terrain and peak district bans reject entry as RESTRICTED, and
+  `ignores_closures` classes may enter street works. Leaving a newly restricted
+  tile remains possible. Customer deadline distances stay class-agnostic:
+  choosing a suitable vehicle is the dispatcher's responsibility.
+- Optional ascension adds one modifier at each procedural tier. A seeded
+  permutation exhausts the pool before repeating; repeats stack in tier order.
+  `modifiers { id title description stacks }` reports active changes to pressure
+  curves, kind weights, prep duration or churn. These derive from TierLog after
+  reload, not a second saved random decision. Re-plan costs, deadlines and
+  kitchen waits after every tier rather than assuming the opening rules.
 - `ticksLeft` is signed: a negative value means the deadline has passed but the
-  tick has not swept the order yet. Assigning refreshes the deadline from the
-  courier's current position. Late deliveries pay less; expired orders cost money
-  and reputation (up to -0.10, scaled by standing: full at 1.0+, a fifth at 0.2).
-  Reputation is clamped to 0..5 and a new session starts at the top of the scale
-  (5.00), so it pays in full until orders are missed.
-- Reputation sets what customers pay: `ledger.payMultiplier` is 1.0 at 4.90+,
-  0.9 at 4.50, 0.8 at 4.00, 0.7 at 3.50, 0.6 at 3.00, 0.5 at 2.50,
-  0.4 at 2.00, 0.3 at 1.50, 0.2 at 1.00, 0.1 at 0.50, and a 0.1 floor for any
-  standing above zero (0 only at exactly 0.00). An
-  on-time delivery pays `round(reward x payMultiplier)` and still earns +0.02
-  reputation even when the multiplier is 0, so free runs rebuild standing.
-- Fleet upkeep charges cars not parked on a depot every
-  `fleet.upkeep_interval_ticks`. `ledger.upkeepDue` shows the next charge.
-  `ledger.upkeepPaid` and `ledger.towFees` are cumulative costs.
-- Growth stages open districts, kitchens, customers, chargers and depot bays
-  automatically. Hidden tiles become passable only when a stage reveals them.
-  Count the applied stages from `growth { done }`; there is no separate chapter
-  field in the API.
-- Street works (`closures`, `X`) are temporary and derived from the session seed
-  and tick. Closed tiles cannot be entered; a car already on one may drive off.
+  tick has not swept the order yet. The first assignment re-quotes the deadline
+  from the courier's current position; later assignments keep it, so re-assigning
+  cannot outrun expiry. Late deliveries pay less; expired orders cost money
+  and score 0 in the rolling service windows. Reputation is the city-wide
+  rolling service mean × max_reputation, not a pay ladder.
+- `deliveryDeclineOrder` refuses a `PENDING` or `ASSIGNED` job and releases its
+  reservation before pickup. It has no cash fine but contributes a declined service score;
+  `ledger.declinedOrders` counts it separately from expiry. Tiered cities must
+  unlock `decline` first (shipped cities currently keep it locked); cities
+  without tiers enable it immediately. Picked-up and terminal jobs cannot be declined.
+  Declining starts the customer's normal cooldown and leaves the on-time streak
+  unchanged, but counts in the score's terminal-outcome denominator.
+- Customer relationships require the optional root `satisfaction` settings
+  (`customers` is still the locations array), plus a `satisfaction` tier unlock
+  in tiered cities. Shipped maps do not enable them yet. Read
+  `session.customers { id name x y satisfaction churned churnedUntil }` for
+  all revealed relationships, even idle or churned ones. The map-marker list
+  `session.city.customers` still contains only sites with live orders.
+  `satisfaction` is null while disabled/locked; other location types have no score.
+  Scores clamp to [0,100]; suggested start=60, outcome changes on_time=+4,
+  late=−6, expired=−15, declined=−5, spoiled=−15, drift one point toward start
+  every 120 ticks. Cooldown multiplier interpolates (0,1.6), (start,1), (100,0.7).
+  On-time tip = round(reward × tip_max × max(0,(S−start)/(100−start))),
+  using PRE-outcome S; only afterwards does the outcome update S and the next
+  cooldown/churn. Suggested tip_max=0.25; late deliveries never tip. `TIP` cash
+  entries count as `DELIVERY_INCOME`.
+  S below churn_below=15 stops new orders until automatic return after
+  churn_ticks=1200 at return_satisfaction=40. Returns run after expiry processing,
+  never during reads. `deliveryWinBackCustomer` instead charges win_back_price=150
+  for immediate return at 40 (`WIN_BACK` cash category `OTHER`). All numbers
+  are city settings, not defaults; inspect cityConfig before planning.
+- `districts { name rate outcomes payMultiplier customers }` exposes rolling
+  district service quality. Each customer's district is the first containing
+  rectangle in sorted district-name order, else "core". With `reputation`
+  configured and `district_rep` unlocked, pay = pay_floor + (1 - pay_floor) ×
+  district rate. Suggested settings: window=50, global_window=100,
+  initial_rate=0.9, pay_floor=0.4, scores on_time=1, late=0.5, declined=0.5,
+  expired=0, spoiled=0. Empty windows use initial_rate. Read
+  `openOrders { district payMultiplier reward paid }`: payMultiplier is the
+  CURRENT quote, while paid is the actual settlement including lateness/tips.
+  On-time base pay = round(reward × payMultiplier); late base pay also applies
+  late_pay_multiplier. When disabled/locked, payMultiplier=1 and the aggregate
+  uses fixed window=100 and scores 1/0.5/0.5/0/0. Shipped maps do not enable
+  district-based pay yet. Declined/spoiled changes retain reputation history
+  reasons `declined` / `spoiled`.
+- `calendar { day timeOfDay multiplier isPeak nextPeakTick curve }` is null
+  while calendar is absent/locked. Otherwise day is zero-based and timeOfDay
+  is the fraction of a day [0,1). The authored curve is linearly interpolated;
+  its multiplier scales demand targets and divides customer cooldowns.
+  Peak means multiplier >= peak_threshold (default 2). nextPeakTick is the
+  next strictly future trough-to-peak tick, skipping the current rush; an
+  always-peak day returns its next day boundary and a never-peak day returns -1.
+  Calendar is not enabled in shipped maps yet.
+- `economy` is null while absent/locked; otherwise read dailyCostEstimate,
+  monthlyCostEstimate, runwayMonths and nextBillingTick before expanding.
+  carCosts lists carId, wagePerDay, maintenancePerDay, odometer and saleValue.
+  Wages bill daily (reduced while parked at depots); maintenance bills cars
+  that moved that day and grows with mileage. Extra depots and purchased
+  chargers incur monthly rent. WAGE/MAINTENANCE/RENT/AUTOMATION/INTEREST use OPERATIONS.
+  ledger.operationsPaid and ledger.towFees are cumulative; cars.resaleValue
+  is the current mileage-adjusted sale quote.
+- With optional `credit` settings and the `credit` mechanic unlocked,
+  creditLimit = credit_base + credit_per_tier × tier. Standard purchases may
+  spend down to -creditLimit. Costs already owed still bill in full; negative
+  balances pay ceil(-money × interest_rate) at month boundaries. After monthly
+  settlement, money strictly below -creditLimit ends a standard run.
+  interestDueEstimate quotes interest on today's balance; bankruptcyRisk warns
+  when money minus estimated monthly costs would breach the limit. Without
+  enabled credit, purchases need cash and no credit bankruptcy applies.
+  RELAXED mode has no interest/bankruptcy and enabled credit allows unrestricted
+  purchases. Inspect mode alongside score; it cannot change mid-run.
+- Optional route planning needs its mechanic unlock AND a purchased ROUTE_PLANNER
+  licence. `licenses` is the sorted owned list. `deliveryDriveTo` replaces a
+  car's stops and plans now, but the clock still moves it one step per tick.
+  Planning respects closures, ignores other cars and forecast disruptions,
+  and replans after rejection or an empty queue. Unreachable goals clear and
+  emit autopilot_stuck. `deliverySetAutoRun` drives assigned pickups, dropoffs
+  and charging; it does not assign work. `deliveryCancelDrive` stops it and
+  clears its queue/destinations. Read cars.stops/autoRun/queuedMoves/lastReject.
+  Licence purchases are LICENSE/BUILDS; daily fees are AUTOMATION/OPERATIONS.
+- Optional dispatching also needs the dispatcher mechanic AND a purchased
+  DISPATCHER licence. City automation.max_rules = 0 means it is absent;
+  dispatcher_price/dispatcher_per_day set its purchase and daily fees. Both
+  owned licences contribute to automation costs. Create rules with
+  deliveryUpsertRule, edit by including rule.id, delete with deliveryDeleteRule,
+  or pass every rule ID once to deliveryReorderRules.
+  Each tick, pending orders run by deadline then order ID; the first matching
+  enabled rule wins, ordered by ascending priority then rule ID. Empty filters
+  match all; maxBoxes 0 is unlimited. Only autoRun cars of allowed classes with
+  free space after cargo AND reserved assignments can receive work.
+  NEAREST uses routed pickup distance, LEAST_LOADED counts carried/reserved
+  boxes, MOST_BATTERY uses current charge; all ties use car ID. Auto-decline
+  uses the deadline estimator (including prep and a first-assignment re-quote)
+  and actual current reachability. A temporarily full car alone is not reason
+  to decline. Rules do not drive manual cars: also buy ROUTE_PLANNER and turn
+  autoRun on. Counters assignedThisMonth/declinedThisMonth reset by world month.
+- Snapshot seed is an exact decimal string, not a GraphQL Int; preserve it as
+  text for replay. startingMoney is the run's original cash. Economy exposes
+  wagePerDay, maintenancePerDay, rentPerMonth, automationPerDay and daysPerMonth;
+  monthlyCostEstimate includes rent and the current interest estimate.
+- Orders expose readyTick: arrive at a kitchen and wait until then to pick up;
+  an early arrival collects automatically when ready, without another move.
+  Assignment alone is not an arrival. Kitchen queueLength counts work not yet
+  ready; slots is concurrent preparation capacity. Both are null for other
+  points and static city queries. Deadlines include remaining preparation.
+  Preparation is not enabled in shipped maps.
+- Tiers open districts, kitchens, customers, chargers and depot bays. Hidden
+  tiles become passable only when a tier reveals them. `tier` is the index of the
+  last applied tier and `tiers` is the ladder. Buy the next tier's licence with
+  `deliveryBuyTier` once `eligible` is true (`unmet` says what is missing);
+  otherwise the council applies it for a fee at `councilDueTick`.
+  With optional procedural settings, tiers also includes the next generated
+  tier. Buy it with deliveryBuyTier normally; each adds connected districts at
+  the edge, can grow width/height, and preserves existing coordinates. Generation
+  depends on seed and tier index, not purchase timing; reloads/replays match.
+- `pressure` is derived as `tier + pressure.alpha_per_month ×
+  (tick − tierStartTick) / ledger.ticksPerMonth`; tierStartTick is the last tier's
+  applied tick (0 at tier 0). Each pressure curve is
+  `clamp(base + per_p × pressure, min, max)`: `target_per_customer` sets the
+  population-based live-order target (no separate hard cap), `cooldown_scale`
+  scales customer intervals and jitter (floor 1 tick), `deadline_slack` quotes
+  route deadlines, `reward_multiplier` scales base pay, and `cost_multiplier`
+  scales operating costs. Kinds have their own pressure-driven weights and size
+  curves. Ordinary spawning is bounded by pressure.max_spawns_per_tick, with
+  distinct eligible customers each tick.
+  Pressure keeps rising while you wait, including after the final tier; buying
+  a tier resets the time-in-tier term, so pressure need not jump upward.
+- `forecast` lists announced disruptions before they start:
+  announceTick <= tick < startTick. `activeDisruptions` lists those applying now:
+  startTick <= tick < endTick. Forecasts do not apply effects early.
+  Closures block entry (`closures`, `X`); storms add a ground-step cost and
+  multiply affected battery drain; outages stop affected depot/charger charging;
+  festivals increase district demand and express weight; strikes pause a
+  kitchen's preparation, pickups and new order routing without extending deadlines.
+  A car may leave a tile that closes beneath it.
+- Optional monthly contracts require the contracts mechanic. Read
+  `contractOffers`, then accept a returned id with `deliveryAcceptContract`.
+  `offerUntilTick` is exclusive: accept strictly before it. Accepted terms and
+  counters are saved; `activeContracts` contains active commitments and
+  `contractHistory` settled ones. Progress counts outcomes from acceptance up
+  to, but not including, `endTick`; a boundary-tick outcome belongs to the new
+  month, not the expiring commitment. Zero-expiry duration runs from acceptance.
+  Kitchen exclusivity prevents declines while active and penalizes expiry;
+  district-volume contracts require both volume and on-time rate. Read the
+  returned bonus/penalty fields rather than guessing terms from current pressure.
 
 ### Order states
 
@@ -137,10 +313,12 @@ in requests.
 | `ASSIGNED` | assigned; drive to the kitchen for pickup |
 | `PICKED_UP` | carrying; drive to the customer for dropoff |
 | `DONE` | delivered; `paid` and `late` are meaningful |
-| `EXPIRED` | never delivered; a fine and reputation hit |
+| `EXPIRED` | never delivered; a fine and zero service score |
+| `DECLINED` | deliberately refused before pickup; no cash fine, declined service score |
 
-`assignedCar` stays set after a terminal state: read `state` to decide what is in
-flight, and use `assignedCar` as history once the order is `DONE`/`EXPIRED`.
+`assignedCar` may remain set after a terminal state: read `state` to decide what is
+in flight, and treat it as history for `DONE`/`EXPIRED`/`DECLINED`. `declinedTick`
+is the decline tick, or 0 when not declined.
 
 ## Quick start
 
@@ -149,7 +327,7 @@ flight, and use `assignedCar` as history once the order is `DONE`/`EXPIRED`.
 ```graphql
 query {
   delivery {
-    cities { id name gridSize status ownedByMe builtin ownerless }
+    cities { id name width height status ownedByMe builtin ownerless }
   }
 }
 ```
@@ -173,35 +351,55 @@ the city, so later city edits never change a running game. Keep `ownerToken`.
 query {
   delivery {
     session(id: "SESSION_ID") {
-      id displayName tick paused speed tickMs eventCapacity
+      id displayName tick paused speed tickMs durationSeconds eventCapacity
+      mode runOver endReason endTick score finalScore
+      creditLimit interestDueEstimate bankruptcyRisk licenses
       city {
-        id name gridSize rows hiddenTiles
-        kitchens { id name x y }
+        id name width height rows hiddenTiles
+        kitchens { id name x y queueLength slots }
         customers { id name x y }
         depots { id name x y }
         chargers { id name x y }
-        charging { depotRate chargerRate chargerPricePerTick chargerPurchasePrice maxPurchasedChargers }
+        charging { depotRate chargerRate chargerPricePerTick }
       }
       cars {
         id name className x y battery maxBattery batteryPct capacity load freeBoxes
-        cargo state queuedMove queuedMoves lastReject chargeDue
+        cargo state queuedMove queuedMoves lastReject chargeDue stops { x y } autoRun
       }
       openOrders {
-        id item itemName quantity kitchenId kitchenName customerId customerName
-        state assignedCar createdTick deadlineTick ticksLeft reward paid late
+        id kind item itemName quantity kitchenId kitchenName customerId customerName
+        state assignedCar createdTick readyTick deadlineTick declinedTick ticksLeft reward paid late
+        district payMultiplier
       }
       ledger {
-        money moneyEarned reputation payMultiplier deliveries lateDeliveries expiredOrders
-        ordersSpawned onTimeStreak tows upkeepPaid towFees upkeepDue
+        money moneyEarned reputation deliveries lateDeliveries expiredOrders declinedOrders
+        ordersSpawned onTimeStreak tows operationsPaid towFees
         ticksPerMonth
         cashEntries { seq tick kind category amount balance carId carName orderId memo }
         months { index startTick endTick income expenses net categories { category income expenses } }
         deliveriesByItem { item count }
       }
+      districts { name rate outcomes payMultiplier customers }
+      calendar { day timeOfDay multiplier isPeak nextPeakTick curve }
+      economy { dailyCostEstimate monthlyCostEstimate runwayMonths nextBillingTick carCosts { carId wagePerDay maintenancePerDay odometer saleValue } }
       carClasses { className price capacity maxBattery stepCost unlocked affordable }
-      growth { id tick title description done }
+      tier
+      pressure
+      tiers { id index title description licensePrice applied eligible unmet councilDueTick unlocks }
       events { tick type message carId x y }
       closures { id reason startTick endTick ticksLeft minX minY maxX maxY tiles { x y } }
+      forecast { id kind announceTick startTick endTick district kitchenID tiles { x y } }
+      activeDisruptions { id kind announceTick startTick endTick district kitchenID tiles { x y } }
+      contractOffers { id kind month startTick endTick offerUntilTick district kitchenID target minOnTimeRate bonus penalty penaltyEach }
+      activeContracts { id kind acceptedTick endTick delivered onTime outcomes failures }
+      contractHistory { id kind settled succeeded settledTick }
+      builds { kind x y tick }
+      infrastructure {
+        enabled
+        prices { charger roadGround roadDemolish bridge depot chargingHub }
+        limits { chargers hubLevels }
+        allowedKinds
+      }
     }
   }
 }
@@ -218,7 +416,9 @@ newest 2000 rows: `orders(state: [EXPIRED], sinceTick: 4000, limit: 50)`; pass
 `oldestTick`, `truncated` and `capacity` say whether the request reached past
 the retained ring, so a poller can tell a quiet stretch from a gap it missed.
 `Query.sessions` takes `sort` (CREATED_AT/TICK/MONEY), `limit` (≤500), `before`
-and `mine`. `deliveryRenameSession(id, displayName, ownerToken)` names a save.
+and `mine`. `deliveryRenameSession(id, displayName, ownerToken)` names a save;
+`deliveryCreateSession(id, seed, cityId, mode, displayName)` can name it at
+creation instead, so no second mutation is needed.
 
 `ledger.months` and `ledger.cashEntries` default to the newest three accounting
 months. Both take filters, and the full history stays readable this way:
@@ -260,6 +460,45 @@ Assign when the order fits beside the car's carried boxes and the boxes already
 reserved by other orders assigned to that car; the error names the carried,
 assigned and capacity figures otherwise. `deliveryUnassignOrder(id, orderId, ownerToken)`
 releases it and its reserved space.
+
+For hub-and-spoke play, drive a loaded truck and an empty last-mile scooter to
+the same satellite depot. Hand off one order whose entire quantity fits, then
+drive the scooter to the customer (queues are not cleared by a handoff):
+
+```graphql
+mutation {
+  deliveryTransferOrder(id: "SESSION_ID", orderId: "ORDER_ID", toCarId: "SCOOTER_ID", ownerToken: "OWNER_TOKEN") {
+    tick
+    cars { id cargo load freeBoxes }
+    orders(state: [PICKED_UP]) { id assignedCar deadlineTick spoilTick }
+    events { tick type message carId }
+  }
+}
+```
+
+Once `decline` is unlocked, deliberately refuse work you cannot serve instead
+of letting it expire:
+
+```graphql
+mutation {
+  deliveryDeclineOrder(id: "SESSION_ID", orderId: "ORDER_ID", ownerToken: "OWNER_TOKEN") {
+    tick
+    orders(state: [DECLINED], limit: 50) { id state declinedTick }
+    ledger { declinedOrders money reputation }
+  }
+}
+```
+
+When a revealed customer is churned and satisfaction is unlocked:
+
+```graphql
+mutation {
+  deliveryWinBackCustomer(id: "SESSION_ID", customerId: "CUSTOMER_ID", ownerToken: "OWNER_TOKEN") {
+    customers { id satisfaction churned churnedUntil }
+    ledger { money cashEntries { kind category amount } }
+  }
+}
+```
 
 ### 4. Preload steps, then run the clock
 
@@ -304,8 +543,8 @@ mutation {
   deliveryWaitUntil(id: "SESSION_ID", ticks: 3, ownerToken: "OWNER_TOKEN") {
     tick
     cars { id x y battery state queuedMove queuedMoves lastReject }
-    orders { id state ticksLeft }
-    ledger { money deliveries lateDeliveries expiredOrders reputation payMultiplier }
+    orders { id state ticksLeft district payMultiplier }
+    ledger { money deliveries lateDeliveries expiredOrders reputation }
   }
 }
 ```
@@ -315,7 +554,74 @@ Directions: `NORTH` `SOUTH` `EAST` `WEST`. Check the post-tick `lastReject` and
 preloaded route is invalidated, `deliveryClearMoves(id, carId, ownerToken)` empties the
 queue before you replan. Repeat until the order is `DONE`.
 
+Once route planning is unlocked, replace manual queueing with purchased
+automation. Replace x/y with a reachable destination from the snapshot:
+
+```graphql
+mutation {
+  buy: deliveryBuyLicense(id: "SESSION_ID", license: ROUTE_PLANNER, ownerToken: "OWNER_TOKEN") {
+    licenses ledger { money }
+  }
+  goal: deliveryDriveTo(id: "SESSION_ID", carId: "CAR_ID", x: 1, y: 1, ownerToken: "OWNER_TOKEN") {
+    cars { id stops { x y } autoRun queuedMoves }
+  }
+  auto: deliverySetAutoRun(id: "SESSION_ID", carId: "CAR_ID", enabled: true, ownerToken: "OWNER_TOKEN") {
+    cars { id autoRun stops { x y } }
+  }
+}
+```
+
+Buy only once. Resume the clock to execute; this does not assign an order or
+guarantee a deadline. To cancel:
+
+```graphql
+mutation {
+  deliveryCancelDrive(id: "SESSION_ID", carId: "CAR_ID", ownerToken: "OWNER_TOKEN") {
+    cars { id stops { x y } autoRun queuedMoves }
+  }
+}
+```
+
+After unlocking dispatcher, buy it once and create a complete policy:
+
+```graphql
+mutation {
+  buy: deliveryBuyLicense(id: "SESSION_ID", license: DISPATCHER, ownerToken: "OWNER_TOKEN") {
+    licenses ledger { money }
+  }
+  rule: deliveryUpsertRule(id: "SESSION_ID", ownerToken: "OWNER_TOKEN", rule: {
+    priority: 0, enabled: true, kinds: [STANDARD], districts: [],
+    maxBoxes: 4, minPay: 20, classes: [], pick: NEAREST, autoDecline: false
+  }) {
+    rules {
+      id priority enabled kinds districts maxBoxes minPay classes pick autoDecline
+      assignedThisMonth declinedThisMonth
+    }
+  }
+}
+```
+
+Use returned rule IDs for editing/reordering; generated IDs are never reused.
+Rule values/filters and incomplete reorderings fail INVALID_ARGUMENT, a full
+rule list LIMIT_REACHED, and missing IDs NOT_FOUND. Rule mutations need owner
+credentials and reject ended runs with GAME_OVER. The clock must run for
+dispatch and auto-driving to execute; the policy is intentionally imperfect.
+
 ### 5. Other mutations
+
+Quote the intended tile without changing the world:
+
+```graphql
+query BuildPreview($kind: Delivery_BuildKind!, $x: Int!, $y: Int!) {
+  delivery {
+    buildQuote(id: "SESSION_ID", kind: $kind, x: $x, y: $y) { price valid reason }
+  }
+}
+```
+
+Then use the same kind and coordinates in `deliveryBuild` below. A valid quote
+has an empty reason; re-plan on a refusal instead of assuming a listed price
+makes an arbitrary tile buildable.
 
 ```graphql
 mutation Pause { deliverySetSpeed(id: "SESSION_ID", speed: 0, ownerToken: "OWNER_TOKEN") { tick paused speed } }
@@ -323,9 +629,23 @@ mutation Clear { deliveryClearMoves(id: "SESSION_ID", carId: "CAR_ID", ownerToke
 mutation Tow { deliveryTowCar(id: "SESSION_ID", carId: "CAR_ID", ownerToken: "OWNER_TOKEN") { tick cars { id x y state battery } ledger { money towFees } } }
 mutation Buy { deliveryBuyCar(id: "SESSION_ID", className: "van", depotId: "d_main", ownerToken: "OWNER_TOKEN") { tick cars { id name className capacity load freeBoxes state } ledger { money } } }
 mutation Sell { deliverySellCar(id: "SESSION_ID", carId: "CAR_ID", ownerToken: "OWNER_TOKEN") { tick cars { id name className } ledger { money cashEntries { kind amount memo } } } }
+mutation Build { deliveryBuild(id: "SESSION_ID", kind: CHARGER, x: 3, y: 4, ownerToken: "OWNER_TOKEN") { tick builds { kind x y tick } city { chargers { id x y } } ledger { money } } }
+mutation AcceptContract { deliveryAcceptContract(id: "SESSION_ID", contractId: "CONTRACT_ID", ownerToken: "OWNER_TOKEN") { tick activeContracts { id kind endTick acceptedTick delivered onTime outcomes failures } } }
 mutation Save { deliverySaveSession(id: "SESSION_ID", ownerToken: "OWNER_TOKEN") { id tick } }
+mutation Retire { deliveryRetire(id: "SESSION_ID", ownerToken: "OWNER_TOKEN") { runOver endReason endTick score finalScore mode } }
+mutation Relaxed { deliveryCreateSession(mode: RELAXED) { ownerToken session { id mode } } }
 mutation Wait { deliveryWaitUntil(id: "SESSION_ID", ticks: 5, ownerToken: "OWNER_TOKEN") { tick paused cars { id x y state } orders { id state ticksLeft } } }
 ```
+
+A run has a `mode` (`STANDARD` or `RELAXED`, chosen in `deliveryCreateSession`, default
+`STANDARD`, fixed for the session). `deliveryRetire` ends the run for good: the snapshot
+reports `runOver: true`, `endReason` (`"retired"` or `"bankrupt"`) and `endTick`,
+the clock stops, and every later mutation fails with extensions.code GAME_OVER
+(reads keep working). Do not retry GAME_OVER; create a new session.
+`score = tier×1000 + floor(max(0,money−startMoney+fleetSaleValue)/100)
++ round(onTimeRate×100)×10`; the rate uses every terminal outcome and is zero
+before any outcome. score is live, then freezes to finalScore at run end.
+finalScore is null while live; fleetSaleValue uses current resale quotes.
 
 `deliveryBuyCar` needs a depot id from `session.city.depots`; `d_main` is the shipped
 city's depot. `deliveryEvictSession` saves and unloads; `deliveryDeleteSession` permanently
@@ -360,17 +680,20 @@ query {
 }
 ```
 
-One frame per completed tick is kept in the tick log (newest
-`DELIVERY_TICK_SNAPSHOTS`, default 1800, per session). Read it ascending;
+One frame per completed tick is kept in the tick log for the life of the
+session, so tick 1 is always readable. Read it ascending;
 `fromTick`/`toTick` are inclusive, `afterTick` is an exclusive cursor for the
-next page, and `limit` is capped at 500. A missing session is NOT_FOUND; a
-deployment with the log disabled returns `[]`.
+next page, and `limit` is capped at 500. A missing session is NOT_FOUND. Each
+frame carries `city` and `closures` as they stood at that tick, so growth added
+later does not appear in an early frame. `durationSeconds` is the wall-clock
+time from the session's first frame to that one (0 at the first frame), so a
+run's elapsed time needs no arithmetic on `recordedAt`.
 
 ```graphql
 query {
   delivery {
     tickSnapshots(sessionId: "SESSION_ID", fromTick: 100, limit: 50) {
-      tick recordedAt money reputation
+      tick recordedAt durationSeconds money reputation
       cars { id x y battery cargo }
       orders { id state assignedCar deliveredTick }
     }
@@ -395,7 +718,7 @@ subscription {
 ## City authoring (optional)
 
 Authenticated players can create drafts; publication runs the full startup
-validation (grid, districts, orders, reachability, charging, growth).
+validation (grid, districts, orders, reachability, charging, tiers).
 
 ```graphql
 mutation {

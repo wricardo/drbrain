@@ -63,7 +63,8 @@
 		return {
 			id: view.id,
 			name: view.name,
-			gridSize: view.gridSize,
+			width: view.width,
+			height: view.height,
 			status: view.status,
 			ownedByMe: view.ownedByMe,
 			builtin: view.builtin,
@@ -108,7 +109,7 @@
 				configText = cached ?? formatCityJSON(cityConfigFromView(view));
 				if (!cached) {
 					notice =
-						'The raw config was unavailable, so the layout and entities were reconstructed from the rendered city. Review items, menus, demands, growth and orders before publishing.';
+						'The raw config was unavailable, so the layout and entities were reconstructed from the rendered city. Review items, menus, demands, tiers and orders before publishing.';
 				}
 			}
 		} catch (e) {

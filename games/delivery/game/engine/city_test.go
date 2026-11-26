@@ -35,12 +35,12 @@ func TestLoadShippedCity(t *testing.T) {
 	// a literal here: what matters is that the file, the config and the
 	// loaded city agree, and that the shape is still the one the game is
 	// balanced around (a street grid with building blocks).
-	if city.GridSize != cfg.GridSize {
-		t.Errorf("grid size = %d, want %d from the config", city.GridSize, cfg.GridSize)
+	if city.Width != cfg.Width {
+		t.Errorf("grid size = %d, want %d from the config", city.Width, cfg.Width)
 	}
-	if cfg.GridSize < 20 {
+	if cfg.Width < 20 {
 		t.Errorf("grid size = %d, want at least 20: a smaller city has no room for a street grid",
-			cfg.GridSize)
+			cfg.Width)
 	}
 	if got, want := len(city.Kitchens), len(cfg.Kitchens); got != want {
 		t.Errorf("kitchens = %d, want %d", got, want)
@@ -65,8 +65,8 @@ func TestShippedCityIsAStreetGrid(t *testing.T) {
 
 	buildings := 0
 	walkable := 0
-	for y := range city.GridSize {
-		for x := range city.GridSize {
+	for y := range city.Height {
+		for x := range city.Width {
 			p := Position{x, y}
 			if !city.Walkable(p) {
 				if t, _ := city.At(p); t == BuildingTile {
@@ -88,8 +88,8 @@ func TestShippedCityIsAStreetGrid(t *testing.T) {
 	// (two neighbours) rather than open intersections. Manhattan-style blocks
 	// land around 78% corridors at street period 3.
 	corridors := 0
-	for y := range city.GridSize {
-		for x := range city.GridSize {
+	for y := range city.Height {
+		for x := range city.Width {
 			p := Position{x, y}
 			if !city.Walkable(p) {
 				continue
@@ -153,11 +153,11 @@ func TestHiddenTilesAreImpassable(t *testing.T) {
 	// generated, and what this test is about is the fog rule, not a coordinate.
 	var hidden Position
 	found := false
-	for y := range city.GridSize {
+	for y := range city.Height {
 		if found {
 			break
 		}
-		for x := range city.GridSize {
+		for x := range city.Width {
 			if city.IsHidden(Position{x, y}) {
 				hidden = Position{x, y}
 				found = true
@@ -181,13 +181,13 @@ func TestEastBridgeConnectsHarbour(t *testing.T) {
 	city, cfg := loadRepoCity(t)
 
 	// Find the bridge and gate stages from the schedule.
-	bridge, ok := growthByIDFromConfig(cfg, "g02_harbour_gate")
+	bridge, ok := tierByIDFromConfig(cfg, "g02_harbour_gate")
 	if !ok {
-		t.Fatal("shipped city has no East Bridge growth stage")
+		t.Fatal("shipped city has no East Bridge tier")
 	}
-	gate, ok := growthByIDFromConfig(cfg, "g02_harbour_gate")
+	gate, ok := tierByIDFromConfig(cfg, "g02_harbour_gate")
 	if !ok {
-		t.Fatal("shipped city has no Harbour Gate growth stage")
+		t.Fatal("shipped city has no Harbour Gate tier")
 	}
 
 	depot := city.Depots[0].Pos
@@ -219,24 +219,24 @@ func TestEastBridgeConnectsHarbour(t *testing.T) {
 	}
 }
 
-// growthByIDFromConfig looks a growth stage up in the city config.
-func growthByIDFromConfig(cfg *CityConfig, id string) (GrowthConfig, bool) {
-	for _, g := range cfg.Growth {
+// tierByIDFromConfig looks a tier up in the city config.
+func tierByIDFromConfig(cfg *CityConfig, id string) (TierConfig, bool) {
+	for _, g := range cfg.Tiers {
 		if g.ID == id {
 			return g, true
 		}
 	}
-	return GrowthConfig{}, false
+	return TierConfig{}, false
 }
 
-func TestGrowthValidationRejectsOffGridEffects(t *testing.T) {
+func TestTierValidationRejectsOffGridEffects(t *testing.T) {
 	city, cfg := loadRepoCity(t)
 
-	// A stage that writes off-grid must be rejected before the session starts,
-	// naming the stage rather than half-applying it twenty minutes in.
-	cfg.Growth = append(cfg.Growth, GrowthConfig{
-		ID: "g_bad", Tick: 99_999,
-		Effects: []GrowthEffect{{
+	// A tier that writes off-grid must be rejected before the session starts,
+	// naming the tier rather than half-applying it twenty minutes in.
+	cfg.Tiers = append(cfg.Tiers, TierConfig{
+		ID: "g_bad", Requires: TierRequires{MinTick: 99_999},
+		Effects: []TierEffect{{
 			Type: EffectBuildBridge,
 			Tiles: []TileWrite{
 				{X: 5, Y: 5, Terrain: "road"},
@@ -245,11 +245,11 @@ func TestGrowthValidationRejectsOffGridEffects(t *testing.T) {
 		}},
 	})
 	if _, err := NewWorldSeeded(city, cfg, 1); err == nil {
-		t.Fatal("expected off-grid growth stage to fail validation")
+		t.Fatal("expected off-grid tier to fail validation")
 	}
 }
 
-func TestGrowthValidationRejectsStranding(t *testing.T) {
+func TestTierValidationRejectsStranding(t *testing.T) {
 	city, cfg := loadRepoCity(t)
 
 	// Wall a kitchen off completely with water: the only way in is from the
@@ -262,12 +262,12 @@ func TestGrowthValidationRejectsStranding(t *testing.T) {
 			walls = append(walls, TileWrite{X: n.X, Y: n.Y, Terrain: "water"})
 		}
 	}
-	cfg.Growth = append(cfg.Growth, GrowthConfig{
-		ID: "g_wall", Tick: 99_999,
-		Effects: []GrowthEffect{{Type: EffectBuildBridge, Tiles: walls}},
+	cfg.Tiers = append(cfg.Tiers, TierConfig{
+		ID: "g_wall", Requires: TierRequires{MinTick: 99_999},
+		Effects: []TierEffect{{Type: EffectBuildBridge, Tiles: walls}},
 	})
 	if _, err := NewWorldSeeded(city, cfg, 1); err == nil {
-		t.Fatal("expected the stranding guard to reject a growth stage that walls off the kitchen")
+		t.Fatal("expected the stranding guard to reject a tier that walls off the kitchen")
 	}
 }
 
@@ -280,8 +280,8 @@ func TestWalkCostChargesExtraOnGround(t *testing.T) {
 	// coordinates: the ground tiles are authored into the generated layout.
 	var road, ground Position
 	haveRoad, haveGround := false, false
-	for y := range city.GridSize {
-		for x := range city.GridSize {
+	for y := range city.Height {
+		for x := range city.Width {
 			t, _ := city.At(Position{x, y})
 			switch t {
 			case RoadTile:
@@ -309,8 +309,8 @@ func TestWalkCostChargesExtraOnGround(t *testing.T) {
 
 func TestValidateRejectsMismatchedLayoutRow(t *testing.T) {
 	cfg := &CityConfig{
-		Name:     "broken",
-		GridSize: 5,
+		Name:  "broken",
+		Width: 5, Height: 5,
 		Layout: []string{
 			"WWWWW", "WRRRW", "WRRRW", "WRRR", "WWWWW",
 		},
@@ -324,11 +324,11 @@ func TestValidateRejectsMismatchedLayoutRow(t *testing.T) {
 
 func TestValidateRejectsUnknownLegendChar(t *testing.T) {
 	cfg := &CityConfig{
-		Name:     "broken",
-		GridSize: 5,
-		Layout:   []string{"WWWWW", "WRZRW", "WRRRW", "WRRRW", "WWWWW"},
-		Legend:   map[string]string{"W": "water", "R": "road"},
-		Depots:   []DepotConfig{{ID: "d", Pos: Position{1, 1}}},
+		Name:  "broken",
+		Width: 5, Height: 5,
+		Layout: []string{"WWWWW", "WRZRW", "WRRRW", "WRRRW", "WWWWW"},
+		Legend: map[string]string{"W": "water", "R": "road"},
+		Depots: []DepotConfig{{ID: "d", Pos: Position{1, 1}}},
 	}
 	if _, err := NewCity(cfg); err == nil {
 		t.Fatal("expected unknown legend char to be rejected")
@@ -337,12 +337,12 @@ func TestValidateRejectsUnknownLegendChar(t *testing.T) {
 
 func TestValidateRejectsEntityOnWrongTerrain(t *testing.T) {
 	cfg := &CityConfig{
-		Name:     "broken",
-		GridSize: 5,
-		Layout:   []string{"WWWWW", "WRRRW", "WRRRW", "WRRRW", "WWWWW"},
-		Legend:   map[string]string{"W": "water", "R": "road"},
-		Depots:   []DepotConfig{{ID: "d", Pos: Position{1, 1}}},
-		Items:    map[string]string{"pizza": "Pizza"},
+		Name:  "broken",
+		Width: 5, Height: 5,
+		Layout: []string{"WWWWW", "WRRRW", "WRRRW", "WRRRW", "WWWWW"},
+		Legend: map[string]string{"W": "water", "R": "road"},
+		Depots: []DepotConfig{{ID: "d", Pos: Position{1, 1}}},
+		Items:  map[string]string{"pizza": "Pizza"},
 		// Kitchen placed on road, not on a kitchen tile.
 		Kitchens: []KitchenConfig{
 			{ID: "k", Pos: Position{2, 2}, Menu: []string{"pizza"}},
@@ -416,8 +416,8 @@ func TestHiddenTilesHideEntities(t *testing.T) {
 	}
 
 	// No entity glyph may appear anywhere inside a hidden region.
-	for y := range city.GridSize {
-		for x := range city.GridSize {
+	for y := range city.Height {
+		for x := range city.Width {
 			if !city.IsHidden(Position{x, y}) {
 				continue
 			}

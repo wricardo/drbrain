@@ -16,14 +16,22 @@ export function sessionLabel(
 	return `City …${s.id.slice(-6)}`;
 }
 
+/** Most sessions one analytics overlay may select. */
+export const MAX_SESSIONS = 6;
+
 /**
- * Pick a useful starting overlay: sessions that have progressed, capped at
- * limit. Fall back to the newest saves when every session is still at tick 0.
+ * Parse the `sessions` query parameter into ids: comma-separated, trimmed,
+ * de-duplicated, capped at limit. Missing or empty selects nothing, which is
+ * the page's default; the URL is the only source of the initial selection.
  */
-export function defaultSelection(saves: SessionSummary[], limit = 5): string[] {
-	const progressed = saves.filter((s) => s.tick > 0 || s.money > 0);
-	const pool = progressed.length > 0 ? progressed : saves;
-	return pool.slice(0, limit).map((s) => s.id);
+export function selectionFromParam(raw: string | null, limit = MAX_SESSIONS): string[] {
+	const out: string[] = [];
+	if (!raw) return out;
+	for (const part of raw.split(',')) {
+		const id = part.trim();
+		if (id && !out.includes(id) && out.length < limit) out.push(id);
+	}
+	return out;
 }
 
 /** One chart in the cumulative operational metric set. */
@@ -33,12 +41,20 @@ export interface MetricChart {
 	title: string;
 	description: string;
 	money?: boolean;
+	/**
+	 * A per-tick level rather than a running total. Sessions have no shared
+	 * scale for it, so the headline reads the highest latest value instead of
+	 * summing them: adding six cities' open-order counts (or streaks) would be
+	 * a number that means nothing.
+	 */
+	level?: boolean;
 }
 
 /** Balance and delivered-volume series, shown first on the play screen. */
 export const OVERVIEW_CHARTS: MetricChart[] = [
 	{
 		metric: 'MONEY',
+		level: true,
 		id: 'money',
 		title: 'Cash by tick',
 		description: 'Balance after every checking-account movement.',
@@ -48,10 +64,11 @@ export const OVERVIEW_CHARTS: MetricChart[] = [
 		metric: 'BOXES_DELIVERED',
 		id: 'boxes-delivered',
 		title: 'Items delivered by tick',
-		description: 'Cumulative boxes from done orders; expired and open orders do not count.'
+		description: 'Cumulative boxes from done orders; expired, spoiled and open orders do not count.'
 	},
 	{
 		metric: 'REPUTATION',
+		level: true,
 		id: 'reputation',
 		title: 'Reputation by tick',
 		description: 'Recorded standing, scaled 0–5.'
@@ -60,6 +77,27 @@ export const OVERVIEW_CHARTS: MetricChart[] = [
 
 /** Order-count series, shown together on the analytics screens. */
 export const ORDER_CHARTS: MetricChart[] = [
+	{
+		metric: 'ORDERS_OPEN',
+		level: true,
+		id: 'orders-open',
+		title: 'Open orders by tick',
+		description: 'Orders still alive at each tick: pending, assigned, or carried.'
+	},
+	{
+		metric: 'ORDERS_UNASSIGNED',
+		level: true,
+		id: 'orders-unassigned',
+		title: 'Unassigned orders by tick',
+		description: 'Orders waiting for a car; assigning one takes it off this line.'
+	},
+	{
+		metric: 'ORDERS_CARRYING',
+		level: true,
+		id: 'orders-carrying',
+		title: 'Carrying orders by tick',
+		description: 'Orders picked up but not yet delivered. Per-tick levels, not a total.'
+	},
 	{
 		metric: 'DELIVERIES',
 		id: 'deliveries',
@@ -79,10 +117,23 @@ export const ORDER_CHARTS: MetricChart[] = [
 		description: 'Cumulative orders that expired undelivered, counted just after the deadline.'
 	},
 	{
+		metric: 'ORDERS_SPOILED',
+		id: 'orders-spoiled',
+		title: 'Spoiled orders by tick',
+		description: 'Cumulative cold orders that exceeded their safe cargo time.'
+	},
+	{
 		metric: 'ORDERS_CREATED',
 		id: 'orders-created',
 		title: 'Orders raised by tick',
 		description: 'Every customer order ever raised, including later expired ones.'
+	},
+	{
+		metric: 'STREAK',
+		level: true,
+		id: 'streak',
+		title: 'On-time streak by tick',
+		description: 'Consecutive on-time deliveries; a late delivery, expiry or spoil resets it to zero.'
 	}
 ];
 
@@ -92,21 +143,21 @@ export const MONEY_CHARTS: MetricChart[] = [
 		metric: 'DELIVERY_INCOME',
 		id: 'delivery-income',
 		title: 'Delivery income by tick',
-		description: 'Cumulative cash paid by completed orders, on time and late.',
+		description: 'Cumulative cash paid by completed orders, including on-time batch bonuses.',
 		money: true
 	},
 	{
 		metric: 'ORDER_FINES',
 		id: 'order-fines',
-		title: 'Expired-order fines by tick',
-		description: 'Cumulative fines actually charged for expired orders, as spend.',
+		title: 'Order fines by tick',
+		description: 'Cumulative fines charged for expired or spoiled orders, as spend.',
 		money: true
 	},
 	{
-		metric: 'UPKEEP_SPEND',
-		id: 'upkeep-spend',
-		title: 'Upkeep spend by tick',
-		description: 'Cumulative fleet running cost paid, as spend.',
+		metric: 'OPERATIONS_SPEND',
+		id: 'operations-spend',
+		title: 'Operating spend by tick',
+		description: 'Cumulative driver wages, vehicle maintenance and property rent paid, as spend.',
 		money: true
 	},
 	{
@@ -134,18 +185,38 @@ export function emptyMetrics(): Record<AnalyticsMetric, ValueSeries[]> {
 		DELIVERIES: [],
 		LATE_DELIVERIES: [],
 		EXPIRED_ORDERS: [],
+		ORDERS_SPOILED: [],
 		ORDERS_CREATED: [],
 		DELIVERY_INCOME: [],
 		ORDER_FINES: [],
-		UPKEEP_SPEND: [],
+		OPERATIONS_SPEND: [],
 		CHARGING_SPEND: [],
-		TOW_SPEND: []
+		TOW_SPEND: [],
+		ORDERS_OPEN: [],
+		ORDERS_UNASSIGNED: [],
+		ORDERS_CARRYING: [],
+		STREAK: []
 	};
 }
 
 /** Sum of the last point across every session series. */
 export function latestSeriesTotal(series: ValueSeries[]): number {
 	return series.reduce((sum, h) => sum + (h.points[h.points.length - 1]?.value ?? 0), 0);
+}
+
+/** Highest latest value across the series; the headline for a level chart. */
+export function latestSeriesMax(series: ValueSeries[]): number {
+	let max = 0;
+	for (const h of series) {
+		const value = h.points[h.points.length - 1]?.value ?? 0;
+		if (value > max) max = value;
+	}
+	return max;
+}
+
+/** The headline number for a chart: a max for levels, a sum for totals. */
+export function latestSeriesValue(chart: MetricChart, series: ValueSeries[]): number {
+	return chart.level ? latestSeriesMax(series) : latestSeriesTotal(series);
 }
 
 /** Format a chart value using the metric's own unit. */

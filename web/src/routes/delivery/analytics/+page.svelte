@@ -1,16 +1,20 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { api, ApiError, type SessionSummary } from '$lib/delivery/api';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { api, ApiError, type SessionSummary, type ValueSeries } from '$lib/delivery/api';
 	import {
-		defaultSelection,
 		emptyMetrics,
 		formatMetric,
-		latestSeriesTotal,
+		latestSeriesMax,
+		latestSeriesValue,
+		MAX_SESSIONS,
 		MONEY_CHARTS,
 		ORDER_CHARTS,
+		selectionFromParam,
 		sessionLabel
 	} from '$lib/delivery/analytics';
-	import { formatCount, formatMoney, formatReputation } from '$lib/delivery/analytics-format';
+	import { formatCount, formatDuration, formatMoney, formatReputation } from '$lib/delivery/analytics-format';
 	import type { SeriesInput } from '$lib/delivery/series-chart';
 	import { pageTitle } from '$lib/delivery/brand';
 	import SeriesChart from '$lib/delivery/SeriesChart.svelte';
@@ -19,7 +23,8 @@
 	import Skeleton from '@drbrain/ui/components/Skeleton.svelte';
 	import { absoluteTime, relativeTime } from '@drbrain/ui/time';
 
-	const MAX_SELECTED = 6;
+	const MAX_SELECTED = MAX_SESSIONS;
+	const SELECTION_PARAM = 'sessions';
 
 	let saves = $state<SessionSummary[]>([]);
 	let loading = $state(true);
@@ -27,19 +32,32 @@
 	let error = $state<string | null>(null);
 
 	let selected = $state<string[]>([]);
+	/** Max tick to draw; null means the newest saved tick of the selection. */
+	let tickCap = $state<number | null>(null);
 	let metrics = $state(emptyMetrics());
+	let durations = $state<ValueSeries[]>([]);
 	let chartLoading = $state(false);
 	let chartError = $state<string | null>(null);
 	let requestSeq = 0;
 
 	const labels = $derived(Object.fromEntries(saves.map((s) => [s.id, sessionLabel(s)])));
+	const maxTick = $derived(selectedMaxTick(selected));
+	/** Slider position; the cap clamped to the selected sessions' newest tick. */
+	const capValue = $derived(tickCap === null ? maxTick : Math.min(tickCap, maxTick));
+
+	/** Newest saved tick among ids; zero when none of them has history. */
+	function selectedMaxTick(ids: string[]): number {
+		let max = 0;
+		for (const s of saves) {
+			if (ids.includes(s.id) && s.tick > max) max = s.tick;
+		}
+		return max;
+	}
 	const metricsEmpty = $derived(Object.values(metrics).every((rows) => rows.length === 0));
 	const money = $derived<SeriesInput[]>(metrics.MONEY);
 	const items = $derived(metrics.BOXES_DELIVERED);
 	const reputation = $derived(metrics.REPUTATION);
-	const latestCash = $derived(
-		money.reduce((sum, h) => sum + (h.points[h.points.length - 1]?.value ?? 0), 0)
-	);
+	const latestCash = $derived(latestSeriesMax(money));
 	const latestItems = $derived(
 		items.reduce((sum, h) => sum + (h.points[h.points.length - 1]?.value ?? 0), 0)
 	);
@@ -52,6 +70,7 @@
 		const ids = selected.slice();
 		if (ids.length === 0) {
 			metrics = emptyMetrics();
+			durations = [];
 			chartError = null;
 			chartLoading = false;
 			return;
@@ -59,13 +78,19 @@
 		const seq = ++requestSeq;
 		chartLoading = true;
 		chartError = null;
+		const cap = tickCap === null ? undefined : Math.min(tickCap, selectedMaxTick(ids));
 		try {
-			const rows = await api.metricsHistory(ids, { maxPoints: 500 });
+			const [rows, timings] = await Promise.all([
+				api.metricsHistory(ids, { maxPoints: 500, toTick: cap }),
+				api.tickDurations(ids, { maxPoints: 500, toTick: cap })
+			]);
 			if (seq !== requestSeq) return;
 			metrics = rows;
+			durations = timings;
 		} catch (e) {
 			if (seq !== requestSeq) return;
 			metrics = emptyMetrics();
+			durations = [];
 			chartError = message(e);
 		} finally {
 			if (seq === requestSeq) chartLoading = false;
@@ -78,7 +103,10 @@
 		error = null;
 		try {
 			saves = await api.sessions();
-			selected = defaultSelection(saves, MAX_SELECTED);
+			const available = new Set(saves.map((s) => s.id));
+			selected = selectionFromParam(page.url.searchParams.get(SELECTION_PARAM)).filter((id) =>
+				available.has(id)
+			);
 			await loadSeries();
 		} catch (e) {
 			failed = true;
@@ -94,6 +122,32 @@
 		} else if (selected.length < MAX_SELECTED) {
 			selected = [...selected, id];
 		}
+		if (tickCap !== null) tickCap = Math.min(tickCap, selectedMaxTick(selected));
+		syncSelectionURL();
+		void loadSeries();
+	}
+
+	/** Keep the URL the source of truth so a reload restores the same overlay. */
+	function syncSelectionURL() {
+		const params = new URLSearchParams(page.url.searchParams);
+		if (selected.length === 0) params.delete(SELECTION_PARAM);
+		else params.set(SELECTION_PARAM, selected.join(','));
+		const search = params.toString();
+		void goto(`${page.url.pathname}${search ? `?${search}` : ''}`, {
+			replaceState: true,
+			keepFocus: true,
+			noScroll: true
+		});
+	}
+
+	/** Clamp a typed or dragged tick to the selection's range. */
+	function setCap(value: number) {
+		if (!Number.isFinite(value)) return;
+		tickCap = Math.max(0, Math.min(Math.trunc(value), maxTick));
+	}
+
+	function resetCap() {
+		tickCap = null;
 		void loadSeries();
 	}
 
@@ -152,7 +206,7 @@
 				</div>
 				<p class="mb-3 text-xs text-muted">
 					Pick up to {MAX_SELECTED}. Each chart spans every selected session from tick 0 to
-					its latest saved tick.
+					its latest saved tick, or to the max-tick slider.
 				</p>
 				<ul class="max-h-96 divide-y divide-edge overflow-y-auto">
 					{#each saves as s (s.id)}
@@ -185,6 +239,48 @@
 			</section>
 
 			<div class="grid min-w-0 gap-6">
+				{#if selected.length > 0}
+					<div class="db-panel flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
+					<label for="tick-cap" class="text-sm font-bold">Max tick</label>
+					<div class="flex min-w-48 flex-1 items-center gap-2 text-xs text-muted">
+						<input
+							id="tick-cap"
+							type="range"
+							class="w-full accent-[var(--db-accent)]"
+							min="0"
+							max={Math.max(maxTick, 1)}
+							step="1"
+							value={capValue}
+							disabled={maxTick === 0}
+							oninput={(e) => setCap(e.currentTarget.valueAsNumber)}
+							onchange={() => void loadSeries()}
+							aria-valuetext={`tick ${capValue} of ${maxTick}`}
+						/>
+					</div>
+					<input
+						type="number"
+						class="w-28 rounded-lg border border-edge-strong bg-surface px-3 py-2 text-sm tabular-nums"
+						min="0"
+						max={maxTick}
+						value={capValue}
+						disabled={maxTick === 0}
+						aria-label="Max tick value"
+						onchange={(e) => {
+							setCap(e.currentTarget.valueAsNumber);
+							void loadSeries();
+						}}
+					/>
+					<Button variant="quiet" onclick={resetCap} disabled={tickCap === null}>
+						Show all
+					</Button>
+					<p class="w-full text-xs text-muted">
+						Showing ticks 0–{capValue.toLocaleString('en-US')} of {maxTick.toLocaleString('en-US')}.
+						Drag to zoom into early ticks; the number box takes an exact value.
+						{#if tickCap === null}Full saved history.{/if}
+					</p>
+					</div>
+				{/if}
+
 				{#if chartError}
 					<p
 						class="rounded-lg border border-[var(--db-danger)]/40 bg-[var(--db-danger)]/10 px-4 py-3 text-sm text-[var(--db-danger)]"
@@ -248,11 +344,35 @@
 						/>
 					</section>
 
+					<section class="db-panel min-w-0 p-4 sm:p-6" aria-labelledby="chart-duration">
+						<div class="mb-3">
+							<h2 id="chart-duration" class="text-sm font-bold">Time to reach tick</h2>
+							<p class="mt-0.5 text-xs text-muted">
+								Wall-clock seconds from each session's first tick, sampled at the recorded
+								ticks. Read it as “how long this city took to get to tick N”. Pauses between
+								ticks count, so a flat stretch means the clock was stopped; the max-tick
+								slider zooms in for exact early ticks.
+							</p>
+						</div>
+						{#if durations.length > 0}
+							<SeriesChart
+								series={durations}
+								{labels}
+								formatValue={formatDuration}
+								ariaLabel="Time to reach tick"
+							/>
+						{:else}
+							<p class="py-8 text-center text-sm text-muted">
+								No per-tick timing recorded for these sessions.
+							</p>
+						{/if}
+					</section>
+
 					<section aria-labelledby="charts-orders">
 						<h2 id="charts-orders" class="text-lg font-bold">Orders by tick</h2>
 						<p class="mb-4 mt-1 text-sm text-muted">
-							Cumulative counts from the indexed order history. Expired and open orders
-							never count as deliveries.
+							Cumulative counts from the indexed order history, plus per-tick levels
+							from the order gauges. Expired and open orders never count as deliveries.
 						</p>
 						<div class="grid gap-6 xl:grid-cols-2">
 							{#each ORDER_CHARTS as chart (chart.metric)}
@@ -265,7 +385,7 @@
 										<h3 id={`chart-${chart.id}`} class="text-sm font-bold">{chart.title}</h3>
 										<p class="mt-0.5 text-xs text-muted">
 											{chart.description} Latest in view:
-											{formatMetric(chart, latestSeriesTotal(series))}.
+											{formatMetric(chart, latestSeriesValue(chart, series))}.
 										</p>
 									</div>
 									<SeriesChart
@@ -296,7 +416,7 @@
 										<h3 id={`chart-${chart.id}`} class="text-sm font-bold">{chart.title}</h3>
 										<p class="mt-0.5 text-xs text-muted">
 											{chart.description} Latest in view:
-											{formatMetric(chart, latestSeriesTotal(series))}.
+											{formatMetric(chart, latestSeriesValue(chart, series))}.
 										</p>
 									</div>
 									<SeriesChart

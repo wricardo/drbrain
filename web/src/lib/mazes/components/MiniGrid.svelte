@@ -31,24 +31,26 @@
 			{#each { length: width } as _, x (x)}
 				{@const g = row[x] ?? '.'}
 				{@const kind = tileKind(g)}
+				<!-- Colours come from the board palette (lib/mazes/app.css), so a thumbnail reads as
+				     the same maze: lavender walls, a violet start, green up / red down stairs. -->
 				<div
-					class="flex items-center justify-center rounded-sm text-[7px] font-bold leading-none {kind === 'void'
-						? 'bg-indigo-50'
+					class="flex items-center justify-center rounded-sm text-[7px] font-bold leading-none"
+					style={kind === 'portal'
+						? `background: var(--board-wall-edge); color: ${portalColor(g).ring}; --tw-ring-color: ${portalColor(g).ring}`
 						: kind === 'start'
-							? 'bg-indigo-600 text-white'
+							? 'background: var(--board-start); color: var(--board-start-ink)'
 							: kind === 'finish'
-								? 'bg-amber-400 text-amber-950'
+								? 'background: #d9a066'
 								: kind === 'up'
-									? 'bg-slate-300 text-blue-600'
+									? 'background: var(--board-wall); color: var(--board-up)'
 									: kind === 'down'
-										? 'bg-slate-300 text-rose-600'
-										: kind === 'portal'
-											? 'bg-slate-700 ring-1 ring-inset'
-											: 'bg-slate-300'}"
-					style={kind === 'portal' ? `color: ${portalColor(g).ring}; --tw-ring-color: ${portalColor(g).ring}` : undefined}
+										? 'background: var(--board-wall); color: var(--board-down)'
+										: kind === 'void'
+											? 'background: var(--board-tile-a)'
+											: 'background: var(--board-wall)'}
 					aria-hidden="true"
 				>
-					{kind === 'up' ? '▲' : kind === 'down' ? '▼' : kind === 'portal' ? g : ''}
+					{kind === 'up' ? '▲' : kind === 'down' ? '▼' : kind === 'portal' || kind === 'start' ? g : ''}
 				</div>
 			{/each}
 		{/each}

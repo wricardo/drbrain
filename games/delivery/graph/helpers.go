@@ -23,6 +23,7 @@ const (
 	codeInvalidArgument = "INVALID_ARGUMENT"
 	codeLimitReached    = "LIMIT_REACHED"
 	codeConflict        = "CONFLICT"
+	codeGameOver        = "GAME_OVER"
 	codeInternal        = "INTERNAL"
 )
 
@@ -86,6 +87,11 @@ func errConflict(msg string) error {
 // it created the session (wrong or missing owner token, another account).
 func errForbidden(msg string) error {
 	return prefixedCodedErr("forbidden", codeForbidden, msg)
+}
+
+// errGameOver reports a mutation against a run that has ended.
+func errGameOver(msg string) error {
+	return prefixedCodedErr("game_over", codeGameOver, msg)
 }
 
 // errLimit reports a contract limit: a per-car queue or per-owner quota.
@@ -229,14 +235,23 @@ func cityViewForEntry(entry cityconfig.Entry, viewerID string) (*model.CityView,
 }
 
 // engineMutationError maps an engine state error to the documented codes:
-// a missing car/order/depot is NOT_FOUND, a malformed name is
+// a missing car/order/depot/customer is NOT_FOUND, a malformed name is
 // INVALID_ARGUMENT, and everything else is a legal request in the wrong state
 // (unaffordable, already done, not unlocked) — CONFLICT.
 func engineMutationError(err error) error {
 	switch {
+	case errors.Is(err, engine.ErrRunOver):
+		return errGameOver("the run is over; start a new session")
+	case errors.Is(err, engine.ErrInvalidDispatchRule):
+		return errBadInput(err.Error())
+	case errors.Is(err, engine.ErrNoDispatchRule):
+		return errNotFound(err.Error())
+	case errors.Is(err, engine.ErrDispatchRuleLimit):
+		return errLimit(err.Error())
 	case errors.Is(err, engine.ErrNoCar),
 		errors.Is(err, engine.ErrNoOrder),
-		errors.Is(err, engine.ErrNoDepot):
+		errors.Is(err, engine.ErrNoDepot),
+		errors.Is(err, engine.ErrNoCustomer):
 		return errNotFound(err.Error())
 	case errors.Is(err, engine.ErrMoveQueueFull):
 		return errLimit(err.Error())
@@ -286,4 +301,22 @@ func (r *Resolver) seriesRequest(ctx context.Context, ids []string, cityID *stri
 		return err == nil && visible
 	}
 	return req
+}
+
+// engineDispatchRule strips API casing; counters remain engine-owned.
+func engineDispatchRule(input model.RuleInput) engine.DispatchRule {
+	rule := engine.DispatchRule{
+		Priority: input.Priority, Enabled: input.Enabled,
+		Kinds:     make([]string, 0, len(input.Kinds)),
+		Districts: input.Districts, Classes: input.Classes,
+		MaxBoxes: input.MaxBoxes, MinPay: input.MinPay,
+		Pick: strings.ToLower(string(input.Pick)), AutoDecline: input.AutoDecline,
+	}
+	if input.ID != nil {
+		rule.ID = *input.ID
+	}
+	for _, kind := range input.Kinds {
+		rule.Kinds = append(rule.Kinds, strings.ToLower(string(kind)))
+	}
+	return rule
 }

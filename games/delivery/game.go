@@ -39,17 +39,10 @@ type Env struct {
 	CitiesDir string `envconfig:"CITIES_DIR"`
 	// MaxUserCities caps community cities stored in PostgreSQL.
 	MaxUserCities int `envconfig:"MAX_USER_CITIES" default:"200"`
-	// AdminAPIKey gates shipped/legacy city writes: a request must send it as
-	// X-Admin-Key. Empty disables admin operations unless the opt-out below is
-	// set.
+	// AdminAPIKey gates shipped/legacy city writes and the admin namespace: a
+	// request must send it as X-Admin-Key or pass it as admin(key). Empty
+	// disables admin operations.
 	AdminAPIKey string `envconfig:"ADMIN_API_KEY"`
-	// AllowUnauthenticatedAdmin permits admin writes while no key is configured
-	// (local development only; ignored once AdminAPIKey is set).
-	AllowUnauthenticatedAdmin bool `envconfig:"ALLOW_UNAUTHENTICATED_ADMIN"`
-	// TickSnapshots is how many per-tick world frames to retain per session in
-	// delivery_tick_snapshots. Zero disables the tick log; a negative value
-	// fails startup.
-	TickSnapshots int `envconfig:"TICK_SNAPSHOTS" default:"1800"`
 }
 
 func loadEnv() (Env, error) {
@@ -196,9 +189,7 @@ func (g *Game) Mount(mux *http.ServeMux, deps platform.Deps) error {
 	if deps.DB == nil {
 		return fmt.Errorf("delivery: PostgreSQL is required (DRBRAIN_DATABASE_URL is unset)")
 	}
-	mgr, err := session.NewManagerWithOptions(catalog, deps.DB, session.ManagerOptions{
-		TickSnapshots: env.TickSnapshots,
-	})
+	mgr, err := session.NewManager(catalog, deps.DB)
 	if err != nil {
 		return fmt.Errorf("session manager: %w", err)
 	}
@@ -230,17 +221,16 @@ func (g *Game) Mount(mux *http.ServeMux, deps platform.Deps) error {
 	}
 	g.mgr = mgr
 	g.resolver = &graph.Resolver{
-		Mgr:                       mgr,
-		Catalog:                   catalog,
-		Accounts:                  deps.Accounts,
-		AdminKey:                  env.AdminAPIKey,
-		AllowUnauthenticatedAdmin: env.AllowUnauthenticatedAdmin,
+		Mgr:      mgr,
+		Catalog:  catalog,
+		Accounts: deps.Accounts,
+		AdminKey: env.AdminAPIKey,
 	}
 
 	deps.Logger.Info("delivery mounted",
 		"cities", setup.BuiltinDir, "default_city", setup.DefaultID,
 		"default_city_file", setup.DefaultFile, "max_user_cities", env.MaxUserCities,
-		"admin_key", env.AdminAPIKey != "", "allow_unauthenticated_admin", env.AllowUnauthenticatedAdmin)
+		"admin_key", env.AdminAPIKey != "")
 	return nil
 }
 

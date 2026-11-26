@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError } from './api';
 import { setAdminKey } from './admin';
 import { ownerTokenFor, ownerTokens, rememberOwnerToken } from './ownerTokens';
+import { parse, type FieldNode, type SelectionSetNode } from 'graphql';
 
 type Call = { query: string; variables: Record<string, unknown>; headers: Record<string, string> };
 let calls: Call[];
@@ -21,6 +22,19 @@ function mockFetch(delivery: unknown, root = false) {
 	);
 }
 
+function selectedFields(query: string, ...path: string[]): string[] {
+	const operation = parse(query).definitions[0];
+	if (operation.kind !== 'OperationDefinition') throw new Error('expected operation');
+	let selection: SelectionSetNode | undefined = operation.selectionSet;
+	for (const name of path) {
+		const field: FieldNode | undefined = selection?.selections.find(
+			(node): node is FieldNode => node.kind === 'Field' && node.name.value === name
+		);
+		selection = field?.selectionSet;
+	}
+	return selection?.selections.flatMap((node) => node.kind === 'Field' ? [node.name.value] : []) ?? [];
+}
+
 beforeEach(() => {
 	localStorage.clear();
 	sessionStorage.clear();
@@ -32,10 +46,32 @@ describe('delivery api owner tokens', () => {
 		mockFetch({ deliveryCreateSession: { session: { id: 's1', cars: [] }, ownerToken: 'tok-1' } }, true);
 		const snap = await api.createSession(undefined, undefined, 'alpha');
 		expect(snap.id).toBe('s1');
-		expect(calls[0].query).toContain('deliveryCreateSession(id: $id, seed: $seed, cityId: $cityId)');
+		expect(calls[0].query).toContain('deliveryCreateSession(id: $id, seed: $seed, cityId: $cityId, mode: $mode, displayName: $displayName)');
 		expect(calls[0].query).toContain('ownerToken');
-		expect(calls[0].variables).toMatchObject({ cityId: 'alpha' });
+		expect(calls[0].variables).toMatchObject({ cityId: 'alpha', mode: 'STANDARD' });
 		expect(ownerTokenFor('s1')).toBe('tok-1');
+	});
+	it('embeds string seeds as exact signed numeric literals, never JSON numbers', async () => {
+		mockFetch({ deliveryCreateSession: { session: { id: 'exact', cars: [] }, ownerToken: 'token' } }, true);
+		await api.createSession(undefined, '18446744073709551615', 'city');
+		expect(calls[0].query).toContain('seed: -1,');
+		expect(calls[0].variables).not.toHaveProperty('seed');
+		expect(() => parse(calls[0].query)).not.toThrow();
+	});
+	it('rejects invalid string seeds before sending an operation', async () => {
+		mockFetch({}, true);
+		await expect(api.createSession(undefined, '1) { invalid }')).rejects.toThrow();
+		expect(calls).toHaveLength(0);
+	});
+	it('sends automation commands as flat owner-authorized mutations', async () => {
+		rememberOwnerToken('s1', 'token');
+		mockFetch({ deliveryDriveTo: { id: 's1' } }, true);
+		await api.driveTo('s1', 'car', 2, 3);
+		expect(calls[0].query).toContain('deliveryDriveTo(id: $id');
+		expect(calls[0].variables).toEqual({ id: 's1', carId: 'car', x: 2, y: 3, ownerToken: 'token' });
+		mockFetch({ deliveryReorderRules: { id: 's1' } }, true);
+		await api.reorderRules('s1', ['second', 'first']);
+		expect(calls[0].variables).toEqual({ id: 's1', ids: ['second', 'first'], ownerToken: 'token' });
 	});
 
 	it('a gated mutation sends the stored ownerToken', async () => {
@@ -105,6 +141,26 @@ describe('delivery api owner tokens', () => {
 		expect(query).toMatch(/cashEntries \{ seq tick kind category amount balance/);
 	});
 
+	it('returns a null forecast before economy unlock and operating spend in replay frames', async () => {
+		mockFetch({ session: { id: 's1', economy: null }, tickSnapshots: [{ tick: 120, operationsPaid: 17 }] });
+		expect((await api.session('s1')).economy).toBeNull();
+		expect(await api.tickSnapshots('s1', { fromTick: 120, limit: 1 })).toEqual([{ tick: 120, operationsPaid: 17 }]);
+		expect(selectedFields(calls[1].query, 'delivery', 'tickSnapshots')).toContain('operationsPaid');
+	});
+
+	it('selects specialized order fields and batch summaries in live and replay documents', async () => {
+		mockFetch({ session: { id: 's1' }, tickSnapshots: [] });
+		await api.session('s1');
+		await api.tickSnapshots('s1', { limit: 1 });
+		for (const [index, root] of ['session', 'tickSnapshots'].entries()) {
+			const query = calls[index].query;
+			expect(selectedFields(query, 'delivery', root, 'orders')).toEqual(expect.arrayContaining(['kind', 'readyTick', 'spoilTick', 'batchId']));
+			expect(selectedFields(query, 'delivery', root, 'batches')).toEqual(['id', 'members', 'delivered', 'onTime', 'bonus']);
+		}
+		expect(selectedFields(calls[0].query, 'delivery', 'session', 'ledger')).toContain('ordersSpoiled');
+		expect(selectedFields(calls[1].query, 'delivery', 'tickSnapshots')).toContain('ordersSpoiled');
+	});
+
 	it('canPlay asks canPlaySession with the stored token', async () => {
 		rememberOwnerToken('s1', 'tok-1');
 		mockFetch({ canPlaySession: true });
@@ -126,7 +182,8 @@ describe('delivery city api', () => {
 	const view = {
 		id: 'alpha',
 		name: 'Alpha',
-		gridSize: 5,
+		width: 5,
+		height: 5,
 		status: 'DRAFT',
 		ownedByMe: true,
 		rows: ['.....'],
@@ -139,19 +196,28 @@ describe('delivery city api', () => {
 
 	it('lists and fetches cities through the delivery namespace', async () => {
 		mockFetch({
-			cities: [{ id: 'city', name: 'City', gridSize: 8, status: 'PUBLISHED', ownedByMe: false }],
+			cities: [{ id: 'city', name: 'City', width: 8, height: 8, status: 'PUBLISHED', ownedByMe: false }],
 			city: view
 		});
 		expect(await api.cities()).toHaveLength(1);
-		expect(calls[0].query).toContain('cities { id name gridSize status ownedByMe builtin ownerless }');
+		expect(calls[0].query).toContain('cities { id name width height status ownedByMe builtin ownerless }');
 		expect(await api.city('alpha')).toMatchObject({ id: 'alpha', status: 'DRAFT' });
 		expect(calls[1].query).toContain('city(id: $id)');
 		expect(calls[1].variables).toEqual({ id: 'alpha' });
 	});
 
+	it('buys the next tier with the owner token', async () => {
+		mockFetch({ deliveryBuyTier: { id: 'alpha', tier: 1, tiers: [] } }, true);
+		const snap = await api.buyTier('alpha');
+		expect(snap.tier).toBe(1);
+		expect(calls[0].query).toContain('deliveryBuyTier(id: $id, ownerToken: $ownerToken)');
+		expect(calls[0].query).toContain('tiers { id index title');
+		expect(calls[0].variables).toMatchObject({ id: 'alpha' });
+	});
+
 	it('fetches the raw config document', async () => {
-		mockFetch({ cityConfig: '{"name":"Alpha","grid_size":5}' });
-		expect(await api.cityConfig('alpha')).toBe('{"name":"Alpha","grid_size":5}');
+		mockFetch({ cityConfig: '{"name":"Alpha","width":5}' });
+		expect(await api.cityConfig('alpha')).toBe('{"name":"Alpha","width":5}');
 		expect(calls[0].query).toContain('cityConfig(id: $id)');
 		expect(calls[0].variables).toEqual({ id: 'alpha' });
 	});
@@ -220,10 +286,11 @@ describe('delivery analytics metrics', () => {
 			deliveries: [{ sessionId: 's1', cityId: 'city', points: [{ tick: 0, value: 0 }] }],
 			lateDeliveries: [],
 			expiredOrders: [],
+			ordersSpoiled: [{ sessionId: 's1', cityId: 'city', points: [{ tick: 60, value: 2 }] }],
 			ordersCreated: [],
 			deliveryIncome: [],
 			orderFines: [],
-			upkeepSpend: [],
+			operationsSpend: [{ sessionId: 's1', cityId: 'city', points: [{ tick: 120, value: 17 }] }],
 			chargingSpend: [],
 			towSpend: []
 		});
@@ -232,10 +299,54 @@ describe('delivery analytics metrics', () => {
 		expect(calls[0].query).toContain('metricHistory(metric: MONEY');
 		expect(calls[0].query).toContain('metricHistory(metric: BOXES_DELIVERED');
 		expect(calls[0].query).toContain('metricHistory(metric: DELIVERIES');
+		expect(calls[0].query).toContain('metricHistory(metric: ORDERS_SPOILED');
+		expect(out.ORDERS_SPOILED[0].points[0].value).toBe(2);
 		expect(calls[0].query).toContain('metricHistory(metric: TOW_SPEND');
+		expect(calls[0].query).toContain('metricHistory(metric: STREAK');
 		expect(calls[0].variables).toMatchObject({ ids: ['s1'], maxPoints: 200 });
 		expect(out.MONEY[0].points[0].value).toBe(50);
 		expect(out.DELIVERIES[0].sessionId).toBe('s1');
-		expect(out.UPKEEP_SPEND).toEqual([]);
+		expect(out.OPERATIONS_SPEND).toEqual([
+			{ sessionId: 's1', cityId: 'city', points: [{ tick: 120, value: 17 }] }
+		]);
+		const operation = parse(calls[0].query).definitions[0];
+		if (operation.kind !== 'OperationDefinition') throw new Error('expected operation');
+		const delivery = operation.selectionSet.selections[0] as FieldNode;
+		const spend = delivery.selectionSet?.selections.find(
+			(node): node is FieldNode => node.kind === 'Field' && node.alias?.value === 'operationsSpend'
+		);
+		expect(spend?.arguments?.find((arg) => arg.name.value === 'metric')?.value).toMatchObject({
+			kind: 'EnumValue', value: 'OPERATIONS_SPEND'
+		});
+	});
+});
+
+describe('delivery leaderboard transport', () => {
+	it.each([
+		['0', '0'], ['9007199254740993', '9007199254740993'],
+		['9223372036854775808', '-9223372036854775808'], ['18446744073709551615', '-1']
+	])('sends seed %s as a signed integer literal without JSON rounding', async (seed, literal) => {
+		const row = { rank: 1, sessionId: 'run', displayName: 'Run', accountName: null, seed, tier: 3, score: 3000, endReason: 'retired', endTick: 10, createdAt: '2026-11-26T00:00:00Z' };
+		mockFetch({ leaderboard: [row] });
+		expect(await api.leaderboard({ cityId: 'city', mode: 'STANDARD', seed, finishedOnly: true, limit: 200 })).toEqual([row]);
+		expect(calls[0].query).toContain(`seed: ${literal},`);
+		expect(calls[0].variables).toEqual({ cityId: 'city', mode: 'STANDARD', finishedOnly: true, limit: 100 });
+		expect(() => parse(calls[0].query)).not.toThrow();
+		expect(selectedFields(calls[0].query, 'delivery', 'leaderboard')).toEqual([
+			'rank', 'sessionId', 'displayName', 'accountName', 'seed', 'tier', 'score', 'endReason', 'endTick', 'createdAt'
+		]);
+	});
+	it('sends all-seed and unfinished filters explicitly', async () => {
+		mockFetch({ leaderboard: [] });
+		await api.leaderboard({ cityId: 'city', mode: 'RELAXED', seed: '', finishedOnly: false, limit: 20 });
+		expect(calls[0].query).toContain('seed: null,');
+		expect(calls[0].variables).toMatchObject({ mode: 'RELAXED', finishedOnly: false });
+	});
+	it('rejects overflow and injection before making a request', async () => {
+		mockFetch({ leaderboard: [] });
+		for (const seed of ['18446744073709551616', '-1', '1) { injected }']) {
+			await expect(api.leaderboard({ cityId: 'city', mode: 'STANDARD', seed, finishedOnly: true, limit: 20 })).rejects.toThrow();
+		}
+		expect(calls).toHaveLength(0);
 	});
 });

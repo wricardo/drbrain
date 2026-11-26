@@ -219,7 +219,7 @@ func TestInitialCarsCannotStartOverlapping(t *testing.T) {
 		"WWWWW",
 	}
 	cfg := completeConfig(&CityConfig{
-		Name: "overlap", GridSize: 5,
+		Name: "overlap", Width: 5, Height: 5,
 		Layout: rows,
 		Legend: map[string]string{"W": "water", "R": "road", "D": "depot"},
 		Depots: []DepotConfig{{ID: "d1", Pos: Position{1, 1}}},
@@ -249,7 +249,7 @@ func TestInitialCarsMayShareADepot(t *testing.T) {
 		"WWWWW",
 	}
 	cfg := completeConfig(&CityConfig{
-		Name: "shared-depot", GridSize: 5,
+		Name: "shared-depot", Width: 5, Height: 5,
 		Layout: rows,
 		Legend: map[string]string{"W": "water", "R": "road", "D": "depot"},
 		Depots: []DepotConfig{{ID: "d1", Pos: Position{1, 1}}},
@@ -280,7 +280,7 @@ func TestInitialCarsMayShareADepot(t *testing.T) {
 func depotCrossWorld(t *testing.T) *World {
 	t.Helper()
 	cfg := completeConfig(&CityConfig{
-		Name: "depot-cross", GridSize: 5,
+		Name: "depot-cross", Width: 5, Height: 5,
 		Layout: []string{
 			"WWWWW",
 			"WRRRW",

@@ -7,7 +7,6 @@
 // Parsing rules intentionally match the hand-rolled helpers this replaced:
 //   - feature flags accept "true", "1", and "yes" as true, anything else false
 //   - an empty value means "keep the default"
-//   - AllowUnauthenticatedAdmin is strict: only the exact string "true" enables it
 package appconfig
 
 import (
@@ -31,15 +30,6 @@ func (f *Flag) Decode(value string) error {
 	default:
 		*f = false
 	}
-	return nil
-}
-
-// StrictFlag is enabled only by the exact string "true".
-type StrictFlag bool
-
-// Decode implements envconfig.Decoder.
-func (f *StrictFlag) Decode(value string) error {
-	*f = value == "true"
 	return nil
 }
 
@@ -85,8 +75,7 @@ type Config struct {
 	MCPEnabled           Flag `envconfig:"MCP_ENABLED"`
 
 	// Admin gates map mutations on built-in maps.
-	AdminAPIKey               string     `envconfig:"ADMIN_API_KEY"`
-	AllowUnauthenticatedAdmin StrictFlag `envconfig:"ALLOW_UNAUTHENTICATED_ADMIN"`
+	AdminAPIKey string `envconfig:"ADMIN_API_KEY"`
 
 	// AllowedOrigins restricts browser WebSocket/GraphQL-ws origins.
 	AllowedOrigins Origins `envconfig:"ALLOWED_ORIGINS"`
@@ -116,25 +105,21 @@ func Load() (Config, error) {
 
 // AdminPolicy decides whether a request may act on built-in maps.
 //
-// With no API key configured, only the local-development bypass grants access.
+// With no API key configured, admin operations are disabled.
 type AdminPolicy struct {
-	APIKey               string
-	AllowUnauthenticated bool
+	APIKey string
 }
 
 // Admin returns the policy described by the configuration.
 func (c Config) Admin() AdminPolicy {
-	return AdminPolicy{
-		APIKey:               c.AdminAPIKey,
-		AllowUnauthenticated: bool(c.AllowUnauthenticatedAdmin),
-	}
+	return AdminPolicy{APIKey: c.AdminAPIKey}
 }
 
 // Authorized reports whether the request may perform admin-only operations.
 // A nil request (no HTTP context) is never authorized.
 func (p AdminPolicy) Authorized(r *http.Request) bool {
 	if p.APIKey == "" {
-		return p.AllowUnauthenticated
+		return false
 	}
 	return r != nil && r.Header.Get("X-Admin-Key") == p.APIKey
 }

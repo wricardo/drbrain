@@ -41,7 +41,7 @@
 	</div>
 	<div class="flex flex-wrap gap-1.5 text-xs">
 		{#if map.ownedByMe}
-			<span class="rounded-full bg-violet-100 px-2 py-0.5 font-medium text-violet-900" data-testid="map-yours">Your map</span>
+			<span class="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-900" data-testid="map-yours">Your map</span>
 		{/if}
 		{#if isDraft(map)}
 			<span class="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-900" data-testid="map-draft">Draft</span>

@@ -203,21 +203,18 @@ func ctxWithKey(key string) context.Context {
 func TestAdminGate(t *testing.T) {
 	input := model.MapInput{ID: "new_map", Name: "n", Layout: testMapConfig("x").Layout}
 	cases := []struct {
-		name      string
-		adminKey  string
-		allowOpen bool
-		ctx       context.Context
-		wantCode  string // code for writes to a shipped map
+		name     string
+		adminKey string
+		ctx      context.Context
+		wantCode string // code for writes to a shipped map
 	}{
-		{"no key configured, not opted out", "", false, ctxWithKey(""), service.CodeForbidden},
-		{"no key configured, opted out", "", true, ctxWithKey(""), ""},
-		{"key configured, header missing", "secret", false, ctxWithKey(""), service.CodeForbidden},
-		{"key configured, wrong header", "secret", false, ctxWithKey("nope"), service.CodeForbidden},
-		{"key configured, correct header", "secret", false, ctxWithKey("secret"), ""},
-		{"key configured, no request in ctx", "secret", false, context.Background(), service.CodeForbidden},
-		{"opt-out ignored when key configured", "secret", true, ctxWithKey("nope"), service.CodeForbidden},
-		{"key is prefix of header", "secret", false, ctxWithKey("secret-and-more"), service.CodeForbidden},
-		{"header is prefix of key", "secret", false, ctxWithKey("secre"), service.CodeForbidden},
+		{"no key configured", "", ctxWithKey(""), service.CodeForbidden},
+		{"key configured, header missing", "secret", ctxWithKey(""), service.CodeForbidden},
+		{"key configured, wrong header", "secret", ctxWithKey("nope"), service.CodeForbidden},
+		{"key configured, correct header", "secret", ctxWithKey("secret"), ""},
+		{"key configured, no request in ctx", "secret", context.Background(), service.CodeForbidden},
+		{"key is prefix of header", "secret", ctxWithKey("secret-and-more"), service.CodeForbidden},
+		{"header is prefix of key", "secret", ctxWithKey("secre"), service.CodeForbidden},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -227,7 +224,7 @@ func TestAdminGate(t *testing.T) {
 				builtin: map[string]bool{"existing": true},
 			}
 			ctx := withViewer(tc.ctx)
-			m := &mutationResolver{&Resolver{Service: fs, AdminPolicy: Admin{Key: tc.adminKey, AllowUnauthenticated: tc.allowOpen}}}
+			m := &mutationResolver{&Resolver{Service: fs, AdminPolicy: Admin{Key: tc.adminKey}}}
 
 			check := func(op string, err error) {
 				t.Helper()

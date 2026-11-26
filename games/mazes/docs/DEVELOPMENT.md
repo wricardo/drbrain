@@ -172,8 +172,8 @@ a blocked move is not an error.
   caller's own map. Edits never touch running sessions.
 - `X-Admin-Key` (equal to `ADMIN_API_KEY`, compared through SHA-256 digests in
   constant time) is required for the `adminMap` query and for shipped or
-  legacy-ownerless map writes. `ALLOW_UNAUTHENTICATED_ADMIN=true` is honoured
-  only when no key is set (local development). `adminMap` checks the key before
+  legacy-ownerless map writes; an unset `ADMIN_API_KEY` disables admin
+  operations. `adminMap` checks the key before
   looking the id up.
 - `max_moves ≤ 10000`. `bulkMove` accepts at most `service.MaxDirections` (20000)
   directions per call.
@@ -489,7 +489,6 @@ Production values are documented in `deploy/drbrain.env.example`.
 | `SESSION_TTL` | `168h` | Idle sessions older than this are removed on startup |
 | `MAZES_DEBUG` | `false` | Extra game logging |
 | `ADMIN_API_KEY` | empty | Key for `adminMap` and shipped/legacy map writes |
-| `ALLOW_UNAUTHENTICATED_ADMIN` | `false` | Local only: admin without a key, when none is set |
 
 Builtin maps are release-managed files in `MAZES_MAPS_DIR`. Custom maps are
 PostgreSQL `platform_maps` rows with an owner and DRAFT/PUBLISHED status; there

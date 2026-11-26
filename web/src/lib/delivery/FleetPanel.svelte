@@ -1,18 +1,25 @@
 <script lang="ts">
-	import type { CarState, CarView } from '$lib/delivery/api';
+	import type { CarState, CarView, Snapshot } from '$lib/delivery/api';
 	import { batteryTone } from '$lib/delivery/glyphs';
 	import Panel from '$lib/delivery/Panel.svelte';
+	import TransferCargo from './TransferCargo.svelte';
 
 	interface Props {
 		cars: CarView[];
-		/** Upkeep charged on the next interval; shown in the panel header. */
-		upkeepDue?: number;
+		economy?: Snapshot['economy'];
 		selectedCarId: string | null;
 		assignedCarIds: ReadonlySet<string>;
 		onSelect?: (id: string) => void;
 		onTow?: (id: string) => void;
 		/** Sells a car, banking its resale value. Omit for spectators. */
 		onSell?: (id: string) => void;
+		autoRunLicensed?: boolean;
+		disabled?: boolean;
+		onAutoRun?: (id: string, enabled: boolean) => void;
+		onAutoRunAll?: (enabled: boolean) => void;
+		orders?: Snapshot['orders'];
+		depots?: Snapshot['city']['depots'];
+		onTransfer?: (orderId: string, toCarId: string) => Promise<void>;
 		buyable?: {
 			cls: string;
 			price: number;
@@ -26,21 +33,26 @@
 
 	let {
 		cars,
-		upkeepDue = 0,
+		economy = null,
 		selectedCarId,
 		assignedCarIds,
 		onSelect,
 		onTow,
 		onSell,
+		autoRunLicensed = false,
+		disabled = false,
+		onAutoRun,
+		onAutoRunAll,
+		orders = [],
+		depots = [],
+		onTransfer,
 		buyable = [],
 		onBuy
 	}: Props = $props();
 
-	// The header is where the player looks before adding a car, and upkeep is
-	// the cost of adding one, so the fee lives here rather than in the HUD.
 	const heading = $derived(
 		`${cars.length} vehicle${cars.length === 1 ? '' : 's'}` +
-			(upkeepDue > 0 ? ` · Upkeep Fee $${upkeepDue}` : '')
+			(economy ? ` · Est. $${economy.monthlyCostEstimate}/month` : '')
 	);
 
 	// Selling is irreversible and pays back less than the purchase price, so the
@@ -60,8 +72,23 @@
 <Panel
 	title="Fleet"
 	summary={heading}
-	summaryClass={upkeepDue > 0 ? 'text-[var(--color-warn)]' : ''}
+	summaryClass={economy && economy.monthlyCostEstimate > 0 ? 'text-[var(--color-warn)]' : ''}
 >
+	{#if autoRunLicensed}<label class="flex min-h-11 items-center gap-2 px-3 text-sm"><input type="checkbox" checked={cars.length > 0 && cars.every(car => car.autoRun)} disabled={disabled || !onAutoRunAll} onchange={(event) => onAutoRunAll?.(event.currentTarget.checked)} />Auto-run all vehicles</label>{/if}
+	{#if economy}
+		<div class="space-y-1 border-b border-edge px-3 py-2 text-xs text-muted">
+			<p>Estimated operations: ${economy.dailyCostEstimate}/day · ${economy.monthlyCostEstimate}/month</p>
+			<p>
+				{#if economy.monthlyCostEstimate > 0}
+					Cash runway: {economy.runwayMonths.toFixed(1)} months
+				{:else}
+					No operating costs estimated
+				{/if}
+				· Billing boundary t{economy.nextBillingTick}
+			</p>
+			<p class="text-faint">Current fleet and pressure; excludes future income and purchases.</p>
+		</div>
+	{/if}
 	<ul class="divide-y divide-edge">
 		{#each cars as car, i (car.id)}
 			<li>
@@ -123,12 +150,16 @@
 								<span class="text-faint">— street works; wait it out</span>
 							{:else if car.lastReject === 'BLOCKED'}
 								<span class="text-faint">— water, building or unexplored; drive around</span>
+							{:else if car.lastReject === 'RESTRICTED'}
+								<span class="text-faint">— this vehicle cannot enter that lane, terrain or district during peak hours; choose another route or vehicle</span>
 							{:else if car.lastReject === 'NO_BATTERY'}
 								<span class="text-faint">— charge up</span>
 							{/if}
 						</div>
 					{/if}
 				</button>
+				{#if autoRunLicensed}<label class="flex min-h-11 items-center gap-2 px-3 text-sm"><input type="checkbox" checked={car.autoRun} disabled={disabled || !onAutoRun} onchange={(event) => onAutoRun?.(car.id, event.currentTarget.checked)} />Auto-run {car.name}</label>{/if}
+				{#if onTransfer}<TransferCargo {car} {cars} {orders} {depots} {disabled} {onTransfer} />{/if}
 
 				{#if car.state === 'STRANDED' && onTow}
 					<div class="px-3 pb-2">
@@ -148,7 +179,7 @@
 							<div class="flex items-center justify-between gap-2 rounded border border-[var(--color-money)]/40 bg-[var(--color-money)]/5 px-2 py-1">
 								<span class="text-xs text-body">
 									Sell {car.name} for ${car.resaleValue}?
-									<span class="block text-[11px] text-faint">70% of purchase price, non-refundable</span>
+									<span class="block text-[11px] text-faint">Current sale quote; sale is final</span>
 								</span>
 								<span class="flex shrink-0 gap-1">
 									<button

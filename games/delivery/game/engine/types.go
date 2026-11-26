@@ -18,6 +18,7 @@ const (
 	WaterTile    CellType = "water"    // impassable
 	BuildingTile CellType = "building" // impassable scenery
 	RoadTile     CellType = "road"     // passable, normal step cost
+	LaneTile     CellType = "lane"     // class-restricted bicycle lane
 	GroundTile   CellType = "ground"   // passable, higher step cost
 	DepotTile    CellType = "depot"    // HQ: parks and recharges cars
 	ChargerTile  CellType = "charger"  // restores battery
@@ -25,11 +26,13 @@ const (
 	HouseTile    CellType = "house"    // dropoff point
 )
 
-// Grid bounds. A city must be at least large enough to hold a meaningful
-// route; the upper bound keeps the ASCII renderer and pathfinding sane.
+// Dimension bounds, applied to the width and the height separately. A city
+// must be at least large enough to hold a meaningful route; the upper bound
+// keeps the ASCII renderer and pathfinding sane, and is also the ceiling a
+// grow_grid effect may reach.
 const (
-	MinGridSize = 5
-	MaxGridSize = 60
+	MinDimension = 5
+	MaxDimension = 200
 )
 
 // Passable reports whether a car may ever enter this terrain.
@@ -79,8 +82,7 @@ func (p Position) String() string {
 	return "(" + itoa(p.X) + "," + itoa(p.Y) + ")"
 }
 
-// Direction is a single grid step. Manual driving is expressed entirely in
-// terms of these; there is no autopilot.
+// Direction is a single grid step used by manual driving and route plans.
 type Direction string
 
 const (

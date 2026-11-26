@@ -181,6 +181,7 @@ func (s *Session) StreamSnapshot() Snapshot {
 	snap.Speed = s.speed
 	snap.Paused = s.speed == SpeedPaused
 	snap.DisplayName = s.displayName
+	snap.DurationSeconds = s.durationSeconds()
 	snap.Orders = trimOrders(snap.Orders, streamHistory)
 	snap.Ledger.Statement = s
 	return snap
@@ -203,7 +204,7 @@ const streamHistory = 20
 func trimOrders(orders []OrderView, keep int) []OrderView {
 	var unfinished, finished []OrderView
 	for _, o := range orders {
-		if isFinishedOrderState(o.State) {
+		if engine.OrderState(o.State).Terminal() {
 			finished = append(finished, o)
 			continue
 		}
@@ -216,12 +217,4 @@ func trimOrders(orders []OrderView, keep int) []OrderView {
 	out = append(out, unfinished...)
 	out = append(out, finished...)
 	return out
-}
-
-// isFinishedOrderState reports whether an order is terminal.
-//
-// Mirrors engine.OrderState.Terminal but takes the serialised string, because
-// OrderView carries the state as a string rather than the enum.
-func isFinishedOrderState(state string) bool {
-	return state == string(engine.OrderDone) || state == string(engine.OrderExpired)
 }

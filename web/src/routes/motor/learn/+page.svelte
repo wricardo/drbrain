@@ -155,7 +155,7 @@
 				(<code>CALL_DEPTH</code>).
 			</li>
 			<li>Changing the program resets the robot to the start. While a run is playing the tapes are locked; pause first.</li>
-			<li>You can <strong>Step</strong> one instruction at a time, or <strong>Back</strong> one step (key <kbd>B</kbd>) to replay backwards. The slot with the solid indigo ring is the next instruction; a violet ring marks a call that is waiting for its subroutine to return; a yellow inner ring shows what just ran.</li>
+			<li>You can <strong>Step</strong> one instruction at a time, or <strong>Back</strong> one step (key <kbd>B</kbd>) to replay backwards. The slot with the solid green ring is the next instruction; a lime ring marks a call that is waiting for its subroutine to return; a yellow inner ring shows what just ran.</li>
 		</ul>
 		<h3 id="rec-h" class="mt-5 font-semibold text-indigo-950">Subroutines and recursion</h3>
 		<div class="mt-3 space-y-3 text-slate-800">
@@ -169,7 +169,7 @@
 				no-op — nothing happens, but the step is still spent. A sub calling a <em>different</em> sub that isn't on the stack is fine.
 			</p>
 			<p>
-				Maps with a <span class="rounded-full bg-violet-100 px-2 py-0.5 text-xs text-violet-800">recursion</span> badge allow a sub to call itself. That lets a tiny program repeat
+				Maps with a <span class="rounded-full bg-lime-100 px-2 py-0.5 text-xs text-lime-800">recursion</span> badge allow a sub to call itself. That lets a tiny program repeat
 				work: for example <code>sub1 = [Forward, Call 1]</code> walks forward until something stops it. Depth is bounded by the call-depth limit and by the step limit — and there is no
 				tail-call optimisation, so a call as the very last slot still counts toward depth until the sub finishes.
 			</p>

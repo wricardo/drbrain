@@ -37,23 +37,20 @@ func (f *fakeService) Pause(id string) (*service.Session, error) {
 // Resolver.AdminPolicy the header gate uses.
 func TestAdminKeyArgumentGate(t *testing.T) {
 	cases := []struct {
-		name      string
-		key       string
-		adminKey  string
-		allowOpen bool
-		wantCode  string
+		name     string
+		key      string
+		adminKey string
+		wantCode string
 	}{
-		{"no key configured, not opted out", "", "", false, service.CodeForbidden},
-		{"no key configured, opted out", "", "", true, ""},
-		{"key configured, wrong key", "nope", "secret", false, service.CodeForbidden},
-		{"key configured, correct key", "secret", "secret", false, ""},
-		{"opt-out ignored when key configured", "", "secret", true, service.CodeForbidden},
-		{"key is prefix of configured", "secre", "secret", false, service.CodeForbidden},
-		{"configured is prefix of key", "secret-and-more", "secret", false, service.CodeForbidden},
+		{"no key configured", "", "", service.CodeForbidden},
+		{"key configured, wrong key", "nope", "secret", service.CodeForbidden},
+		{"key configured, correct key", "secret", "secret", ""},
+		{"key is prefix of configured", "secre", "secret", service.CodeForbidden},
+		{"configured is prefix of key", "secret-and-more", "secret", service.CodeForbidden},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			r := &Resolver{AdminPolicy: Admin{Key: tc.adminKey, AllowUnauthenticated: tc.allowOpen}}
+			r := &Resolver{AdminPolicy: Admin{Key: tc.adminKey}}
 			m := &mutationResolver{r}
 			_, err := m.Admin(context.Background(), tc.key)
 			if tc.wantCode == "" {
@@ -78,8 +75,8 @@ func TestAdminSessionActions(t *testing.T) {
 	fs := &fakeService{
 		maps: map[string]*engine.Map{"m1": mustMap(t, "m1")},
 		sessions: map[string]*service.Session{
-			"s1": {ID: "s1", MapID: "m1", Playing: true},
-			"s2": {ID: "s2", MapID: "m1", Playing: true},
+			"0000000000000001": {ID: "0000000000000001", MapID: "m1", Playing: true},
+			"0000000000000002": {ID: "0000000000000002", MapID: "m1", Playing: true},
 		},
 	}
 	r := &Resolver{Service: fs, AdminPolicy: Admin{Key: "secret"}}
@@ -90,28 +87,32 @@ func TestAdminSessionActions(t *testing.T) {
 	}
 	admin := &adminResolver{r}
 
-	if ok, err := admin.DeleteSession(ctx, nil, "s1"); err != nil || !ok {
+	if ok, err := admin.DeleteSession(ctx, nil, "0000000000000001"); err != nil || !ok {
 		t.Fatalf("delete existing = %v, %v", ok, err)
 	}
-	if _, ok := fs.sessions["s1"]; ok {
+	if _, ok := fs.sessions["0000000000000001"]; ok {
 		t.Fatal("session s1 still present after admin delete")
 	}
-	if ok, err := admin.DeleteSession(ctx, nil, "ghost"); err != nil || !ok {
+	if ok, err := admin.DeleteSession(ctx, nil, "ffffffffffffffff"); err != nil || !ok {
 		t.Fatalf("delete missing = %v, %v", ok, err)
 	}
+	// Malformed ids are rejected, not silently treated as missing.
+	if _, err := admin.DeleteSession(ctx, nil, "bad/id"); err == nil || codeOf(t, err) != service.CodeInvalidArgument {
+		t.Fatalf("delete invalid id error = %v", err)
+	}
 
-	s, err := admin.PauseSession(ctx, nil, "s2")
+	s, err := admin.PauseSession(ctx, nil, "0000000000000002")
 	if err != nil {
 		t.Fatalf("pause: %v", err)
 	}
 	if s == nil || s.Playing {
 		t.Fatalf("pause returned %+v", s)
 	}
-	if fs.sessions["s2"].Playing {
+	if fs.sessions["0000000000000002"].Playing {
 		t.Fatal("pause did not stop the session")
 	}
 	// Pausing a missing session is NOT_FOUND, unlike delete's idempotency.
-	if _, err := admin.PauseSession(ctx, nil, "ghost"); err == nil || codeOf(t, err) != service.CodeNotFound {
+	if _, err := admin.PauseSession(ctx, nil, "ffffffffffffffff"); err == nil || codeOf(t, err) != service.CodeNotFound {
 		t.Fatalf("pause missing error = %v", err)
 	}
 }

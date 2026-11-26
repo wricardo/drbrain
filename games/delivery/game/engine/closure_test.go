@@ -1,6 +1,9 @@
 package engine
 
 import (
+	"bytes"
+	"encoding/json"
+	"reflect"
 	"testing"
 )
 
@@ -9,16 +12,18 @@ import (
 func closureWorld(t *testing.T) (*World, *CityConfig) {
 	t.Helper()
 	city, cfg := shippedCity(t)
-	cfg.Closures.Enabled = true
-	cfg.Closures.FromChapter = 0
-	if cfg.Closures.EveryTicks <= 0 {
-		cfg.Closures.EveryTicks = 1
+	cfg.Disruptions = &DisruptionsConfig{
+		WindowTicks:100,
+		Closure:&ClosureDisruptionConfig{
+			DisruptionKindConfig:DisruptionKindConfig{Weight:1,DurationMin:50,DurationMax:50},
+			SegmentTiles:3,MaxConcurrent:1,
+		},
 	}
-	if cfg.Closures.DurationTicks <= 0 {
-		cfg.Closures.DurationTicks = 50
-	}
-	if cfg.Closures.SegmentTiles <= 0 {
-		cfg.Closures.SegmentTiles = 3
+	cfg.Pressure.Curves.DisruptionRate = Curve{Base:1,Min:1,Max:1}
+	if len(cfg.Tiers) > 0 {
+		unlocked := false
+		for _, mechanic := range cfg.Tiers[0].Unlocks { if Mechanic(mechanic) == MechDisruptions { unlocked = true; break } }
+		if !unlocked { cfg.Tiers[0].Unlocks = append(cfg.Tiers[0].Unlocks,string(MechDisruptions)) }
 	}
 	w, err := NewWorldSeeded(city, cfg, 7)
 	if err != nil {
@@ -37,21 +42,19 @@ func closureWorld(t *testing.T) (*World, *CityConfig) {
 // 3000-tick probe with the East Bridge shut.
 func TestClosureNeverDisconnectsAnything(t *testing.T) {
 	w, cfg := closureWorld(t)
-	// Reveal everything so the candidate pool is the whole map, which is the
-	// hardest case: more streets means more chances to cut a corner off.
-	w.City.RevealAll()
-	w.growthApplied = 99 // past every FromChapter gate
+	applyAllTiers(t,w,cfg)
+	w.Tick += 100
 
 	depot := w.City.Depots[0].Pos
 	before := w.City.Distances(depot)
 
 	scheduled := 0
-	for tick := int64(0); tick < 4000; tick++ {
+	start := w.Tick
+	for tick := start; tick < start+4000; tick++ {
 		w.Tick = tick
-		c, ok := w.closureAt(tick)
-		if !ok {
-			continue
-		}
+		active := w.ActiveClosures()
+		if len(active) == 0 { continue }
+		c := active[0]
 		scheduled++
 
 		// Nothing that was reachable may become unreachable, except the
@@ -77,7 +80,6 @@ func TestClosureNeverDisconnectsAnything(t *testing.T) {
 	if scheduled == 0 {
 		t.Fatal("no closures were ever scheduled: the test proved nothing")
 	}
-	_ = cfg
 }
 
 // TestClosureCandidatesAvoidEntitiesAndChargers pins the two exclusions that
@@ -115,11 +117,11 @@ func TestClosureBlocksMovementButNotEscape(t *testing.T) {
 	// the car on the first one.
 	var a, b Position
 	found := false
-	for y := range w.City.GridSize {
+	for y := range w.City.Height {
 		if found {
 			break
 		}
-		for x := range w.City.GridSize {
+		for x := range w.City.Width {
 			p := Position{x, y}
 			if !w.City.Walkable(p) || w.City.hasEntityAt(p) {
 				continue
@@ -140,12 +142,8 @@ func TestClosureBlocksMovementButNotEscape(t *testing.T) {
 		t.Fatal("no usable pair of walkable tiles")
 	}
 
-	w.closures = []Closure{{
-		// Only `a` is closed. The car starts parked on it, which is the
-		// situation a closure starting under a parked car creates.
-		ID: "test", Tiles: []Position{a}, StartTick: 0, EndTick: 1000,
-	}}
-	w.Tick = 1000 - 1
+	// Only a is closed: occupancy never prevents driving off it.
+	installTestDisruption(w,Disruption{ID:"test",Kind:DisruptionClosure,Tiles:[]Position{a},StartTick:0,EndTick:1000},999)
 
 	// Standing on a closed tile, the car may leave.
 	car.Pos = a
@@ -190,8 +188,8 @@ func TestClosureRoutingMatchesBlockedGeometry(t *testing.T) {
 			blocked[p] = true
 		}
 		gain := 0
-		for y := range w.City.GridSize {
-			for x := range w.City.GridSize {
+		for y := range w.City.Height {
+			for x := range w.City.Width {
 				p := Position{x, y}
 				if _, ok := w.City.Distances(depot)[p]; !ok || blocked[p] {
 					continue
@@ -214,8 +212,7 @@ func TestClosureRoutingMatchesBlockedGeometry(t *testing.T) {
 		t.Skip("no closure on this map lengthens any route")
 	}
 
-	w.closures = []Closure{{ID: "t", Tiles: best, StartTick: 0, EndTick: 10000}}
-	w.Tick = 1
+	installTestDisruption(w,Disruption{ID:"t",Kind:DisruptionClosure,Tiles:best,StartTick:0,EndTick:10000},1)
 
 	// Find a tile whose route the closure lengthened, and prove the engine's
 	// own distance agrees with the blocked geometry.
@@ -224,8 +221,8 @@ func TestClosureRoutingMatchesBlockedGeometry(t *testing.T) {
 		blocked[p] = true
 	}
 	checked := 0
-	for y := range w.City.GridSize {
-		for x := range w.City.GridSize {
+	for y := range w.City.Height {
+		for x := range w.City.Width {
 			p := Position{x, y}
 			if blocked[p] || !w.City.Walkable(p) {
 				continue
@@ -243,106 +240,54 @@ func TestClosureRoutingMatchesBlockedGeometry(t *testing.T) {
 	}
 }
 
-// TestClosuresAreDerivedNotStored is the save-compatibility rule. A closure is
-// a pure function of (seed, tick, chapter), so two worlds with the same seed
-// must schedule the same closure on the same tick with no state carried over.
+// A derived schedule can be queried repeatedly and out of order without state.
 func TestClosuresAreDerivedNotStored(t *testing.T) {
 	a, _ := closureWorld(t)
 	b, _ := closureWorld(t)
-
-	var found int64 = -1
-	for tick := int64(0); tick < 2000; tick++ {
-		if _, ok := a.closureAt(tick); ok {
-			found = tick
-			break
-		}
-	}
-	if found < 0 {
-		t.Fatal("no closure in the first 2000 ticks")
-	}
-
-	ca, okA := a.closureAt(found)
-	cb, okB := b.closureAt(found)
-	if !okA || !okB {
-		t.Fatalf("closureAt(%d): %v / %v", found, okA, okB)
-	}
-	if len(ca.Tiles) != len(cb.Tiles) {
-		t.Fatalf("same seed produced different closures: %v vs %v", ca.Tiles, cb.Tiles)
-	}
-	for i := range ca.Tiles {
-		if ca.Tiles[i] != cb.Tiles[i] {
-			t.Fatalf("same seed produced different tiles: %v vs %v", ca.Tiles, cb.Tiles)
-		}
-	}
-	if ca.Reason != cb.Reason {
-		t.Errorf("reason differs: %q vs %q", ca.Reason, cb.Reason)
-	}
-
-	// And it must be a function of the tick alone: asking twice, or asking
-	// out of order, does not change the answer.
-	again, _ := a.closureAt(found)
-	if again.ID != ca.ID || len(again.Tiles) != len(ca.Tiles) {
-		t.Error("closureAt is not a pure function of the tick")
-	}
+	first := a.rawDisruptionWindow(0)
+	if len(first) == 0 { t.Fatal("no closure candidates in first window") }
+	if other := b.rawDisruptionWindow(0); !reflect.DeepEqual(first,other) { t.Fatal("same seed produced different closures") }
+	_ = a.rawDisruptionWindow(10)
+	if again := a.rawDisruptionWindow(0); !reflect.DeepEqual(first,again) { t.Fatal("query order changed closure derivation") }
 }
 
-// TestClosuresDoNotStartBeforeTheirChapter keeps the early game quiet. A
+// TestClosuresDoNotStartBeforeTheirTier keeps the early game quiet. A
 // player with one scooter and no money has no interesting answer to a detour.
-func TestClosuresDoNotStartBeforeTheirChapter(t *testing.T) {
-	city, cfg := shippedCity(t)
-	cfg.Closures.Enabled = true
-	cfg.Closures.FromChapter = 2
-	cfg.Closures.EveryTicks = 1
-	cfg.Closures.DurationTicks = 10
-	w, err := NewWorldSeeded(city, cfg, 3)
-	if err != nil {
-		t.Fatal(err)
+func TestClosuresDoNotStartBeforeTheirTier(t *testing.T) {
+	cfg := disruptionTestConfig(DisruptionClosure)
+	cfg.Disruptions.Closure.FromTier = 2
+	cfg.Tiers = []TierConfig{
+		{ID:"start",Title:"Start",Unlocks:[]string{string(MechDisruptions)}},
+		{ID:"one",Title:"One"},{ID:"two",Title:"Two"},
 	}
-
-	w.growthApplied = 0
-	if _, ok := w.closureAt(1); ok {
-		t.Fatal("closure started at chapter 0 with FromChapter 2")
-	}
-	w.growthApplied = 1
-	if _, ok := w.closureAt(1); ok {
-		t.Fatal("closure started at chapter 1 with FromChapter 2")
-	}
-	w.growthApplied = 2
-	// EveryTicks is 1, so any tick past the seeded phase qualifies.
-	started := false
-	for tick := int64(0); tick < 50 && !started; tick++ {
-		if _, ok := w.closureAt(tick); ok {
-			started = true
-		}
-	}
-	if !started {
-		t.Fatal("no closure once the chapter gate opened")
-	}
+	w := disruptionTestWorld(t,cfg)
+	if len(w.rawDisruptionWindow(0)) != 0 { t.Fatal("closure started at tier zero") }
+	w.Tick = 50
+	if err := w.applyTier(1,tierApplyOpts{quiet:true}); err != nil { t.Fatal(err) }
+	if len(w.rawDisruptionWindow(1)) != 0 { t.Fatal("closure started at tier one") }
+	w.Tick = 150
+	if err := w.applyTier(2,tierApplyOpts{quiet:true}); err != nil { t.Fatal(err) }
+	if len(w.rawDisruptionWindow(2)) != 1 { t.Fatal("closure did not start after its tier gate opened") }
 }
 
-// TestClosureRespectsConcurrencyCap proves the cap is enforced. Two live
-// closures are not provably safe the way one is, so the cap is a guard rail
-// rather than a tuning knob.
+// The chronological cap must recover after expiry and after re-derivation.
 func TestClosureRespectsConcurrencyCap(t *testing.T) {
-	city, cfg := shippedCity(t)
-	cfg.Closures.Enabled = true
-	cfg.Closures.FromChapter = 0
-	cfg.Closures.EveryTicks = 1
-	cfg.Closures.DurationTicks = 500
-	cfg.Closures.MaxConcurrent = 1
-	w, err := NewWorldSeeded(city, cfg, 11)
-	if err != nil {
-		t.Fatal(err)
+	cfg := disruptionTestConfig(DisruptionClosure)
+	cfg.Disruptions.WindowTicks = 1
+	cfg.Disruptions.Closure.DurationMin,cfg.Disruptions.Closure.DurationMax = 20,20
+	cfg.Disruptions.Closure.MaxConcurrent = 1
+	w := disruptionTestWorld(t,cfg)
+	starts := map[string]bool{}
+	for tick := range int64(100) {
+		w.Tick = tick
+		active := w.ActiveClosures()
+		if len(active) > 1 { t.Fatalf("%d concurrent closures",len(active)) }
+		for _,closure := range active { starts[closure.ID] = true }
 	}
-	w.City.RevealAll()
-	w.growthApplied = 99
-
-	for range 400 {
-		w.AdvanceNoPause()
-	}
-	if got := len(w.ActiveClosures()); got > 1 {
-		t.Fatalf("%d concurrent closures, cap was 1", got)
-	}
+	if len(starts) < 4 { t.Fatalf("cap never recovered after expiry: %d starts",len(starts)) }
+	before := w.ActiveClosures()
+	w.rebuildDisruptions()
+	if after := w.ActiveClosures(); !reflect.DeepEqual(before,after) { t.Fatal("chronological cap changed after re-derivation") }
 }
 
 // TestClosedTileIsNotServable proves the spawner stops selling work for a
@@ -364,10 +309,7 @@ func TestClosedTileIsNotServable(t *testing.T) {
 		t.Fatal("customer should be servable before any closure")
 	}
 
-	w.closures = []Closure{{
-		ID: "t", Tiles: []Position{anna.Pos}, StartTick: 0, EndTick: 10000,
-	}}
-	w.Tick = 1
+	installTestDisruption(w,Disruption{ID:"t",Kind:DisruptionClosure,Tiles:[]Position{anna.Pos},StartTick:0,EndTick:10000},1)
 	if w.customerIsServable(anna) {
 		t.Fatal("customer inside a closure reported as servable")
 	}
@@ -388,13 +330,9 @@ func TestClosedTileIsNotServable(t *testing.T) {
 // but never builds anything, so the harbour has no charger to seed from.
 func TestClosureGuardSeedsFromDepotsOnly(t *testing.T) {
 	w, cfg := closureWorld(t)
-	// Apply the whole growth schedule, so every charger the city ever grants
+	// Apply the whole tier ladder, so every charger the city ever grants
 	// exists. This is the state a late-game player is in when most closures fire.
-	w.Tick = cfg.Growth[len(cfg.Growth)-1].Tick
-	w.applyGrowth()
-	if w.growthApplied != len(cfg.Growth) {
-		t.Fatalf("growth stages applied = %d, want %d", w.growthApplied, len(cfg.Growth))
-	}
+	applyAllTiers(t, w, cfg)
 
 	// The harbour road bottleneck, exactly as the pacing table chose at tick
 	// 5096 from the default seed.
@@ -420,31 +358,27 @@ func TestClosureGuardSeedsFromDepotsOnly(t *testing.T) {
 }
 
 // TestClosureGuardStillAcceptsTheWholeSchedule guards the other direction: a
-// tighter reachability rule must not make progression impossible. Every stage of
-// the city's growth has to remain legal, in order, with the depot-only rule.
+// tighter reachability rule must not make progression impossible. Every tier of
+// the city's tiers have to remain legal, in order, with the depot-only rule.
 func TestClosureGuardStillAcceptsTheWholeSchedule(t *testing.T) {
 	w, cfg := closureWorld(t)
-	if len(cfg.Growth) == 0 {
-		t.Fatal("shipped city has no growth schedule")
+	if len(cfg.Tiers) == 0 {
+		t.Fatal("shipped city has no tiers")
 	}
 
-	w.Tick = cfg.Growth[len(cfg.Growth)-1].Tick
-	w.applyGrowth()
-	if got, want := w.growthApplied, len(cfg.Growth); got != want {
-		t.Fatalf("growth stages applied = %d, want %d", got, want)
-	}
+	applyAllTiers(t, w, cfg)
 
-	// And no closure that would strand a known entity may start afterwards.
-	w.City.RevealAll()
+	// Keep the city derivable from its applied log; an unsaved RevealAll would
+	// create geography which cannot exist in the scheduler's historical view.
 	depot := w.City.Depots[0].Pos
 	base := w.City.Distances(depot)
 	scheduled := 0
-	for tick := int64(0); tick < 4000; tick++ {
+	start := w.Tick+100
+	for tick := start; tick < start+4000; tick++ {
 		w.Tick = tick
-		c, ok := w.closureAt(tick)
-		if !ok {
-			continue
-		}
+		active := w.ActiveClosures()
+		if len(active) == 0 { continue }
+		c := active[0]
 		scheduled++
 		blocked := map[Position]bool{}
 		for _, p := range c.Tiles {
@@ -475,9 +409,8 @@ func TestClosureGuardStillAcceptsTheWholeSchedule(t *testing.T) {
 func TestReloadRestoresActiveClosures(t *testing.T) {
 	w, cfg := closureWorld(t)
 	// Apply the whole schedule before probing so the live city and the replayed
-	// one (ImportState replays growth by tick) are the same world.
-	w.Tick = cfg.Growth[len(cfg.Growth)-1].Tick
-	w.applyGrowth()
+	// one (ImportState replays the tier log) are the same world.
+	applyAllTiers(t, w, cfg)
 
 	// Advance to a point where a closure is live and has been for a while, so
 	// the reconstruction has to find a start tick that is not the current one.
@@ -490,7 +423,7 @@ func TestReloadRestoresActiveClosures(t *testing.T) {
 		}
 	}
 	if at < 0 {
-		t.Skip("no closure became live in 5000 ticks")
+		t.Fatal("no closure became live in 5000 ticks")
 	}
 	live := w.ActiveClosures()
 	closedBefore := w.ClosedSet()
@@ -503,13 +436,27 @@ func TestReloadRestoresActiveClosures(t *testing.T) {
 		t.Fatalf("closure started on the current tick; pick a later tick so the walk-back is exercised")
 	}
 
-	saved := w.ExportState()
-	reloaded, err := NewWorldSeeded(w.City.Clone(), cfg, w.Seed)
+	raw, err := json.Marshal(w.ExportState())
+	if err != nil { t.Fatal(err) }
+	var saved SavedState
+	if err := json.Unmarshal(raw,&saved); err != nil { t.Fatal(err) }
+	// Match the catalog/session construction path, including authored fog.
+	// NewCity is structural only and would silently change the baseline.
+	city, err := CityFromConfig(cfg)
+	if err != nil { t.Fatal(err) }
+	reloaded, err := NewWorldSeeded(city, cfg, w.Seed)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !reflect.DeepEqual(w.disruptionBase,reloaded.disruptionBase) {
+		t.Fatal("reload did not reconstruct the same immutable city baseline")
+	}
 	if err := reloaded.ImportState(saved); err != nil {
 		t.Fatal(err)
+	}
+	historicalTick := live[0].StartTick
+	if !reflect.DeepEqual(w.disruptionCityAt(historicalTick),reloaded.disruptionCityAt(historicalTick)) {
+		t.Fatal("historical city changed after replaying the saved tier/build log")
 	}
 
 	if got := reloaded.Tick; got != at {
@@ -540,12 +487,19 @@ func TestReloadRestoresActiveClosures(t *testing.T) {
 		}
 	}
 
-	// And the next tick must agree, which is the part that was diverging.
-	w.Advance()
-	reloaded.Advance()
-	if len(w.ClosedSet()) != len(reloaded.ClosedSet()) {
-		t.Errorf("one tick after reload the worlds disagree: %d vs %d tiles closed",
-			len(w.ClosedSet()), len(reloaded.ClosedSet()))
+	// Compare the footprint and saved trajectory across later starts/ends, not
+	// merely the number of closed tiles on the immediately following tick.
+	for range 200 {
+		w.Advance()
+		reloaded.Advance()
+		if !reflect.DeepEqual(w.ClosedSet(),reloaded.ClosedSet()) {
+			t.Fatalf("closure footprint diverged after reload at tick %d",w.Tick)
+		}
+		before, err := json.Marshal(w.ExportState())
+		if err != nil { t.Fatal(err) }
+		after, err := json.Marshal(reloaded.ExportState())
+		if err != nil { t.Fatal(err) }
+		if !bytes.Equal(before,after) { t.Fatalf("saved trajectory diverged after reload at tick %d",w.Tick) }
 	}
 }
 
@@ -565,14 +519,13 @@ func TestClosedOriginIsStillDrivable(t *testing.T) {
 	goal := w.City.Customers[0].Pos
 
 	openDist := w.RouteDistance(home, goal)
-	openEst := w.estimateFrom(home, w.City.Kitchens[0].Pos, goal)
+	openEst := w.estimateFrom(home, w.City.Kitchens[0].Pos, goal, 0)
 	if openDist < 0 {
 		t.Fatalf("no route on an open map from %v to %v", home, goal)
 	}
 
 	// Close the tile the car is standing on, and nothing else.
-	w.closures = []Closure{{ID: "under_car", Tiles: []Position{home}, StartTick: 0, EndTick: 100000}}
-	w.Tick = 5
+	installTestDisruption(w,Disruption{ID:"under_car",Kind:DisruptionClosure,Tiles:[]Position{home},StartTick:0,EndTick:100000},5)
 
 	// 1. Entry is still refused -- the rule is unchanged for destinations.
 	if w.RouteWalkable(home) {
@@ -596,7 +549,7 @@ func TestClosedOriginIsStillDrivable(t *testing.T) {
 	}
 
 	// 4. The deadline must not shrink. This is the promise the README makes.
-	gotEst := w.estimateFrom(home, w.City.Kitchens[0].Pos, goal)
+	gotEst := w.estimateFrom(home, w.City.Kitchens[0].Pos, goal, 0)
 	if gotEst < openEst {
 		t.Errorf("deadline estimate shrank for a car on a closed tile: %d -> %d ticks", openEst, gotEst)
 	}

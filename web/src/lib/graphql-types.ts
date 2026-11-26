@@ -17,7 +17,7 @@ export interface Query {
 
 export interface Mutation {
 	account: Global_Mutation;
-	/** Start a new city. Every argument is optional; a seed makes it reproducible, and an omitted id is generated. cityId selects the city config to snapshot (omitted = the default city); the session keeps that snapshot, so later city edits never change a running game. A signed-in creator's session belongs to their account. The response carries the secret ownerToken, needed to change the session later, so keep it. */
+	/** Start a new city. Every argument is optional; a seed makes it reproducible, and an omitted id is generated. cityId selects the city config to snapshot (omitted = the default city); the session keeps that snapshot, so later city edits never change a running game. A signed-in creator's session belongs to their account. mode picks STANDARD (default) or RELAXED and cannot change later. displayName names the save up front, exactly as deliveryRenameSession would, so one mutation is enough; blank or omitted leaves it unnamed (views fall back to the city name). The response carries the secret ownerToken, needed to change the session later, so keep it. */
 	deliveryCreateSession: Delivery_CreateSessionResult;
 	/** Queue one step for one car by appending it to that car's movement queue. Does NOT advance the clock: queued steps run one per tick, in order, so a client can preload a route for the running clock. A rejected step (wall, battery, closure, traffic) is spent, not retried. At most 64 steps may be queued per car; the overflow is LIMIT_REACHED. Only the session's creator may change it: pass the ownerToken from createSession, or be signed in to the account that owns the session (FORBIDDEN otherwise). Sessions created before owner tokens stay open.  Returns that car only, with the step appended to `queuedMoves`. Position and battery are unchanged until the clock ticks, and `lastReject` still reports the previous tick's move, not this call. Read the world with `session`. */
 	deliveryMoveCar: Delivery_CarView;
@@ -27,20 +27,44 @@ export interface Mutation {
 	deliveryWaitUntil: Delivery_Snapshot;
 	/** Set the clock multiplier. 0 pauses. Creator-only, as moveCar. */
 	deliverySetSpeed: Delivery_Snapshot;
-	/** Point an order at a car; refreshes its deadline from that car's position. Creator-only, as moveCar. */
+	/** Point an order at a car. Only the first assignment re-quotes its deadline from that car's position; later assignments keep the deadline, so re-assigning cannot outrun expiry. Creator-only, as moveCar. */
 	deliveryAssignOrder: Delivery_Snapshot;
 	/** Remove the car from an order, returning it to PENDING. Creator-only, as moveCar. */
 	deliveryUnassignOrder: Delivery_Snapshot;
+	/** Transfer a PICKED_UP order between distinct cars standing on the same depot tile. Requires transfer to be unlocked, room after other reservations and compatible cold cargo. No time or cash cost; delivery and spoil clocks stay unchanged. Creator-only; finished runs return GAME_OVER. */
+	deliveryTransferOrder: Delivery_Snapshot;
+	/** Decline a PENDING or ASSIGNED order, releasing its car reservation. Refused after pickup or settlement, while decline is locked, or after the run ends. No cash fine or global reputation change. Creator-only, as moveCar. */
+	deliveryDeclineOrder: Delivery_Snapshot;
+	/** Pay satisfaction.win_back_price to immediately return a churned customer at satisfaction.return_satisfaction. Requires satisfaction to be unlocked, a churned revealed customer and enough funds. Creator-only, as moveCar. */
+	deliveryWinBackCustomer: Delivery_Snapshot;
 	/** Buy a vehicle at a depot. Creator-only, as moveCar. */
 	deliveryBuyCar: Delivery_Snapshot;
 	/** Buy a standalone charger and build it on tile (x, y) in one step. The tile must be a revealed open road or ground tile, free of buildings and cars, and reachable from a depot. Price and limit come from the city config (charging.charger_purchase_price, charging.max_purchased_chargers; 0 max disables). Creator-only, as moveCar. */
 	deliveryBuyCharger: Delivery_Snapshot;
 	/** Sell a vehicle and bank 70% of what it originally cost. Any open charging bill is settled first. Refused while the car is carrying cargo or has an order assigned, so an order can never be orphaned. Creator-only, as moveCar. */
 	deliverySellCar: Delivery_Snapshot;
+	/** Buy the next tier's licence and apply the tier. Refused unless the tier is eligible (see Delivery_TierView.unmet) and affordable. Creator-only, as moveCar. */
+	deliveryBuyTier: Delivery_Snapshot;
+	/** Buy an unlocked automation licence. A one-time licence price is charged now; daily automation fees are billed while owned. Creator-only; CONFLICT when locked, already owned or unaffordable, GAME_OVER after the run ends. */
+	deliveryBuyLicense: Delivery_Snapshot;
+	/** Create or edit a first-match dispatcher rule. Requires the dispatcher licence; bad filters or values return INVALID_ARGUMENT, a full rule list LIMIT_REACHED. */
+	deliveryUpsertRule: Delivery_Snapshot;
+	/** Remove an existing dispatcher policy. Requires the dispatcher licence. */
+	deliveryDeleteRule: Delivery_Snapshot;
+	/** Replace evaluation priorities with this complete permutation of rule IDs. */
+	deliveryReorderRules: Delivery_Snapshot;
+	/** Replace a car's destinations with one target and plan immediately. Requires the route-planner licence. Planning respects current closures, not traffic or forecast disruptions; movement still happens only on ticks. */
+	deliveryDriveTo: Delivery_Snapshot;
+	/** Enable or disable automatic driving for assigned pickups, deliveries and charging. Requires the route-planner licence. It does not assign orders. */
+	deliverySetAutoRun: Delivery_Snapshot;
+	/** Cancel a car's route, queued movement and automatic driving. Creator-only; returns GAME_OVER after the run ends. */
+	deliveryCancelDrive: Delivery_Snapshot;
 	/** Return a stranded car to its nearest depot for a fee. Creator-only, as moveCar. */
 	deliveryTowCar: Delivery_Snapshot;
 	/** Persist the save to PostgreSQL now. Creator-only, as moveCar. */
 	deliverySaveSession: Delivery_Snapshot;
+	/** End the run now. The clock stops for good and later mutations fail with GAME_OVER (extensions.code); reads keep working. Creator-only, as moveCar. Retiring an already finished run fails with GAME_OVER. */
+	deliveryRetire: Delivery_Snapshot;
 	/** Name this save for the player. Creator-only, as moveCar. A blank name clears it and every view falls back to the city name. Persisted immediately, so the name survives a restart and shows in the session list before the save loads. */
 	deliveryRenameSession: Delivery_Snapshot;
 	/** Save, then drop from memory. The next read rehydrates. Creator-only: evicting someone else's session would stop their clock. */
@@ -59,7 +83,7 @@ export interface Mutation {
 	deliveryDeleteCity: boolean;
 	/** Checks raw city JSON and stores nothing. Signed-in players only. valid means it parses into a city; publishable means publishCity would accept it. */
 	deliveryValidateCity: Delivery_CityValidationResult;
-	/** Administrative operations. `key` must match DELIVERY_ADMIN_API_KEY (the same secret X-Admin-Key carries); a wrong or missing key is FORBIDDEN and never reveals whether a save exists. When no key is configured, the explicit local-development opt-out still applies. */
+	/** Administrative operations. `key` must match DELIVERY_ADMIN_API_KEY (the same secret X-Admin-Key carries); a wrong or missing key is FORBIDDEN and never reveals whether a save exists. An unset key disables admin operations. */
 	deliveryAdmin: Delivery_Admin;
 	mazes: Mazes_Mutation;
 	motorProgramming: Motor_Mutation;
@@ -83,9 +107,10 @@ export interface Subscription {
 }
 
 /**
- * Cumulative operational series available from metricHistory.
+ * Operational series available from metricHistory: cumulative counters, balances,
+ * and per-tick order-state levels.
  */
-export type Delivery_AnalyticsMetric = 'MONEY' | 'BOXES_DELIVERED' | 'REPUTATION' | 'DELIVERIES' | 'LATE_DELIVERIES' | 'EXPIRED_ORDERS' | 'ORDERS_CREATED' | 'DELIVERY_INCOME' | 'ORDER_FINES' | 'UPKEEP_SPEND' | 'CHARGING_SPEND' | 'TOW_SPEND';
+export type Delivery_AnalyticsMetric = 'MONEY' | 'BOXES_DELIVERED' | 'REPUTATION' | 'DELIVERIES' | 'LATE_DELIVERIES' | 'EXPIRED_ORDERS' | 'ORDERS_SPOILED' | 'ORDERS_CREATED' | 'DELIVERY_INCOME' | 'ORDER_FINES' | 'OPERATIONS_SPEND' | 'CHARGING_SPEND' | 'TOW_SPEND' | 'ORDERS_OPEN' | 'ORDERS_UNASSIGNED' | 'ORDERS_CARRYING' | 'STREAK';
 
 /**
  * What a car is doing right now.
@@ -96,13 +121,13 @@ export type Delivery_CarState = 'IDLE' | 'CARRYING' | 'CHARGING' | 'STRANDED';
  * Economic bucket used by the monthly report. Income buckets are positive;
  * expense buckets are negative.
  */
-export type Delivery_CashCategory = 'OPENING' | 'DELIVERY_INCOME' | 'REWARDS' | 'ORDER_FINES' | 'UPKEEP' | 'CHARGING' | 'TOWS' | 'CAR_PURCHASES' | 'CAR_SALES' | 'BUILDS' | 'OTHER';
+export type Delivery_CashCategory = 'OPENING' | 'DELIVERY_INCOME' | 'REWARDS' | 'ORDER_FINES' | 'OPERATIONS' | 'CHARGING' | 'TOWS' | 'CAR_PURCHASES' | 'CAR_SALES' | 'BUILDS' | 'OTHER';
 
 /**
  * Specific reason for a checking-account movement. The category groups these for
  * the monthly report.
  */
-export type Delivery_CashKind = 'OPENING' | 'DELIVERY' | 'LATE_DELIVERY' | 'ORDER_FINE' | 'UPKEEP' | 'CHARGING' | 'TOW' | 'CAR_PURCHASE' | 'CAR_SALE' | 'BUILD' | 'GRANT';
+export type Delivery_CashKind = 'OPENING' | 'DELIVERY' | 'TIP' | 'BATCH_BONUS' | 'LATE_DELIVERY' | 'ORDER_FINE' | 'WAGE' | 'MAINTENANCE' | 'RENT' | 'AUTOMATION' | 'INTEREST' | 'CHARGING' | 'TOW' | 'CAR_PURCHASE' | 'CAR_SALE' | 'BUILD' | 'LICENSE' | 'WIN_BACK' | 'GRANT';
 
 /**
  * Lifecycle of a city: a draft is private to its owner, a published city is
@@ -122,16 +147,38 @@ export type Delivery_ClaimStatus = 'ATTACHED' | 'ALREADY_YOURS' | 'REJECTED';
 export type Delivery_Direction = 'NORTH' | 'SOUTH' | 'EAST' | 'WEST';
 
 /**
+ * Deterministic vehicle selection among eligible automatic cars.
+ */
+export type Delivery_DispatchPick = 'NEAREST' | 'LEAST_LOADED' | 'MOST_BATTERY';
+
+/**
+ * A purchased automation licence, separate from the city's tier licences.
+ */
+export type Delivery_License = 'ROUTE_PLANNER' | 'DISPATCHER';
+
+/**
+ * How a run treats failure. STANDARD runs pay interest and can end by bankruptcy
+ * when credit is enabled; RELAXED runs pay no interest and never go bankrupt.
+ * Chosen when the session is created and fixed for its life.
+ */
+export type Delivery_Mode = 'STANDARD' | 'RELAXED';
+
+/**
+ * Order rule family. Kind selection and sizes are city-configured pressure curves.
+ */
+export type Delivery_OrderKind = 'STANDARD' | 'BULK' | 'EXPRESS' | 'COLD' | 'SCHEDULED' | 'BATCH' | 'VIP';
+
+/**
  * Order lifecycle. Live states can still be assigned and delivered.
  */
-export type Delivery_OrderState = 'PENDING' | 'ASSIGNED' | 'PICKED_UP' | 'DONE' | 'EXPIRED';
+export type Delivery_OrderState = 'PENDING' | 'ASSIGNED' | 'PICKED_UP' | 'DONE' | 'EXPIRED' | 'DECLINED' | 'SPOILED';
 
 /**
  * Why the engine rejected a queued move. A rejection does not advance the clock;
  * the car stays where it is. Checks run in a fixed order and the first failure is
  * reported.
  */
-export type Delivery_RejectReason = 'BAD_DIRECTION' | 'OFF_GRID' | 'BLOCKED' | 'NO_BATTERY' | 'CLOSED' | 'OCCUPIED';
+export type Delivery_RejectReason = 'BAD_DIRECTION' | 'OFF_GRID' | 'BLOCKED' | 'NO_BATTERY' | 'CLOSED' | 'OCCUPIED' | 'RESTRICTED';
 
 /**
  * How to order the session list.
@@ -269,6 +316,36 @@ export interface Delivery_AdminDeleteResult {
 }
 
 /**
+ * A group of orders collected together from one kitchen.
+ */
+export interface Delivery_BatchView {
+	id: string;
+	members: string[];
+	delivered: number;
+	onTime: number;
+	/** Quoted bonus earned if every member is delivered on time. */
+	bonus: number;
+}
+
+/**
+ * The daily demand cycle, available only while the calendar mechanic is unlocked.
+ */
+export interface Delivery_CalendarView {
+	/** Zero-based day index, derived from the current tick and calendar.day_ticks. */
+	day: number;
+	/** Fraction of the current day in [0, 1). */
+	timeOfDay: number;
+	/** Linearly interpolated demand multiplier at timeOfDay. */
+	multiplier: number;
+	/** True when multiplier is at least calendar.peak_threshold. */
+	isPeak: boolean;
+	/** Next strictly future trough-to-peak entry tick. During a peak, skips to the next rush; an always-peak curve returns the next day boundary. -1 if no discrete tick in the authored day reaches the peak threshold. */
+	nextPeakTick: number;
+	/** Authored [fractionOfDay, multiplier] points, ordered from day fraction 0 to 1. */
+	curve: number[][];
+}
+
+/**
  * One purchasable vehicle class, with this session's unlock and affordability
  * flags.
  */
@@ -287,6 +364,19 @@ export interface Delivery_CarClassView {
 	unlocked: boolean;
 	/** True when the current balance covers the price. */
 	affordable: boolean;
+}
+
+export interface Delivery_CarCostView {
+	/** The car these operating costs and sale quote belong to. */
+	carId: string;
+	/** Daily wage quote, including the parked share and pressure multiplier. */
+	wagePerDay: number;
+	/** Daily maintenance quote, including mileage and movement assumptions. */
+	maintenancePerDay: number;
+	/** Total movement steps taken by this car. */
+	odometer: number;
+	/** Cash a sale would realize now after mileage depreciation. */
+	saleValue: number;
 }
 
 /**
@@ -341,6 +431,10 @@ export interface Delivery_CarView {
 	queuedMove: Delivery_Direction | null;
 	/** The full movement plan in execution order: the step for the next tick first, then the backlog. A car executes at most one step per tick, so a long list unfolds over several ticks. Empty when nothing is queued. */
 	queuedMoves: Delivery_Direction[];
+	/** Planned route destinations in execution order; empty without an active goal. */
+	stops: Delivery_Point[];
+	/** Automatically plan pickups, deliveries and charging for assigned work. Manual moveCar or clearMoves disables this and clears stops. */
+	autoRun: boolean;
 	/** Why the most recent move was rejected, if it was. */
 	lastReject: Delivery_RejectReason | null;
 	/** Unpaid balance of a charging session in progress, in dollars. Zero when the car is not charging or the session has already been billed. */
@@ -395,7 +489,7 @@ export interface Delivery_CashEntryView {
 	carName: string | null;
 	/** Order this movement belongs to, for delivery income and fines. */
 	orderId: string | null;
-	/** Short human-readable detail, e.g. "pizza to Rosa's" or "fleet upkeep". */
+	/** Short human-readable detail, e.g. "pizza to Rosa's" or "daily wages". */
 	memo: string;
 }
 
@@ -423,8 +517,10 @@ export interface Delivery_CityInfo {
 	id: string;
 	/** Display name. */
 	name: string;
-	/** Width and height of the square grid. */
-	gridSize: number;
+	/** Grid width in tiles (columns). */
+	width: number;
+	/** Grid height in tiles (rows). The grid need not be square. */
+	height: number;
 	/** DRAFT cities are visible only to their owner. The owner may play and publish a draft; another player can neither see nor select it. */
 	status: Delivery_CityStatus;
 	/** True when the signed-in caller created this city. */
@@ -457,8 +553,10 @@ export interface Delivery_CityView {
 	id: string;
 	/** Display name. */
 	name: string;
-	/** Width and height of the square grid. */
-	gridSize: number;
+	/** Grid width in tiles (columns). */
+	width: number;
+	/** Grid height in tiles (rows). The grid need not be square. */
+	height: number;
 	/** DRAFT cities are visible only to their owner. The owner may play a draft; another player can neither see nor select it. */
 	status: Delivery_CityStatus;
 	/** True when the signed-in caller created this city; false for shipped cities. */
@@ -467,7 +565,7 @@ export interface Delivery_CityView {
 	builtin: boolean;
 	/** True for a community row with no owner (imported or legacy). Ownerless cities are published and admin-managed. */
 	ownerless: boolean;
-	/** Full map as glyph rows. Unexplored tiles render '?'. A house renders 'h' when nobody is waiting there and 'H' while a customer is waiting for a delivery. */
+	/** Full map as glyph rows. Unexplored tiles render '?'. A house renders 'h' when nobody is waiting there and 'H' while a customer is waiting for a delivery. 'L' marks a bicycle lane with vehicle-class access restrictions. */
 	rows: string[];
 	/** Tiles still unexplored. Always 0 on the static city query, which reveals all. */
 	hiddenTiles: number;
@@ -523,6 +621,78 @@ export interface Delivery_CreateSessionResult {
 }
 
 /**
+ * Saved dispatcher policy with counters for the current world month.
+ */
+export interface Delivery_DispatchRule {
+	/** Stable generated rule ID. */
+	id: string;
+	/** Evaluation priority; lower comes first, then rule ID. */
+	priority: number;
+	/** Whether this rule participates in dispatch. */
+	enabled: boolean;
+	/** Allowed kinds; empty means every kind. */
+	kinds: Delivery_OrderKind[];
+	/** Allowed districts; empty means every district. */
+	districts: string[];
+	/** Maximum boxes; zero means unlimited. */
+	maxBoxes: number;
+	/** Minimum full on-time payment in dollars. */
+	minPay: number;
+	/** Allowed vehicle classes; empty means every class. */
+	classes: string[];
+	/** Vehicle selection policy. */
+	pick: Delivery_DispatchPick;
+	/** Whether infeasible matching work is declined. */
+	autoDecline: boolean;
+	/** Successful assignments by this rule in the current month. */
+	assignedThisMonth: number;
+	/** Successful declines by this rule in the current month. */
+	declinedThisMonth: number;
+}
+
+/**
+ * Rolling service quality for one district; pay is independent of global reputation.
+ */
+export interface Delivery_DistrictView {
+	/** Stable district name; "core" is the fallback outside authored rectangles. */
+	name: string;
+	/** Mean outcome score in the retained district window, from 0 to 1. An empty window uses reputation.initial_rate. */
+	rate: number;
+	/** Number of outcomes retained in the rolling district window. */
+	outcomes: number;
+	/** Current quoted-reward share: pay_floor + (1 - pay_floor) × rate. Always 1 while district reputation is absent or locked. */
+	payMultiplier: number;
+	/** Customer ids belonging to this district, including idle and hidden customers. */
+	customers: string[];
+}
+
+/**
+ * Current operating-cost forecast and mileage-adjusted fleet sale quotes.
+ */
+export interface Delivery_EconomyView {
+	/** Current fleet's estimated daily wages, maintenance and automation fees. */
+	dailyCostEstimate: number;
+	/** Estimated daily costs across a month plus property rent and current interest. */
+	monthlyCostEstimate: number;
+	/** Current fleet's total daily wage quote. */
+	wagePerDay: number;
+	/** Current fleet's total daily maintenance quote. */
+	maintenancePerDay: number;
+	/** Current property rent per month, without inferred costs. */
+	rentPerMonth: number;
+	/** Daily operating fees for owned and unlocked automation licences. */
+	automationPerDay: number;
+	/** Configured billing days in one world month. */
+	daysPerMonth: number;
+	/** Non-negative cash divided by monthly costs; zero when estimated costs are zero. */
+	runwayMonths: number;
+	/** Billing boundary tick reported by the current economy forecast. */
+	nextBillingTick: number;
+	/** Per-car quotes at current pressure and mileage, in stable fleet order. */
+	carCosts: Delivery_CarCostView[];
+}
+
+/**
  * The retained event feed with the metadata a poller needs to tell a quiet
  * stretch from a gap it missed.
  */
@@ -543,7 +713,7 @@ export interface Delivery_EventFeed {
 export interface Delivery_EventView {
 	/** Tick the event was recorded at. */
 	tick: number;
-	/** One of the car_* / order_* / city_growth / closure_* names the engine emits. */
+	/** One of the car_* / order_* / tier_* / closure_* names the engine emits. */
 	type: string;
 	/** Human-readable description of what happened. */
 	message: string;
@@ -553,22 +723,6 @@ export interface Delivery_EventView {
 	x: number;
 	/** Row of the event, 0 when it has no position. */
 	y: number;
-}
-
-/**
- * One scheduled city-growth stage.
- */
-export interface Delivery_GrowthView {
-	/** Stage id, stable within a city. */
-	id: string;
-	/** Tick at which the stage applies. */
-	tick: number;
-	/** Short name, e.g. "Harbour Gate". */
-	title: string;
-	/** What the stage changes: districts revealed, kitchens/customers added, chargers or depot bays built. */
-	description: string;
-	/** True once the stage has applied. */
-	done: boolean;
 }
 
 /**
@@ -598,7 +752,7 @@ export interface Delivery_LedgerView {
 	money: number;
 	/** Lifetime earnings; never decreases. Achievements read this, not money. */
 	moneyEarned: number;
-	/** 0-5, clamped. Grants and deliveries cannot push it past the scale. */
+	/** Display aggregate: max_reputation × the global rolling mean outcome score. This does not set pay; each order uses its customer's district rate. */
 	reputation: number;
 	/** On-time deliveries only. A late delivery increments lateDeliveries instead. */
 	deliveries: number;
@@ -606,6 +760,10 @@ export interface Delivery_LedgerView {
 	lateDeliveries: number;
 	/** Orders that expired before delivery. */
 	expiredOrders: number;
+	/** Orders deliberately refused before pickup, counted separately from expiry. */
+	declinedOrders: number;
+	/** Cold orders lost after their cargo timer elapsed. */
+	ordersSpoiled: number;
 	/** Every order ever raised, including the ones that later expired. */
 	ordersSpawned: number;
 	/** Consecutive on-time deliveries. Both a late delivery and an expiry reset it to 0. */
@@ -614,22 +772,28 @@ export interface Delivery_LedgerView {
 	tows: number;
 	/** Delivered ORDERS per item, not boxes: a two-box delivery adds 1. */
 	deliveriesByItem: Delivery_ItemCount[];
-	/** Lifetime fleet running cost paid, cumulative. Zero when the map disables upkeep. Not subtracted from moneyEarned: upkeep is a cost, not negative income, and progression is measured by the city's own growth schedule. */
-	upkeepPaid: number;
+	/** Lifetime wages, maintenance and rent paid. */
+	operationsPaid: number;
 	/** Lifetime spend on tows, cumulative. A tow costs towFeePerTile x route distance, floored at towFeeMin, and is clamped to the balance. */
 	towFees: number;
-	/** What the fleet would be charged on the next upkeep interval, given where the cars are standing right now. A car on a depot tile contributes zero. Lets a client show the drain before it lands rather than only after. */
-	upkeepDue: number;
-	/** Share of a quoted reward the fleet is actually paid, from its standing: 1.0 at 4.90+, then 0.9, 0.8 … per half point down to 0.1 at 0.50. Below 0.50 the ladder floors at 0.1 — any standing above zero still earns a tenth, so a collapsed fleet can work its way back. Only an exactly-zero standing pays nothing. A session opens at the map's max_reputation (5.0 on the shipped city), so early deliveries pay in full; missed orders spend the ladder. */
-	payMultiplier: number;
 	/** Checking-account statement, newest first: every movement of money with the car it belongs to when the movement is car-specific. Snapshots carry the rows of the newest three months; the engine retains the full statement with the save, and these arguments read further back on demand. The query and the live subscription carry the same window and rows.  `month` is the 1-based accounting month (month 1 covers ticks 0 through ticksPerMonth-1) and overrides the tick window with that month's bounds. `fromTick`/`toTick` are inclusive tick bounds and intersect with `month` when both are given. `category` keeps one economic bucket. `carId` keeps rows attributed to that car. `limit` caps the rows, newest first, and defaults to the snapshot window. */
 	cashEntries: Delivery_CashEntryView[];
 	/** Length of one accounting month in simulation ticks. */
 	ticksPerMonth: number;
 	/** Monthly income/expense report, newest first. Quiet months are included as zero rows so month numbers do not skip. The default window is the newest three months; `month` selects one month, and `fromTick`/`toTick` select the months intersecting that range. `category` keeps one bucket and recomputes the month's income, expenses and net from it, so a filtered row reads as that bucket's own report. */
 	months: Delivery_MonthView[];
-	/** Per-car profit and loss for the requested window, highest row count first. Same filters as cashEntries minus carId, because this is the aggregate of every car. Rows that belong to no car (upkeep, world costs) are not included, so the entries here never sum to the whole month; add un-attributed rows to reconcile against months. */
+	/** Per-car profit and loss for the requested window, highest row count first. Same filters as cashEntries minus carId, because this is the aggregate of every car. Rows that belong to no car (rent, world costs) are not included, so the entries here never sum to the whole month; add un-attributed rows to reconcile against months. */
 	cars: Delivery_CarLedgerView[];
+}
+
+/**
+ * An active, stackable ascension modifier.
+ */
+export interface Delivery_ModifierView {
+	id: string;
+	title: string;
+	description: string;
+	stacks: number;
 }
 
 /**
@@ -668,8 +832,10 @@ export interface Delivery_MonthView {
  * One delivery job: what was ordered, where it goes, its deadline and pay.
  */
 export interface Delivery_OrderView {
-	/** Order id used by assignOrder/unassignOrder. */
+	/** Order id used by assignOrder/unassignOrder/declineOrder. */
 	id: string;
+	/** Delivery rule family, independently of the requested item and box count. Orders saved before kinds existed are STANDARD. */
+	kind: Delivery_OrderKind;
 	/** Item code the customer ordered (e.g. "pizza"). */
 	item: string;
 	/** Item display name. */
@@ -684,17 +850,29 @@ export interface Delivery_OrderView {
 	customerId: string;
 	/** Customer display name. */
 	customerName: string;
-	/** Lifecycle state; PENDING/ASSIGNED/PICKED_UP are live, DONE/EXPIRED are settled. */
+	/** Customer's district name, or "core" outside authored rectangles. */
+	district: string;
+	/** Current reward share from the customer's district service rate, before lateness and tips. This is a live quote, not the historical rate used for paid. Always 1 while district reputation is absent or locked. */
+	payMultiplier: number;
+	/** Lifecycle state; DONE/EXPIRED/DECLINED/SPOILED are settled. */
 	state: Delivery_OrderState;
 	/** The car holding or holding-to-be. Kept after DONE, so read it as history once state is terminal. */
 	assignedCar: string | null;
 	/** Tick the customer raised the order. */
 	createdTick: number;
+	/** Earliest pickup tick after kitchen preparation. Arriving early requires waiting. */
+	readyTick: number;
+	/** Last safe cargo tick for a picked-up cold order; spoil occurs after this tick. */
+	spoilTick: number | null;
+	/** Linked batch identifier, absent for standalone orders. */
+	batchId: string | null;
 	/** Tick by which the delivery must be completed. */
 	deadlineTick: number;
+	/** Tick the order was declined. Zero if it has not been declined. */
+	declinedTick: number;
 	/** Ticks until the deadline. Signed: negative means already past it but not yet swept. */
 	ticksLeft: number;
-	/** What the job would pay if delivered now. */
+	/** Base quoted reward before the district pay share, lateness and tips. */
 	reward: number;
 	/** What it actually paid. Zero until state is DONE. */
 	paid: number;
@@ -703,7 +881,17 @@ export interface Delivery_OrderView {
 }
 
 /**
- * A named location on the grid: kitchen, depot, charger or waiting customer.
+ * An unnamed coordinate on the city grid.
+ */
+export interface Delivery_Point {
+	/** Column, increasing to the right. */
+	x: number;
+	/** Row, increasing downward. */
+	y: number;
+}
+
+/**
+ * A named location on the grid: kitchen, depot, charger or customer.
  */
 export interface Delivery_PointView {
 	/** Stable id used by orders, builds and assignments. */
@@ -714,6 +902,18 @@ export interface Delivery_PointView {
 	x: number;
 	/** Row on the grid (down is +y). */
 	y: number;
+	/** How many cars may recharge on this tile at the same time. A depot lists its bays (`charge_slots`, raised by an `upgrade_depot` tier effect); a standalone charger, kitchen or house reports 0, meaning no separate slot limit — a charger is bounded by how many cars its tile can hold instead. A fleet larger than the bays has to wait its turn, so a planner should compare this with the cars standing on the tile. */
+	chargeSlots: number;
+	/** Orders still preparing at this kitchen, including queued work. Null for non-kitchens and static city views. */
+	queueLength: number | null;
+	/** Concurrent preparation slots at this kitchen. Null for non-kitchens and static city views. */
+	slots: number | null;
+	/** Customer relationship score in [0,100]. Null for non-customers, static city views, or while satisfaction is disabled or locked. */
+	satisfaction: number | null;
+	/** True while this customer is churned and cannot raise new orders. False for non-customers and when satisfaction is disabled or locked. */
+	churned: boolean;
+	/** Automatic return tick while churned; null otherwise. Reads never advance returns. */
+	churnedUntil: number | null;
 }
 
 /**
@@ -733,9 +933,11 @@ export interface Delivery_Query {
 	sessions: Delivery_SessionSummary[];
 	/** One analytics series at each tick, read from the indexed delivery history projection. MONEY and REPUTATION keep the last balance in each tick bucket; BOXES_DELIVERED and the operational counters accumulate a running total. Spending metrics accumulate spend as a positive magnitude. Every metric uses the same window and downsampling contract. */
 	metricHistory: Delivery_ValueSeries[];
+	/** Wall-clock seconds from each selected session's first recorded tick to the sampled tick, for the timing chart. Points come from the per-tick log: a bucket is plotted at its first tick carrying the elapsed time of its last recorded frame, under the same window and downsampling contract as metricHistory. Sessions with no recorded frames are omitted; a missing session id is ignored rather than an error. */
+	tickDurations: Delivery_ValueSeries[];
 	/** One session's full state. Loads the PostgreSQL row when not in memory. */
 	session: Delivery_Snapshot;
-	/** Per-tick world frames recorded for one session, oldest first. This is the replayable tick log, not the save: the authoritative latest state is `session`. Frames carry cars, orders, balances and counters; the append-only cash/reputation statements and the event feed are not repeated per frame.  `fromTick`/`toTick` are inclusive tick bounds. `afterTick` is a keyset cursor returning only frames with tick > afterTick, which makes forward paging exact and cheap: pass the last returned tick. `limit` defaults to 100 and is capped at 500. An unknown session or a disabled tick log returns an empty list. */
+	/** Per-tick world frames recorded for one session, oldest first. This is the replayable tick log, not the save: the authoritative latest state is `session`. Frames carry cars, live orders, balances and counters; the append-only cash/reputation statements, the event feed and terminal (done or expired) orders are not repeated per frame.  Every completed tick is kept for the life of the session, so tick 1 is always readable. `fromTick`/`toTick` are inclusive tick bounds. `afterTick` is a keyset cursor returning only frames with tick > afterTick, which makes forward paging exact and cheap: pass the last returned tick. `limit` defaults to 100 and is capped at 500. An unknown session is NOT_FOUND. */
 	tickSnapshots: Delivery_TickSnapshot[];
 	/** A window of the city around one car, for cheap agent polling.  radius is the half-width in tiles and is clamped to 10; a larger value returns the same window as 10. */
 	carView: Delivery_CarWindow;
@@ -776,6 +978,10 @@ export interface Delivery_SessionSummary {
 	reputation: number;
 	/** On-time deliveries completed. */
 	deliveries: number;
+	/** The run mode this session was created with. */
+	mode: Delivery_Mode;
+	/** True once the run has ended (retired or bankrupt); a finished run is read-only. */
+	runOver: boolean;
 	/** True when the session is currently held in memory; false means it will be loaded from PostgreSQL on the next read. */
 	loaded: boolean;
 	/** The owning player's public name: an account's display name, "Private player" when its profile is private, or "Guest" for a session with no account. */
@@ -798,28 +1004,72 @@ export interface Delivery_Snapshot {
 	createdAt: string;
 	/** The player's name for this save; empty when unnamed, in which case a client shows the city name. */
 	displayName: string;
+	/** Exact unsigned 64-bit world seed as a decimal string. */
+	seed: string;
+	/** Cash at run creation, before purchases and income. */
+	startingMoney: number;
 	/** World tick, monotonically increasing. */
 	tick: number;
 	/** Clock multiplier: 0 paused, 1/2/4 running. */
 	speed: number;
 	/** True when the clock is stopped (speed 0). */
 	paused: boolean;
+	/** The run mode this session was created with. */
+	mode: Delivery_Mode;
+	/** True once the run has ended. The clock is stopped for good and every mutation except reads fails with GAME_OVER. */
+	runOver: boolean;
+	/** Why the run ended: "bankrupt" or "retired". Null while the run is live. */
+	endReason: string | null;
+	/** Tick the run ended on. Null while the run is live. */
+	endTick: number | null;
+	/** Current run score; frozen to finalScore once the run ends. */
+	score: number;
+	/** Score recorded on bankruptcy or retirement. Null while the run is live. */
+	finalScore: number | null;
+	/** Allowed debt in dollars at the current tier. Zero while credit is absent or locked. */
+	creditLimit: number;
+	/** Interest that would be billed at a month boundary at the current balance. Zero for relaxed runs or while credit is absent or locked. */
+	interestDueEstimate: number;
+	/** Whether current cash minus estimated monthly costs would breach the credit limit. False for relaxed runs or while credit is absent or locked. */
+	bankruptcyRisk: boolean;
+	/** Owned automation licences, sorted by their names. Empty before any purchase. */
+	licenses: Delivery_License[];
+	/** Saved dispatcher policies in evaluation order with current-month counters. */
+	rules: Delivery_DispatchRule[];
 	/** Wall-clock length of one tick at 1x, from the city config. */
 	tickMs: number;
+	/** Wall-clock seconds from the first completed tick to the latest one, rounded down. 0 before the first tick. Pauses between ticks count, because this is elapsed run time, not active simulation time; the value freezes while the clock is stopped. */
+	durationSeconds: number;
 	/** The city as this session sees it: explored districts revealed, closed tiles marked, and waiting customers listed. */
 	city: Delivery_CityView;
+	/** All revealed customer relationships, including idle and churned customers. Unlike city.customers, this list does not depend on live orders. */
+	customers: Delivery_PointView[];
+	/** Service rates and current pay shares by customer district, sorted by name. Customers outside authored rectangles belong to "core". */
+	districts: Delivery_DistrictView[];
+	/** Daily demand clock and authored curve. Null while calendar is absent or locked. */
+	calendar: Delivery_CalendarView | null;
+	/** Recurring operating cost estimates and current resale quotes. Null while economy is absent or locked. */
+	economy: Delivery_EconomyView | null;
 	/** Every car in the fleet, in stable id order. */
 	cars: Delivery_CarView[];
 	/** Delivery jobs, newest created first. With no arguments this is the history up to the 2000-row default cap, which is what a replay or an audit usually wants; `limit` cannot exceed 2000. A live client should ask for openOrders or filter instead. Finished history is ~96% of a long save and never shrinks, so selecting it per frame is the difference between a small and a multi-megabyte payload. */
 	orders: Delivery_OrderView[];
 	/** Every unfinished job (PENDING, ASSIGNED, PICKED_UP), newest created first. This is the list a player acts on and the cheapest useful order read. */
 	openOrders: Delivery_OrderView[];
+	/** Linked orders and their completed, on-time drop counts. */
+	batches: Delivery_BatchView[];
+	/** Active ascension modifiers derived from the tier history. */
+	modifiers: Delivery_ModifierView[];
 	/** Money, reputation and the newest statement window. */
 	ledger: Delivery_LedgerView;
 	/** The purchasable catalogue with per-session unlock and affordability flags, cheapest first. */
 	carClasses: Delivery_CarClassView[];
-	/** The city's scheduled expansion: stages in tick order, each with its fire tick and whether it has already applied. Read-only — the city grows on its own timeline, not through purchases. */
-	growth: Delivery_GrowthView[];
+	/** Index of the last applied tier; contributes to pressure alongside time spent in it. */
+	tier: number;
+	/** Derived intensity: tier + pressure.alpha_per_month × ticks spent in the current tier / ticksPerMonth. Drives clamped linear demand, cooldown, deadline, reward, cost, disruption and order-kind weight/size curves. */
+	pressure: number;
+	/** The progression ladder in order, including the next generated tier when procedural growth is enabled. The player pulls the next tier by buying its licence (deliveryBuyTier); the council applies it for a fee if the player stalls. */
+	tiers: Delivery_TierView[];
 	/** The retained event feed, oldest first. Bounded by the city's max_events; see eventCapacity and the events query for the truncation flag. */
 	events: Delivery_EventView[];
 	/** How many events the retained feed can hold. A poller that asks for events older than the oldest retained row has lost those events, and only the events query can say so. */
@@ -850,6 +1100,10 @@ export interface Delivery_TickCar {
 	chargeDue: number;
 	/** Direction queued for the next tick, or null when standing still. */
 	queuedMove: Delivery_Direction | null;
+	/** Route destinations recorded at this tick, in execution order. */
+	stops: Delivery_Point[];
+	/** Whether this car was automatically driving its assigned work. */
+	autoRun: boolean;
 	/** Why the last attempted move failed, or empty. */
 	lastReject: string;
 	/** Successful moves taken by this tick. */
@@ -862,6 +1116,8 @@ export interface Delivery_TickCar {
 export interface Delivery_TickOrder {
 	/** Stable order id. */
 	id: string;
+	/** Delivery rule family at this tick; STANDARD for pre-kind saves. */
+	kind: Delivery_OrderKind;
 	/** Item code. */
 	item: string;
 	/** Boxes requested. */
@@ -876,6 +1132,12 @@ export interface Delivery_TickOrder {
 	state: Delivery_OrderState;
 	/** Tick the order was raised. */
 	createdTick: number;
+	/** Earliest pickup tick after kitchen preparation. */
+	readyTick: number;
+	/** Last safe cold cargo tick, absent before pickup or for other kinds. */
+	spoilTick: number | null;
+	/** Linked batch identifier, absent for standalone orders. */
+	batchId: string | null;
 	/** On-time cutoff. */
 	deadlineTick: number;
 	/** Tick it was delivered, or zero. */
@@ -892,8 +1154,8 @@ export interface Delivery_TickOrder {
 
 /**
  * One recorded world frame from the per-tick log. It is the compact state at a
- * completed tick: the append-only cash and reputation statements and the event
- * feed are stored separately and are not repeated here.
+ * completed tick: the append-only cash and reputation statements, the event feed
+ * and terminal orders are stored separately and are not repeated here.
  */
 export interface Delivery_TickSnapshot {
 	/** Session this frame belongs to. */
@@ -902,6 +1164,8 @@ export interface Delivery_TickSnapshot {
 	tick: number;
 	/** When the frame was written (UTC). */
 	recordedAt: string;
+	/** Wall-clock seconds from the session's first recorded frame to this one, rounded down. The first frame is always 0. Use it to see how long a run took to reach a tick without subtracting `recordedAt` values. */
+	durationSeconds: number;
 	/** Spendable balance at this tick. */
 	money: number;
 	/** Lifetime income at this tick. */
@@ -912,6 +1176,12 @@ export interface Delivery_TickSnapshot {
 	deliveries: number;
 	/** Late deliveries completed by this tick. */
 	lateDeliveries: number;
+	/** Cold orders spoiled by this tick. */
+	ordersSpoiled: number;
+	/** Linked order completion at this tick. */
+	batches: Delivery_BatchView[];
+	/** Active ascension modifiers at this tick. */
+	modifiers: Delivery_ModifierView[];
 	/** Orders that expired undelivered by this tick. */
 	expiredOrders: number;
 	/** Orders raised by this tick. */
@@ -920,16 +1190,50 @@ export interface Delivery_TickSnapshot {
 	onTimeStreak: number;
 	/** Paid tows taken by this tick. */
 	tows: number;
-	/** Lifetime fleet upkeep paid by this tick. */
-	upkeepPaid: number;
+	/** Lifetime wages, maintenance and rent paid by this tick. */
+	operationsPaid: number;
 	/** Lifetime tow fees paid by this tick. */
 	towFees: number;
 	/** Delivered orders per item by this tick, in item-id order. */
 	deliveriesByItem: Delivery_ItemCount[];
 	/** The fleet at this tick. */
 	cars: Delivery_TickCar[];
-	/** Every order raised by this tick. */
+	/** Orders still live at this tick. Done and expired orders are not repeated here; their terminal rows live in the session's order history. */
 	orders: Delivery_TickOrder[];
+	/** The city as it stood at this tick: tier growth, placed chargers, street works and the rendered rows. A map replayed from tick 1 therefore does not show a bridge or charger that was added later. */
+	city: Delivery_CityView;
+	/** Street works active at this tick. */
+	closures: Delivery_ClosureView[];
+}
+
+/**
+ * One rung of the city's progression ladder.
+ */
+export interface Delivery_TierView {
+	/** Tier id, stable within a city. */
+	id: string;
+	/** Position in the ladder; tier 0 is the free starting tier. */
+	index: number;
+	/** Short name, e.g. "Harbour Gate". */
+	title: string;
+	/** What the tier changes: districts revealed, kitchens/customers added, chargers or depot bays built, mechanics unlocked. */
+	description: string;
+	/** Dollars deliveryBuyTier charges. */
+	licensePrice: number;
+	/** True once the tier has applied. */
+	applied: boolean;
+	/** Tick the tier applied at; 0 while not applied. */
+	appliedTick: number;
+	/** True when the council applied the tier rather than the player. */
+	forced: boolean;
+	/** True when this is the next authored or procedural tier and its requirements are met. Affordability is separate: include available credit when enabled. */
+	eligible: boolean;
+	/** Plain-words reasons the tier cannot be bought yet; empty when it can. */
+	unmet: string[];
+	/** Tick at which the council applies the tier anyway; null when its clock is not running (not the next tier, not eligible, or the tier is never forced). */
+	councilDueTick: number | null;
+	/** Mechanics the tier unlocks. */
+	unlocks: string[];
 }
 
 /**
@@ -1254,7 +1558,7 @@ export interface Mazes_Mutation {
 	deleteMap: boolean;
 	/** Checks a map and stores nothing. Signed-in players only. finishReachable is the publication gate: a map is publishable when it is structurally valid and the finish can be reached. */
 	validateMap: Mazes_MapValidationResult;
-	/** Administrative operations. `key` must match ADMIN_API_KEY (the same secret X-Admin-Key carries); a wrong or missing key is FORBIDDEN and never reveals whether a session exists. When no key is configured, the explicit ALLOW_UNAUTHENTICATED_ADMIN opt-out still applies. */
+	/** Administrative operations. `key` must match ADMIN_API_KEY (the same secret X-Admin-Key carries); a wrong or missing key is FORBIDDEN and never reveals whether a session exists. An unset key disables admin operations. */
 	admin: Mazes_Admin;
 }
 
@@ -1551,7 +1855,7 @@ export interface Motor_Mutation {
 	publishMap: Motor_Map;
 	/** Removes a map. Community maps need their owner; shipped and legacy unowned maps need X-Admin-Key. */
 	deleteMap: boolean;
-	/** Administrative operations. `key` must match ADMIN_API_KEY (the same secret X-Admin-Key carries); a wrong or missing key is FORBIDDEN and never reveals whether a session exists. When no key is configured, the explicit ALLOW_UNAUTHENTICATED_ADMIN opt-out still applies. */
+	/** Administrative operations. `key` must match ADMIN_API_KEY (the same secret X-Admin-Key carries); a wrong or missing key is FORBIDDEN and never reveals whether a session exists. An unset key disables admin operations. */
 	admin: Motor_Admin;
 }
 
@@ -2365,6 +2669,32 @@ export interface Tesla_VisitedPark {
 	id: string;
 	/** True once the Tesla has entered the park. */
 	visited: boolean;
+}
+
+/**
+ * Create or replace a dispatcher policy. Empty filters match everything.
+ */
+export interface Delivery_RuleInput {
+	/** Existing rule ID to edit; omit to create a new rule. */
+	id: string | null;
+	/** Non-negative evaluation priority; lower comes first, then rule ID. */
+	priority: number;
+	/** Whether this rule participates in dispatch. */
+	enabled: boolean;
+	/** Allowed kinds; empty means every kind. */
+	kinds: Delivery_OrderKind[];
+	/** Allowed customer districts; empty means every district. */
+	districts: string[];
+	/** Maximum order boxes; zero means unlimited. */
+	maxBoxes: number;
+	/** Minimum full on-time payment in dollars. */
+	minPay: number;
+	/** Allowed vehicle class names; empty means every class. */
+	classes: string[];
+	/** Vehicle selection policy. */
+	pick: Delivery_DispatchPick;
+	/** Decline only when no allowed automatic car can feasibly serve the job. */
+	autoDecline: boolean;
 }
 
 export interface Delivery_SessionClaimInput {

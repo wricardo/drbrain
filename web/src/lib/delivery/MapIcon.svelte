@@ -19,6 +19,9 @@
 	{:else if kind === 'C'}
 		<path d="M3 2h7v12H3zM10 5h1.5l1 1.5v5h1" fill="currentColor" stroke="currentColor" stroke-linejoin="round" />
 		<path d="m7.4 3.2-2 4h1.5l-.5 3.4 2.5-4H7.4z" fill="var(--color-charger)" />
+	{:else if kind === 'bike' || kind === 'L'}
+		<circle cx="4" cy="11" r="3" stroke="currentColor" stroke-width="1.3" /><circle cx="12" cy="11" r="3" stroke="currentColor" stroke-width="1.3" />
+		<path d="m4 11 3-6 5 6H4l3-6h3M6 3h3m1 0h2l1 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
 	{:else if kind === 'scooter'}
 		<circle cx="5" cy="12" r="1.8" fill="currentColor" /><circle cx="11.5" cy="12" r="1.8" fill="currentColor" />
 		<path d="M4 9h5l1-4h2l-1.4 5H5zM8 3h3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />

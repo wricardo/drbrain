@@ -21,10 +21,10 @@ func orderWorld(t *testing.T) *World {
 		"WWWWWWW",
 	}
 	cfg := completeConfig(&CityConfig{
-		Name:     "orders",
-		GridSize: 7,
-		TickMS:   100,
-		Layout:   rows,
+		Name:  "orders",
+		Width: 7, Height: 7,
+		TickMS: 100,
+		Layout: rows,
 		Legend: map[string]string{
 			"W": "water", "R": "road", "D": "depot", "K": "kitchen", "H": "house",
 		},
@@ -42,20 +42,15 @@ func orderWorld(t *testing.T) *World {
 		},
 		InitialCars: []InitialCarConfig{{Class: "scooter", Name: "S1", Pos: Position{1, 1}}},
 		Orders: OrdersConfig{
-			MaxActiveOrders:         3,
-			TargetOrdersPerCustomer: 1.0,
-			MinSpawnGapTicks:        1,
-			DeadlineSlack:           3.0,
-			DeadlineSlackByChapter:  []float64{3.0, 3.0, 3.0, 3.0, 3.0},
-			RewardBase:              map[string]int{"pizza": 50},
-			DistanceBonusPerTile:    2,
-			LatePayMultiplier:       0.5,
-			ReputationPerDelivery:   0.02,
-			ReputationPerLate:       0.05,
-			ExpirePenaltyReputation: 0.10,
+			MinSpawnGapTicks:     1,
+			RewardBase:           map[string]int{"pizza": 50},
+			DistanceBonusPerTile: 2,
+			LatePayMultiplier:    0.5,
 		},
 		Charging: ChargingConfig{DepotRate: 5, ChargerRate: 2},
 	})
+	cfg.Pressure.Curves.TargetPerCustomer = Curve{Base: 1, Min: 1, Max: 1}
+	cfg.Pressure.Curves.DeadlineSlack = Curve{Base: 3, Min: 3, Max: 3}
 	city, err := NewCity(cfg)
 	if err != nil {
 		t.Fatalf("city: %v", err)
@@ -320,6 +315,121 @@ func TestOversizeOrderIsNotPickedUp(t *testing.T) {
 	}
 }
 
+// TestAssignRejectsOverdueOrder pins that the assignment gate is the deadline,
+// not just the state. expireOrders sweeps inside Advance, so an order that has
+// passed its deadline is still PENDING for the first tick after the sweep. It
+// must not be claimable there: the assignment would also refresh the deadline
+// and revive an order the player already missed.
+func TestAssignRejectsOverdueOrder(t *testing.T) {
+	w := orderWorld(t)
+	w.Advance()
+	o := firstOrder(t, w)
+	car := w.Cars[0]
+
+	deadline := o.DeadlineTick
+	w.Tick = deadline + 1 // overdue, not yet swept
+	if !o.Expired(w.Tick) {
+		t.Fatalf("setup: order not overdue at tick %d (deadline %d)", w.Tick, deadline)
+	}
+
+	err := w.AssignOrder(o.ID, car.ID)
+	if err == nil {
+		t.Fatalf("assigned an order whose deadline (%d) passed at tick %d", deadline, w.Tick)
+	}
+	if o.State != OrderPending || o.AssignedCar != "" {
+		t.Fatalf("rejected assignment changed the order: state=%s car=%q", o.State, o.AssignedCar)
+	}
+	if o.DeadlineTick != deadline {
+		t.Errorf("deadline moved %d -> %d on a rejected assignment", deadline, o.DeadlineTick)
+	}
+}
+
+// TestAssignOnDeadlineTickIsAllowed pins the boundary the gate must keep: the
+// deadline tick itself is still on time (Order.Expired is strictly greater),
+// so the last-chance assignment is legal.
+func TestAssignOnDeadlineTickIsAllowed(t *testing.T) {
+	w := orderWorld(t)
+	w.Advance()
+	o := firstOrder(t, w)
+	car := w.Cars[0]
+
+	w.Tick = o.DeadlineTick
+	if err := w.AssignOrder(o.ID, car.ID); err != nil {
+		t.Fatalf("assign on the deadline tick: %v", err)
+	}
+}
+
+// TestAssignTreadmillCannotKeepOrderAlive pins the fix for the deadline
+// treadmill: re-assigning an order every tick used to re-quote the deadline
+// from the current tick, so a client that never drove kept it alive forever.
+// The quote happens once, so the order expires on schedule no matter how often
+// it is re-assigned.
+func TestAssignTreadmillCannotKeepOrderAlive(t *testing.T) {
+	w := orderWorld(t)
+	w.Advance()
+	o := firstOrder(t, w)
+	car := w.Cars[0]
+
+	if err := w.AssignOrder(o.ID, car.ID); err != nil {
+		t.Fatal(err)
+	}
+	quoted := o.DeadlineTick
+	if !o.DeadlineQuoted {
+		t.Fatal("first assignment did not record the deadline quote")
+	}
+
+	for range 1000 {
+		w.Advance()
+		if o.State.Terminal() {
+			break
+		}
+		if err := w.AssignOrder(o.ID, car.ID); err != nil {
+			// Once the deadline passes, the assignment gate refuses; the next
+			// tick is the one that sweeps it.
+			continue
+		}
+		if o.DeadlineTick != quoted {
+			t.Fatalf("tick %d: re-assign moved the deadline %d -> %d", w.Tick, quoted, o.DeadlineTick)
+		}
+	}
+	if o.State != OrderExpired {
+		t.Fatalf("state = %s at tick %d (deadline %d), want expired despite the re-assign loop",
+			o.State, w.Tick, quoted)
+	}
+	if w.Ledger.ExpiredOrders != 1 {
+		t.Errorf("expired orders = %d, want 1", w.Ledger.ExpiredOrders)
+	}
+}
+
+// TestUnassignReassignKeepsDeadline closes the second half of the treadmill:
+// unassign then assign again must not buy a fresh window either.
+func TestUnassignReassignKeepsDeadline(t *testing.T) {
+	w := orderWorld(t)
+	w.Advance()
+	o := firstOrder(t, w)
+	car := w.Cars[0]
+
+	if err := w.AssignOrder(o.ID, car.ID); err != nil {
+		t.Fatal(err)
+	}
+	quoted := o.DeadlineTick
+	if err := w.UnassignOrder(o.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	w.Advance()
+	if o.State.Terminal() {
+		t.Fatalf("order expired before the reassignment could be checked: state=%s deadline=%d tick=%d",
+			o.State, quoted, w.Tick)
+	}
+	if err := w.AssignOrder(o.ID, car.ID); err != nil {
+		t.Fatal(err)
+	}
+	if o.DeadlineTick != quoted {
+		t.Fatalf("unassign/reassign moved the deadline %d -> %d", quoted, o.DeadlineTick)
+	}
+}
+
 func TestExpiredOrderAppliesPenaltyAndClearsCargo(t *testing.T) {
 	w := orderWorld(t)
 	w.Advance()
@@ -350,8 +460,8 @@ func TestExpiredOrderAppliesPenaltyAndClearsCargo(t *testing.T) {
 	if w.Ledger.ExpiredInTransit != 1 {
 		t.Errorf("in-transit expiry diagnostic = %d, want 1", w.Ledger.ExpiredInTransit)
 	}
-	if want := w.maxReputation - w.ordersCfg.ExpirePenaltyReputation; math.Abs(w.Ledger.Reputation-want) > 1e-9 {
-		t.Errorf("reputation = %f, want the one-expiry penalty applied to full standing (%f)", w.Ledger.Reputation, want)
+	if want := 0.0; math.Abs(w.Ledger.Reputation-want) > 1e-9 {
+		t.Errorf("reputation = %f, want the aggregate of one expiry (%f)", w.Ledger.Reputation, want)
 	}
 	// The customer leaves on expiry, so its next appearance is a full interval
 	// after the expiry tick, not after the tick it originally ordered.
@@ -365,7 +475,6 @@ func TestLateDeliveryPaysReducedButCounts(t *testing.T) {
 	w := orderWorld(t)
 	// Set the knobs explicitly so this test does not depend on defaults.
 	w.ordersCfg.LatePayMultiplier = 0.5
-	w.ordersCfg.ReputationPerLate = 0.05
 	w.Advance()
 	o := firstOrder(t, w)
 	car := w.Cars[0]
@@ -448,13 +557,21 @@ func TestTargetActiveScalesWithCustomersNotFleet(t *testing.T) {
 	}
 }
 
-func TestSpawnRespectsMaxActiveOrders(t *testing.T) {
+func TestSpawnRespectsPopulationTarget(t *testing.T) {
 	w := orderWorld(t)
+	// More sites than the target keep the population governor, not customer
+	// availability, responsible for stopping ordinary spawns.
+	w.City.Customers = append(w.City.Customers, Customer{
+		ID: "c2", Name: "Second", Pos: Position{4, 3}, Demands: []string{"pizza"},
+		OrderIntervalTicks: 20,
+	})
+	w.City.Grid[3][4] = HouseTile
+	w.pressureCfg.Curves.TargetPerCustomer = Curve{Base: 0.5, Min: 0.5, Max: 0.5}
 	for range 40 {
 		w.Advance()
-	}
-	if got := w.ActiveOrderCount(); got > w.ordersCfg.MaxActiveOrders {
-		t.Fatalf("active orders %d exceeds max %d", got, w.ordersCfg.MaxActiveOrders)
+		if got, target := w.ActiveOrderCount(), w.TargetActive(); got > target {
+			t.Fatalf("active orders %d exceeds population target %d", got, target)
+		}
 	}
 	if w.Ledger.OrdersSpawned == 0 {
 		t.Fatal("nothing spawned at all")
@@ -504,26 +621,26 @@ func TestNoSpawnForItemWithNoKitchen(t *testing.T) {
 	}
 }
 
-// TestGrowthStageAppliesExactlyOnce pins the schedule's one-shot rule: a stage
-// whose tick has passed does not re-run on later ticks, and its effects land
-// atomically on the first tick that reaches it.
-func TestGrowthStageAppliesExactlyOnce(t *testing.T) {
+// TestTierAppliesExactlyOnce pins the one-shot rule: a tier whose clock has run
+// out does not re-run on later ticks, and its effects land atomically on the
+// first tick that reaches it.
+func TestTierAppliesExactlyOnce(t *testing.T) {
 	w := orderWorld(t)
 	raw := json.RawMessage(`{"id":"ch_growth","pos":{"x":5,"y":1},"capacity":1}`)
-	w.growth = []GrowthConfig{{
-		ID: "g1", Tick: 2, Title: "Charger",
-		Effects: []GrowthEffect{{Type: EffectAddCharger, Entities: []json.RawMessage{raw}}},
+	w.tiers = []TierConfig{{
+		ID: "g1", Title: "Charger", Requires: TierRequires{MinTick: 1}, CouncilGraceTicks: 1,
+		Effects: []TierEffect{{Type: EffectAddCharger, Entities: []json.RawMessage{raw}}},
 	}}
 
 	w.Advance()
-	if w.growthApplied != 0 {
-		t.Fatal("stage applied before its tick")
+	if len(w.TierLog) != 0 {
+		t.Fatal("tier applied before its tick")
 	}
 	for range 5 {
 		w.Advance()
 	}
-	if w.growthApplied != 1 {
-		t.Fatalf("growth stages applied = %d, want 1", w.growthApplied)
+	if len(w.TierLog) != 1 {
+		t.Fatalf("tiers applied = %d, want 1", len(w.TierLog))
 	}
 	chargers := 0
 	for _, ch := range w.City.Chargers {
@@ -532,27 +649,29 @@ func TestGrowthStageAppliesExactlyOnce(t *testing.T) {
 		}
 	}
 	if chargers != 1 {
-		t.Fatalf("stage added %d chargers, want exactly 1", chargers)
+		t.Fatalf("tier added %d chargers, want exactly 1", chargers)
 	}
 }
 
-// TestGrowthStageLicensesCarClass covers the grant half of a stage: a class
-// that requires a grant becomes buyable when the schedule licenses it.
-func TestGrowthStageLicensesCarClass(t *testing.T) {
+// TestTierLicensesCarClass covers the grant half of a tier: a class that
+// requires a grant becomes buyable when the tier licenses it.
+func TestTierLicensesCarClass(t *testing.T) {
 	w := orderWorld(t)
 	w.carClasses["van"] = CarClassConfig{
 		Capacity: 3, MaxBattery: 30, StepCost: 1, Price: 100, RequiresGrant: true,
 	}
 	if err := w.BuyCarClass("van"); err == nil {
-		t.Fatal("class buyable before its growth stage licensed it")
+		t.Fatal("class buyable before its tier licensed it")
 	}
-	w.growth = []GrowthConfig{{
-		ID: "g1", Tick: 0, Title: "Fleet licence",
-		Effects: []GrowthEffect{{Type: EffectGrantCarClass, Class: "van"}},
+	w.tiers = []TierConfig{{
+		ID: "g1", Title: "Fleet licence",
+		Effects: []TierEffect{{Type: EffectGrantCarClass, Class: "van"}},
 	}}
-	w.applyGrowth()
+	if err := w.BuyTier(); err != nil {
+		t.Fatalf("BuyTier: %v", err)
+	}
 	if err := w.BuyCarClass("van"); err != nil {
-		t.Fatalf("class still locked after its stage applied: %v", err)
+		t.Fatalf("class still locked after its tier applied: %v", err)
 	}
 }
 
@@ -565,7 +684,7 @@ func TestBuyCarSpendsMoneyAndRequiresClass(t *testing.T) {
 	if _, err := w.BuyCar("van", "d1"); err == nil {
 		t.Fatal("expected unaffordable van to be rejected")
 	}
-	// A priced class that requires a grant needs its growth stage to license it.
+	// A priced class that requires a grant needs its tier to license it.
 	w.GrantClasses([]string{"van"})
 	if _, err := w.BuyCar("van", "d1"); err == nil {
 		t.Fatal("expected van to still be unaffordable at $0")
@@ -667,7 +786,7 @@ func TestHiddenCustomersJoinOnlyAfterReveal(t *testing.T) {
 func TestBuiltChargerIsOnChargerTerrain(t *testing.T) {
 	w := orderWorld(t)
 	raw := json.RawMessage(`{"id":"ch1","pos":{"x":4,"y":2},"capacity":1}`)
-	if err := w.City.applyEffects([]GrowthEffect{{Type: EffectAddCharger, Entities: []json.RawMessage{raw}}}); err != nil {
+	if err := w.City.applyEffects([]TierEffect{{Type: EffectAddCharger, Entities: []json.RawMessage{raw}}}); err != nil {
 		t.Fatalf("apply charger effect: %v", err)
 	}
 

@@ -1,33 +1,14 @@
 package engine
 
-import (
-	"sort"
-)
-
 // Reachable computes the set of coordinates a car could reach from start by
 // walking, ignoring battery. Hidden and impassable tiles are excluded. This is
-// the primitive behind the "a growth stage must not strand anything" guard.
+// the primitive behind the "a tier must not strand anything" guard.
 func (c *City) Reachable(start Position) map[Position]bool {
-	seen := map[Position]bool{}
-	if !c.Walkable(start) {
-		// The start itself being unwalkable still yields an empty set rather
-		// than a panic; callers treat that as "nothing reachable".
-		return seen
-	}
-	seen[start] = true
-	queue := []Position{start}
-	for len(queue) > 0 {
-		p := queue[0]
-		queue = queue[1:]
-		for _, d := range AllDirections {
-			n, ok := p.Neighbour(d)
-			if !ok || seen[n] {
-				continue
-			}
-			if c.Walkable(n) {
-				seen[n] = true
-				queue = append(queue, n)
-			}
+	table := c.flatDistances(start, nil, false)
+	seen := make(map[Position]bool)
+	for i, distance := range table.distance {
+		if distance >= 0 {
+			seen[Position{i % c.Width, i / c.Width}] = true
 		}
 	}
 	return seen
@@ -38,30 +19,42 @@ func (c *City) Reachable(start Position) map[Position]bool {
 // here: this is a routing/estimation metric, not a battery budget. Use
 // WalkCost when battery matters.
 func (c *City) Distances(start Position) map[Position]int {
-	dist := map[Position]int{}
-	if !c.Walkable(start) {
-		return dist
-	}
-	dist[start] = 0
-	queue := []Position{start}
-	for len(queue) > 0 {
-		p := queue[0]
-		queue = queue[1:]
-		for _, d := range AllDirections {
-			n, ok := p.Neighbour(d)
-			if !ok {
-				continue
-			}
-			if _, seen := dist[n]; seen {
-				continue
-			}
-			if c.Walkable(n) {
-				dist[n] = dist[p] + 1
-				queue = append(queue, n)
+	return c.flatDistances(start, nil, false).asMap()
+}
+
+// The public map-returning helpers are for validation and tooling. Live routing
+// keeps this representation flat and reuses its buffers through World.routeCache.
+func (c *City) flatDistances(start Position, blocked func(Position) bool, leaveBlockedOrigin bool) *routeTable {
+	n := c.Width * c.Height
+	table := &routeTable{width: c.Width, height: c.Height, distance: make([]int32, n)}
+	allowed := make([]bool, n)
+	for y, row := range c.Grid {
+		for x, terrain := range row {
+			p := Position{x, y}
+			allowed[y*c.Width+x] = !c.Hidden[y][x] && terrain.Passable() && (blocked == nil || !blocked(p))
+			if terrain.Charges() {
+				table.charging = append(table.charging, p)
 			}
 		}
 	}
-	return dist
+	if blocked != nil && !leaveBlockedOrigin && blocked(start) {
+		for i := range table.distance {
+			table.distance[i] = -1
+		}
+		return table
+	}
+	floodRoutes(c, start, allowed, nil, table, make([]int32, n))
+	return table
+}
+
+func (r *routeTable) asMap() map[Position]int {
+	out := make(map[Position]int)
+	for i, distance := range r.distance {
+		if distance >= 0 {
+			out[Position{i % r.width, i / r.width}] = int(distance)
+		}
+	}
+	return out
 }
 
 // Distance returns the BFS step distance between two tiles, or -1 when there
@@ -70,11 +63,7 @@ func (c *City) Distance(from, to Position) int {
 	if from == to {
 		return 0
 	}
-	dist := c.Distances(from)
-	if d, ok := dist[to]; ok {
-		return d
-	}
-	return -1
+	return c.flatDistances(from, nil, false).steps(to)
 }
 
 // DistanceAvoiding is Distance with extra tiles treated as impassable.
@@ -101,36 +90,7 @@ func (c *City) DistanceAvoiding(from, to Position, blocked func(Position) bool) 
 	if from == to {
 		return 0
 	}
-	if !c.Walkable(from) {
-		return -1
-	}
-	dist := map[Position]int{from: 0}
-	queue := []Position{from}
-	for len(queue) > 0 {
-		p := queue[0]
-		queue = queue[1:]
-		if p == to {
-			return dist[p]
-		}
-		for _, d := range AllDirections {
-			n, ok := p.Neighbour(d)
-			if !ok {
-				continue
-			}
-			if _, seen := dist[n]; seen {
-				continue
-			}
-			if !c.Walkable(n) {
-				continue
-			}
-			if blocked != nil && blocked(n) {
-				continue
-			}
-			dist[n] = dist[p] + 1
-			queue = append(queue, n)
-		}
-	}
-	return -1
+	return c.flatDistances(from, blocked, true).steps(to)
 }
 
 // DistanceAvoidingSet is an unimplemented compatibility stub: it always reports
@@ -145,59 +105,24 @@ func (c *City) DistanceAvoidingSet(from Position, blocked map[Position]bool) (in
 // DistanceAvoiding, used by the closure guard to reason about a whole grid at
 // once rather than one destination at a time.
 func (c *City) DistancesAvoiding(start Position, blocked map[Position]bool) map[Position]int {
-	dist := map[Position]int{}
-	if blocked[start] || !c.Walkable(start) {
-		return dist
-	}
-	dist[start] = 0
-	queue := []Position{start}
-	for len(queue) > 0 {
-		p := queue[0]
-		queue = queue[1:]
-		for _, d := range AllDirections {
-			n, ok := p.Neighbour(d)
-			if !ok {
-				continue
-			}
-			if _, seen := dist[n]; seen {
-				continue
-			}
-			if blocked[n] || !c.Walkable(n) {
-				continue
-			}
-			dist[n] = dist[p] + 1
-			queue = append(queue, n)
-		}
-	}
-	return dist
+	return c.flatDistances(start, func(p Position) bool { return blocked[p] }, false).asMap()
 }
 
 // ReachAvoiding is the set of tiles reachable from start when the blocked set
 // is impassable. It is the primitive behind both the closure safety check and
 // the tests that pin it.
 func (c *City) ReachAvoiding(start Position, blocked map[Position]bool) map[Position]bool {
-	seen := map[Position]bool{}
-	if blocked[start] || !c.Walkable(start) {
-		return seen
-	}
-	seen[start] = true
-	queue := []Position{start}
-	for len(queue) > 0 {
-		p := queue[0]
-		queue = queue[1:]
-		for _, d := range AllDirections {
-			n, ok := p.Neighbour(d)
-			if !ok || seen[n] || blocked[n] || !c.Walkable(n) {
-				continue
-			}
-			seen[n] = true
-			queue = append(queue, n)
+	table := c.flatDistances(start, func(p Position) bool { return blocked[p] }, false)
+	seen := make(map[Position]bool)
+	for i, distance := range table.distance {
+		if distance >= 0 {
+			seen[Position{i % c.Width, i / c.Width}] = true
 		}
 	}
 	return seen
 }
 
-// BridgeTilesForTest returns the terrain writes of a named growth stage in a
+// BridgeTilesForTest returns the terrain writes of a named tier in a
 // city file. It exists so tests can assert on the tiles the schedule actually
 // declares instead of hardcoding coordinates that move when the map is
 // regenerated.
@@ -206,7 +131,7 @@ func BridgeTilesForTest(cityFile, stageID string) []TileWrite {
 	if err != nil {
 		return nil
 	}
-	for _, stage := range cfg.Growth {
+	for _, stage := range cfg.Tiers {
 		if stage.ID != stageID {
 			continue
 		}
@@ -225,44 +150,14 @@ func BridgeTilesForTest(cityFile, stageID string) []TileWrite {
 // first. It is used for battery-risk estimates and for suggesting where a
 // player should head when low.
 func (c *City) NearestChargingTiles(start Position, limit int) []Position {
-	dist := c.Distances(start)
-	type entry struct {
-		p Position
-		d int
-	}
-	var entries []entry
-	for p, d := range dist {
-		if c.ChargingAt(p) {
-			entries = append(entries, entry{p, d})
-		}
-	}
-	// Deterministic order: distance, then y, then x. Map iteration is random,
-	// and a non-deterministic "nearest charger" would leak into replay output.
-	sort.Slice(entries, func(i, j int) bool {
-		a, b := entries[i], entries[j]
-		if a.d != b.d {
-			return a.d < b.d
-		}
-		if a.p.Y != b.p.Y {
-			return a.p.Y < b.p.Y
-		}
-		return a.p.X < b.p.X
-	})
-	if limit > 0 && len(entries) > limit {
-		entries = entries[:limit]
-	}
-	out := make([]Position, len(entries))
-	for i, e := range entries {
-		out[i] = e.p
-	}
-	return out
+	return c.nearestChargingTiles(c.flatDistances(start, nil, false), limit)
 }
 
 // StrandedEntities lists entity ids that would become unreachable from every
 // depot and charger if the city were in its current state. An empty result
 // means the map is coherent: every kitchen and customer can be served.
 //
-// This is the guard run against a candidate grid after applying a growth stage,
+// This is the guard run against a candidate grid after applying a tier,
 // so a bridge or a reveal can never wall a restaurant off from the fleet.
 func (c *City) StrandedEntities() []string {
 	// Union of everything reachable from any depot or charger, treating those
@@ -303,5 +198,5 @@ func (c *City) StrandedEntities() []string {
 	return stranded
 }
 
-// StrandedEntities is used by growth validation (World.validateGrowthSchedule)
+// StrandedEntities is used by growth validation (World.validateTierSchedule)
 // to reject a stage that would cut a kitchen or customer off from the fleet.

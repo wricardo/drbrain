@@ -11,13 +11,13 @@ import (
 func TestLiveSummariesExcludesStoredSessions(t *testing.T) {
 	mgr := newMemoryManager(t)
 
-	live, _, err := mgr.Create("live", 1, "", "city")
+	live, _, err := mgr.Create("live", 1, "", "city", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatalf("create live: %v", err)
 	}
 	live.Do(func(w *engine.World) { w.Ledger.Money = 321 })
 
-	saved, _, err := mgr.Create("saved", 1, "", "city")
+	saved, _, err := mgr.Create("saved", 1, "", "city", engine.ModeStandard, "")
 	if err != nil {
 		t.Fatalf("create saved: %v", err)
 	}

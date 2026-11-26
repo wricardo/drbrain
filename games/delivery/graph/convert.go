@@ -28,25 +28,95 @@ import (
 // which at 300ms/tick is over 19 years of continuous play.
 
 // snapshotFrom converts a full session snapshot.
+func disruptionFrom(d engine.Disruption) *model.Disruption {
+	tiles := make([]*model.Position, 0, len(d.Tiles))
+	for _, p := range d.Tiles { tiles = append(tiles, &model.Position{X:p.X,Y:p.Y}) }
+	return &model.Disruption{ID:d.ID,Kind:string(d.Kind),AnnounceTick:int(d.AnnounceTick),StartTick:int(d.StartTick),EndTick:int(d.EndTick),Tiles:tiles,District:d.District,KitchenID:d.KitchenID}
+}
+
 func snapshotFrom(s session.Snapshot) *model.Snapshot {
 	out := &model.Snapshot{
-		ID:            s.ID,
-		CreatedAt:     s.CreatedAt,
-		DisplayName:   s.DisplayName,
-		Tick:          int(s.Tick),
-		Speed:         s.Speed,
-		Paused:        s.Paused,
-		TickMs:        s.TickMS,
-		OpenOrders:    make([]*model.OrderView, 0, len(s.Orders)),
-		EventCapacity: s.EventCapacity,
-		City:          cityFrom(s.City),
-		Cars:          make([]*model.CarView, 0, len(s.Cars)),
-		Orders:        make([]*model.OrderView, 0, len(s.Orders)),
-		Ledger:        ledgerFromWithStatement(s.Ledger),
-		CarClasses:    make([]*model.CarClassView, 0, len(s.CarClasses)),
-		Growth:        make([]*model.GrowthView, 0, len(s.Growth)),
-		Events:        make([]*model.EventView, 0, len(s.Events)),
-		Closures:      make([]*model.ClosureView, 0, len(s.Closures)),
+		ID:                  s.ID,
+		CreatedAt:           s.CreatedAt,
+		DisplayName:         s.DisplayName,
+		Seed:                s.Seed,
+		StartingMoney:       s.StartingMoney,
+		Tick:                int(s.Tick),
+		Speed:               s.Speed,
+		Paused:              s.Paused,
+		TickMs:              s.TickMS,
+		DurationSeconds:     s.DurationSeconds,
+		Mode:                modeFrom(s.Mode),
+		RunOver:             s.RunOver,
+		EndReason:           endReasonFrom(s),
+		EndTick:             endTickFrom(s),
+		Score:               s.Score,
+		FinalScore:          s.FinalScore,
+		CreditLimit:         s.CreditLimit,
+		InterestDueEstimate: s.InterestDueEstimate,
+		BankruptcyRisk:      s.BankruptcyRisk,
+		Licenses:            make([]model.License, 0, len(s.Licenses)),
+		Rules:               make([]*model.DispatchRule, 0, len(s.Rules)),
+		OpenOrders:          make([]*model.OrderView, 0, len(s.Orders)),
+		EventCapacity:       s.EventCapacity,
+		City:                cityFrom(s.City),
+		Customers:           pointsFrom(s.Customers),
+		Districts:           make([]*model.DistrictView, 0, len(s.Districts)),
+		Cars:                make([]*model.CarView, 0, len(s.Cars)),
+		Orders:              make([]*model.OrderView, 0, len(s.Orders)),
+		Batches:             batchesFrom(s.Batches),
+		Modifiers:           modifiersFrom(s.Modifiers),
+		Ledger:              ledgerFromWithStatement(s.Ledger),
+		CarClasses:          make([]*model.CarClassView, 0, len(s.CarClasses)),
+		Tier:                s.Tier,
+		Pressure:            s.Pressure,
+		Tiers:               make([]*model.TierView, 0, len(s.Tiers)),
+		Events:              make([]*model.EventView, 0, len(s.Events)),
+		Closures:            make([]*model.ClosureView, 0, len(s.Closures)),
+	}
+	for _, license := range s.Licenses {
+		out.Licenses = append(out.Licenses, model.License(strings.ToUpper(license)))
+	}
+	for _, rule := range s.Rules {
+		view := &model.DispatchRule{
+			ID: rule.ID, Priority: rule.Priority, Enabled: rule.Enabled,
+			Kinds:     make([]model.OrderKind, 0, len(rule.Kinds)),
+			Districts: nonNil(rule.Districts), Classes: nonNil(rule.Classes),
+			MaxBoxes: rule.MaxBoxes, MinPay: rule.MinPay,
+			Pick: model.DispatchPick(strings.ToUpper(rule.Pick)), AutoDecline: rule.AutoDecline,
+			AssignedThisMonth: rule.AssignedThisMonth, DeclinedThisMonth: rule.DeclinedThisMonth,
+		}
+		for _, kind := range rule.Kinds {
+			view.Kinds = append(view.Kinds, model.OrderKind(strings.ToUpper(kind)))
+		}
+		out.Rules = append(out.Rules, view)
+	}
+	for _, d := range s.Districts {
+		out.Districts = append(out.Districts, &model.DistrictView{
+			Name: d.Name, Rate: d.Rate, Outcomes: d.Outcomes,
+			PayMultiplier: d.PayMultiplier, Customers: nonNil(d.Customers),
+		})
+	}
+	if c := s.Calendar; c != nil {
+		out.Calendar = &model.CalendarView{
+			Day: c.Day, TimeOfDay: c.TimeOfDay, Multiplier: c.Multiplier,
+			IsPeak: c.IsPeak, NextPeakTick: int(c.NextPeakTick), Curve: c.Curve,
+		}
+	}
+	if e := s.Economy; e != nil {
+		out.Economy = &model.EconomyView{
+			DailyCostEstimate: e.DailyCostEstimate, MonthlyCostEstimate: e.MonthlyCostEstimate,
+			WagePerDay: e.WagePerDay, MaintenancePerDay: e.MaintenancePerDay,
+			RentPerMonth: e.RentPerMonth, AutomationPerDay: e.AutomationPerDay, DaysPerMonth: e.DaysPerMonth,
+			RunwayMonths: e.RunwayMonths, NextBillingTick: int(e.NextBillingTick),
+			CarCosts: make([]*model.CarCostView, 0, len(e.CarCosts)),
+		}
+		for _, c := range e.CarCosts {
+			out.Economy.CarCosts = append(out.Economy.CarCosts, &model.CarCostView{
+				CarID: c.CarID, WagePerDay: c.WagePerDay, MaintenancePerDay: c.MaintenancePerDay,
+				Odometer: c.Odometer, SaleValue: c.SaleValue,
+			})
+		}
 	}
 	for _, c := range s.Cars {
 		out.Cars = append(out.Cars, carFrom(c))
@@ -54,7 +124,7 @@ func snapshotFrom(s session.Snapshot) *model.Snapshot {
 	for _, o := range s.Orders {
 		view := orderFrom(o)
 		out.Orders = append(out.Orders, view)
-		if view.State != model.OrderStateDone && view.State != model.OrderStateExpired {
+		if !engine.OrderState(o.State).Terminal() {
 			out.OpenOrders = append(out.OpenOrders, view)
 		}
 	}
@@ -69,11 +139,18 @@ func snapshotFrom(s session.Snapshot) *model.Snapshot {
 			Affordable: c.Affordable,
 		})
 	}
-	for _, g := range s.Growth {
-		out.Growth = append(out.Growth, &model.GrowthView{
-			ID: g.ID, Tick: int(g.Tick), Title: g.Title,
-			Description: g.Description, Done: g.Done,
-		})
+	for _, t := range s.Tiers {
+		tv := &model.TierView{
+			ID: t.ID, Index: t.Index, Title: t.Title, Description: t.Description,
+			LicensePrice: t.LicensePrice, Applied: t.Applied, AppliedTick: int(t.AppliedTick),
+			Forced: t.Forced, Eligible: t.Eligible,
+			Unmet: nonNil(t.Unmet), Unlocks: nonNil(t.Unlocks),
+		}
+		if t.CouncilDueTick != nil {
+			due := int(*t.CouncilDueTick)
+			tv.CouncilDueTick = &due
+		}
+		out.Tiers = append(out.Tiers, tv)
 	}
 	for _, e := range s.Events {
 		out.Events = append(out.Events, eventFrom(e))
@@ -81,6 +158,19 @@ func snapshotFrom(s session.Snapshot) *model.Snapshot {
 	for _, cl := range s.Closures {
 		out.Closures = append(out.Closures, closureFrom(cl))
 	}
+
+ out.Forecast = make([]*model.Disruption, 0, len(s.Forecast))
+ out.ActiveDisruptions = make([]*model.Disruption, 0, len(s.ActiveDisruptions))
+ for _, d := range s.Forecast { out.Forecast = append(out.Forecast, disruptionFrom(d)) }
+ for _, d := range s.ActiveDisruptions { out.ActiveDisruptions = append(out.ActiveDisruptions, disruptionFrom(d)) }
+ out.ContractOffers = make([]*model.ContractOffer, 0, len(s.ContractOffers))
+ for _, c := range s.ContractOffers { out.ContractOffers = append(out.ContractOffers, &model.ContractOffer{ID: c.ID, Kind: string(c.Kind), Month: c.Month, StartTick: int(c.StartTick), EndTick: int(c.EndTick), OfferUntilTick: int(c.OfferUntilTick), District: c.District, KitchenID: c.KitchenID, Target: c.Target, MinOnTimeRate: c.MinOnTimeRate, Bonus: c.Bonus, Penalty: c.Penalty, PenaltyEach: c.PenaltyEach}) }
+ out.ActiveContracts = make([]*model.Contract, 0, len(s.ActiveContracts))
+ for _, c := range s.ActiveContracts { out.ActiveContracts = append(out.ActiveContracts, &model.Contract{ID: c.ID, Kind: string(c.Kind), Month: c.Month, StartTick: int(c.StartTick), EndTick: int(c.EndTick), OfferUntilTick: int(c.OfferUntilTick), District: c.District, KitchenID: c.KitchenID, Target: c.Target, MinOnTimeRate: c.MinOnTimeRate, Bonus: c.Bonus, Penalty: c.Penalty, PenaltyEach: c.PenaltyEach, AcceptedTick: int(c.AcceptedTick), Delivered: c.Delivered, OnTime: c.OnTime, Outcomes: c.Outcomes, Failures: c.Failures, Settled: c.Settled, Succeeded: c.Succeeded, SettledTick: int(c.SettledTick)}) }
+ out.ContractHistory = make([]*model.Contract, 0, len(s.ContractHistory))
+ for _, c := range s.ContractHistory { out.ContractHistory = append(out.ContractHistory, &model.Contract{ID: c.ID, Kind: string(c.Kind), Month: c.Month, StartTick: int(c.StartTick), EndTick: int(c.EndTick), OfferUntilTick: int(c.OfferUntilTick), District: c.District, KitchenID: c.KitchenID, Target: c.Target, MinOnTimeRate: c.MinOnTimeRate, Bonus: c.Bonus, Penalty: c.Penalty, PenaltyEach: c.PenaltyEach, AcceptedTick: int(c.AcceptedTick), Delivered: c.Delivered, OnTime: c.OnTime, Outcomes: c.Outcomes, Failures: c.Failures, Settled: c.Settled, Succeeded: c.Succeeded, SettledTick: int(c.SettledTick)}) }
+ out.Builds = make([]*model.Build, 0, len(s.Builds))
+ for _, b := range s.Builds { out.Builds = append(out.Builds, &model.Build{Kind:string(b.Kind), X:b.Pos.X, Y:b.Pos.Y, Tick:int(b.Tick), ID:b.ID, Capacity:b.Capacity, Rate:b.Rate, PricePerTick:b.PricePerTick}) }
 	return out
 }
 
@@ -113,7 +203,8 @@ func cityFrom(c session.CityView) *model.CityView {
 	return &model.CityView{
 		ID:          c.ID,
 		Name:        c.Name,
-		GridSize:    c.GridSize,
+		Width:       c.Width,
+		Height:      c.Height,
 		Status:      model.CityStatusPublished,
 		OwnedByMe:   false,
 		Builtin:     false,
@@ -149,7 +240,8 @@ func cityInfoFrom(e cityconfig.Entry, viewerID string) *model.CityInfo {
 	return &model.CityInfo{
 		ID:        e.ID,
 		Name:      e.Name,
-		GridSize:  e.Config.GridSize,
+		Width:     e.Config.Width,
+		Height:    e.Config.Height,
 		Status:    cityStatusFrom(e.Status),
 		OwnedByMe: e.OwnerID != "" && e.OwnerID == viewerID,
 		Builtin:   e.Builtin,
@@ -187,7 +279,16 @@ func cityModelFrom(e cityconfig.Entry, viewerID string) (*model.CityView, error)
 func pointsFrom(ps []session.PointView) []*model.PointView {
 	out := make([]*model.PointView, 0, len(ps))
 	for _, p := range ps {
-		out = append(out, &model.PointView{ID: p.ID, Name: p.Name, X: p.X, Y: p.Y})
+		view := &model.PointView{
+			ID: p.ID, Name: p.Name, X: p.X, Y: p.Y, ChargeSlots: p.ChargeSlots,
+			Satisfaction: p.Satisfaction, Churned: p.Churned,
+			QueueLength: p.QueueLength, Slots: p.Slots,
+		}
+		if p.ChurnedUntil != nil {
+			until := int(*p.ChurnedUntil)
+			view.ChurnedUntil = &until
+		}
+		out = append(out, view)
 	}
 	return out
 }
@@ -212,9 +313,14 @@ func carFrom(c session.CarView) *model.CarView {
 		Cargo:      nonNil(c.Cargo),
 		State:      carStateFrom(c.State),
 		ChargeDue:  c.ChargeDue,
+		Stops:      make([]*model.Point, len(c.Stops)),
+		AutoRun:    c.AutoRun,
 
 		PurchasePrice: c.PurchasePrice,
 		ResaleValue:   c.ResaleValue,
+	}
+	for i, p := range c.Stops {
+		out.Stops[i] = &model.Point{X: p.X, Y: p.Y}
 	}
 	if c.Queued != "" {
 		if d, ok := directionFrom(c.Queued); ok {
@@ -238,27 +344,48 @@ func carFrom(c session.CarView) *model.CarView {
 // orderFrom converts one job.
 func orderFrom(o session.OrderView) *model.OrderView {
 	out := &model.OrderView{
-		ID:           o.ID,
-		Item:         o.Item,
-		ItemName:     o.ItemName,
-		Quantity:     o.Quantity,
-		KitchenID:    o.KitchenID,
-		KitchenName:  o.KitchenName,
-		CustomerID:   o.CustomerID,
-		CustomerName: o.CustomerName,
-		State:        orderStateFrom(o.State),
-		CreatedTick:  int(o.CreatedTick),
-		DeadlineTick: int(o.DeadlineTick),
-		TicksLeft:    int(o.TicksLeft),
-		Reward:       o.Reward,
-		Paid:         o.Paid,
-		Late:         o.Late,
+		ID:            o.ID,
+		Kind:          orderKindFrom(o.Kind),
+		Item:          o.Item,
+		ItemName:      o.ItemName,
+		Quantity:      o.Quantity,
+		KitchenID:     o.KitchenID,
+		KitchenName:   o.KitchenName,
+		CustomerID:    o.CustomerID,
+		CustomerName:  o.CustomerName,
+		District:      o.District,
+		PayMultiplier: o.PayMultiplier,
+		State:         orderStateFrom(o.State),
+		CreatedTick:   int(o.CreatedTick),
+		ReadyTick:     int(o.ReadyTick),
+		DeadlineTick:  int(o.DeadlineTick),
+		BatchID:       optionalString(o.BatchID),
+		DeclinedTick:  int(o.DeclinedTick),
+		TicksLeft:     int(o.TicksLeft),
+		Reward:        o.Reward,
+		Paid:          o.Paid,
+		Late:          o.Late,
+	}
+	if o.SpoilTick != nil {
+		tick := int(*o.SpoilTick)
+		out.SpoilTick = &tick
 	}
 	if o.AssignedCar != "" {
 		car := o.AssignedCar
 		out.AssignedCar = &car
 	}
 	return out
+}
+
+func orderKindFrom(kind string) model.OrderKind {
+	if kind == "" {
+		return model.OrderKindStandard
+	}
+	return model.OrderKind(strings.ToUpper(kind))
+}
+
+func engineLicense(license model.License) engine.License {
+	return engine.License(strings.ToLower(string(license)))
 }
 
 // ledgerFrom converts the counters. deliveries_by_item is a map in the domain
@@ -280,12 +407,12 @@ func ledgerFrom(l session.LedgerView) *model.LedgerView {
 		Deliveries:       l.Deliveries,
 		LateDeliveries:   l.LateDeliveries,
 		ExpiredOrders:    l.ExpiredOrders,
+		DeclinedOrders:   l.DeclinedOrders,
+		OrdersSpoiled:    l.OrdersSpoiled,
 		OrdersSpawned:    l.OrdersSpawned,
 		OnTimeStreak:     l.OnTimeStreak,
-		UpkeepPaid:       l.UpkeepPaid,
+		OperationsPaid:   l.OperationsPaid,
 		TowFees:          l.TowFees,
-		UpkeepDue:        l.UpkeepDue,
-		PayMultiplier:    l.PayMultiplier,
 		Tows:             l.Tows,
 		DeliveriesByItem: items,
 		CashEntries:      cashEntriesFrom(l.CashEntries),
@@ -380,7 +507,43 @@ func summaryFrom(s session.Summary) *model.SessionSummary {
 		Reputation:  s.Reputation,
 		Deliveries:  s.Deliveries,
 		Loaded:      s.Loaded,
+		Mode:        modeFrom(s.Mode),
+		RunOver:     s.RunOver,
 	}
+}
+
+// modeFrom maps the engine mode to the schema enum; an empty mode (a save that
+// predates modes) is standard.
+func modeFrom(m engine.Mode) model.Mode {
+	if m == engine.ModeRelaxed {
+		return model.ModeRelaxed
+	}
+	return model.ModeStandard
+}
+
+// engineMode is the inverse of modeFrom.
+func engineMode(m model.Mode) engine.Mode {
+	if m == model.ModeRelaxed {
+		return engine.ModeRelaxed
+	}
+	return engine.ModeStandard
+}
+
+// endReasonFrom is nil while the run is live.
+func endReasonFrom(s session.Snapshot) *string {
+	if !s.RunOver {
+		return nil
+	}
+	return &s.EndReason
+}
+
+// endTickFrom is nil while the run is live.
+func endTickFrom(s session.Snapshot) *int {
+	if !s.RunOver {
+		return nil
+	}
+	t := int(s.EndTick)
+	return &t
 }
 
 // --- enum translation ------------------------------------------------------
@@ -407,6 +570,10 @@ func orderStateFrom(s string) model.OrderState {
 		return model.OrderStateDone
 	case "expired":
 		return model.OrderStateExpired
+	case "declined":
+		return model.OrderStateDeclined
+	case "spoiled":
+		return model.OrderStateSpoiled
 	}
 	return model.OrderStatePending
 }
@@ -421,6 +588,8 @@ func rejectFrom(s string) (model.RejectReason, bool) {
 		return model.RejectReasonBlocked, true
 	case "no_battery":
 		return model.RejectReasonNoBattery, true
+	case "restricted":
+		return model.RejectReasonRestricted, true
 	case "closed":
 		// Street works reject entry just like a wall does, but for a reason the
 		// player can wait out rather than route around. Mapping it to BLOCKED
@@ -473,6 +642,29 @@ func optionalString(s string) *string {
 		return nil
 	}
 	return &s
+}
+
+func batchesFrom(batches []engine.BatchStatus) []*model.BatchView {
+	out := make([]*model.BatchView, 0, len(batches))
+	for _, batch := range batches {
+		out = append(out, &model.BatchView{
+			ID: batch.ID, Members: nonNil(batch.Members),
+			Delivered: batch.Delivered, OnTime: batch.OnTime,
+			Bonus: batch.Bonus,
+		})
+	}
+	return out
+}
+
+func modifiersFrom(modifiers []engine.ModifierView) []*model.ModifierView {
+	out := make([]*model.ModifierView, 0, len(modifiers))
+	for _, modifier := range modifiers {
+		out = append(out, &model.ModifierView{
+			ID: modifier.ID, Title: modifier.Title,
+			Description: modifier.Description, Stacks: modifier.Stacks,
+		})
+	}
+	return out
 }
 
 // nonNil keeps list fields as [] rather than null, so clients can iterate

@@ -1,9 +1,13 @@
 # binaries
 /drbrain
 /validate-bin
+# hands-on experiment players (each is its own Go module)
+/exp_players/*/jevplayer
+/exp_players/*/llmplayer
 
 # local just/run artifacts
 /tmp/
+/.svelte-kit/
 
 # runtime state (never commit)
 /sessions/

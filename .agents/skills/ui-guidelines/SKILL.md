@@ -9,6 +9,7 @@ Build a calm, light indigo suite with a consistent shell and room for each game 
 
 ## Start with the shared system
 
+- Read [docs/styling.md](../../../docs/styling.md) for the authoritative tokens, per-game palette table, Tailwind-step rule, ramp re-pointing, dark-mode mechanics, and accessibility floor. It names exact hex values; use them instead of guessing.
 - Read [AGENTS.md](../../../AGENTS.md) for repository conventions. Inspect the closest working screen and its states before editing. Use [tokens.css](../../../web/packages/ui/src/tokens.css) for exact values and [app.css](../../../web/src/app.css) for suite-wide layout and focus styles.
 - Import components from `@drbrain/ui/components/<Name>.svelte`. Put reusable primitives in the [shared UI package](../../../web/packages/ui/src/components). Keep game-specific controls, boards, and rules in the owning game. Use Tailwind utilities for local layout and scoped CSS for behavior specific to a component. Extend the shared tokens when a pattern needs to recur across features.
 - The [root layout](../../../web/src/routes/+layout.svelte) provides `Header`, `AccountMenu`, the skip link, the main landmark, and `Footer`. A game layout uses `GameNav` for the all-games link, current game, and route tabs. Highlight the current tab with `aria-current` and keep it accessible when navigation scrolls.

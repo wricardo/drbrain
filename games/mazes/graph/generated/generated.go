@@ -1792,8 +1792,7 @@ type Mutation {
 	"""
 	Administrative operations. ` + "`" + `key` + "`" + ` must match ADMIN_API_KEY (the same secret
 	X-Admin-Key carries); a wrong or missing key is FORBIDDEN and never reveals
-	whether a session exists. When no key is configured, the explicit
-	ALLOW_UNAUTHENTICATED_ADMIN opt-out still applies.
+	whether a session exists. An unset key disables admin operations.
 	"""
 	admin(key: String!): Admin!
 }

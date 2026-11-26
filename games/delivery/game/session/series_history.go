@@ -159,6 +159,7 @@ func assembleSeries(
 	req SeriesRequest,
 	lo int64,
 	fallback *float64,
+	optionalCurrent bool,
 ) []SeriesHistory {
 	out := make([]SeriesHistory, 0, len(ordered))
 	for _, s := range ordered {
@@ -172,8 +173,12 @@ func assembleSeries(
 				series = append([]SeriesPoint{{Tick: lo, Value: *fallback}}, series...)
 			}
 		}
-		if req.ToTick == nil || *req.ToTick >= s.tick {
-			value := current[s.id]
+		value, known := current[s.id]
+		if optionalCurrent && !known {
+			// The table never recorded this session, so there is no current
+			// level to draw. Appending 0 would invent a reset that never
+			// happened.
+		} else if req.ToTick == nil || *req.ToTick >= s.tick {
 			if len(series) == 0 || series[len(series)-1].Tick < s.tick {
 				series = append(series, SeriesPoint{Tick: s.tick, Value: value})
 			}
@@ -202,15 +207,21 @@ const (
 	MetricBoxesDelivered Metric = "BOXES_DELIVERED"
 	MetricReputation     Metric = "REPUTATION"
 
-	MetricDeliveries     Metric = "DELIVERIES"
-	MetricLateDeliveries Metric = "LATE_DELIVERIES"
-	MetricExpiredOrders  Metric = "EXPIRED_ORDERS"
-	MetricOrdersCreated  Metric = "ORDERS_CREATED"
-	MetricDeliveryIncome Metric = "DELIVERY_INCOME"
-	MetricOrderFines     Metric = "ORDER_FINES"
-	MetricUpkeepSpend    Metric = "UPKEEP_SPEND"
-	MetricChargingSpend  Metric = "CHARGING_SPEND"
-	MetricTowSpend       Metric = "TOW_SPEND"
+	MetricDeliveries      Metric = "DELIVERIES"
+	MetricLateDeliveries  Metric = "LATE_DELIVERIES"
+	MetricExpiredOrders   Metric = "EXPIRED_ORDERS"
+	MetricOrdersSpoiled   Metric = "ORDERS_SPOILED"
+	MetricOrdersCreated   Metric = "ORDERS_CREATED"
+	MetricDeliveryIncome  Metric = "DELIVERY_INCOME"
+	MetricOrderFines      Metric = "ORDER_FINES"
+	MetricOperationsSpend Metric = "OPERATIONS_SPEND"
+	MetricChargingSpend   Metric = "CHARGING_SPEND"
+	MetricTowSpend        Metric = "TOW_SPEND"
+
+	MetricOrdersOpen       Metric = "ORDERS_OPEN"
+	MetricOrdersUnassigned Metric = "ORDERS_UNASSIGNED"
+	MetricOrdersCarrying   Metric = "ORDERS_CARRYING"
+	MetricStreak           Metric = "STREAK"
 )
 
 // metricMode decides what a tick bucket means: a running total of events, or
@@ -238,6 +249,18 @@ type metricSpec struct {
 	// summaryValue, when set, supplies the current point from the session
 	// summary instead of aggregating the projection.
 	summaryValue func(seriesSummary) float64
+	// currentTable, currentExpr and currentWhere override how the latest value
+	// is read. Gauges use them: their series table stores levels, so summing it
+	// would add a level per tick. The live count comes from the order history
+	// instead. currentExpr is required; empty keeps the cumulative sum.
+	currentTable string
+	currentExpr  string
+	currentWhere string
+	// currentOptional marks a metric whose current value is genuinely unknown
+	// for some sessions: a table that started recording after they began. A
+	// missing current row then means "draw no current point", rather than the
+	// zero a cumulative counter would honestly report.
+	currentOptional bool
 }
 
 var metricZero = 0.0
@@ -274,14 +297,19 @@ var metricSpecs = map[Metric]metricSpec{
 		valueExpr: "1::double precision", where: "state = 'expired'",
 		mode: metricCumulative, fallback: &metricZero,
 	},
+	MetricOrdersSpoiled: {
+		table: "delivery_order_history", tickExpr: "spoil_tick + 1",
+		valueExpr: "1::double precision", where: "state = 'spoiled'",
+		mode: metricCumulative, fallback: &metricZero,
+	},
 	MetricOrdersCreated: {
 		table: "delivery_order_history", tickExpr: "created_tick",
 		valueExpr: "1::double precision", where: "TRUE",
 		mode: metricCumulative, fallback: &metricZero,
 	},
 	MetricDeliveryIncome: {
-		table: "delivery_order_history", tickExpr: "delivered_tick",
-		valueExpr: "paid::double precision", where: "state = 'done'",
+		table: "delivery_cash_entries", tickExpr: "tick",
+		valueExpr: "amount::double precision", where: "kind IN ('delivery', 'late_delivery', 'tip', 'batch_bonus')",
 		mode: metricCumulative, fallback: &metricZero,
 	},
 	MetricOrderFines: {
@@ -291,9 +319,9 @@ var metricSpecs = map[Metric]metricSpec{
 		valueExpr: "(-amount)::double precision", where: "kind = 'order_fine'",
 		mode: metricCumulative, fallback: &metricZero,
 	},
-	MetricUpkeepSpend: {
+	MetricOperationsSpend: {
 		table: "delivery_cash_entries", tickExpr: "tick",
-		valueExpr: "(-amount)::double precision", where: "kind = 'upkeep'",
+		valueExpr: "(-amount)::double precision", where: "kind IN ('wage', 'maintenance', 'rent', 'automation', 'interest', 'upkeep')",
 		mode: metricCumulative, fallback: &metricZero,
 	},
 	MetricChargingSpend: {
@@ -305,6 +333,47 @@ var metricSpecs = map[Metric]metricSpec{
 		table: "delivery_cash_entries", tickExpr: "tick",
 		valueExpr: "(-amount)::double precision", where: "kind = 'tow'",
 		mode: metricCumulative, fallback: &metricZero,
+	},
+	// The three order gauges read per-tick levels from delivery_order_ticks,
+	// written by the tick hook. They keep the last row in each bucket and take
+	// the live count from delivery_order_history. No fallback: rows start when
+	// the feature was deployed, and a synthetic 0 would misreport history.
+	MetricOrdersOpen: {
+		table: "delivery_order_ticks", tickExpr: "tick",
+		valueExpr: "open_orders::double precision", where: "TRUE",
+		mode:         metricLatest,
+		currentTable: "delivery_order_history",
+		currentExpr:  "COUNT(*) FILTER (WHERE state NOT IN ('done', 'expired', 'declined'))::double precision",
+		currentWhere: "TRUE",
+	},
+	MetricOrdersUnassigned: {
+		table: "delivery_order_ticks", tickExpr: "tick",
+		valueExpr: "unassigned_orders::double precision", where: "TRUE",
+		mode:         metricLatest,
+		currentTable: "delivery_order_history",
+		currentExpr:  "COUNT(*) FILTER (WHERE state = 'pending' AND assigned_car = '')::double precision",
+		currentWhere: "TRUE",
+	},
+	MetricOrdersCarrying: {
+		table: "delivery_order_ticks", tickExpr: "tick",
+		valueExpr: "carrying_orders::double precision", where: "TRUE",
+		mode:         metricLatest,
+		currentTable: "delivery_order_history",
+		currentExpr:  "COUNT(*) FILTER (WHERE state = 'picked_up')::double precision",
+		currentWhere: "TRUE",
+	},
+	// The streak is a level, not a counter: it climbs on an on-time delivery
+	// and resets to 0 on a late delivery or an expiry. The tick hook records it
+	// with the order gauges. Rows written before the column existed are NULL,
+	// so they are skipped rather than read as a zero that never happened.
+	MetricStreak: {
+		table: "delivery_order_ticks", tickExpr: "tick",
+		valueExpr: "on_time_streak::double precision", where: "on_time_streak IS NOT NULL",
+		mode:            metricLatest,
+		currentTable:    "delivery_order_ticks",
+		currentExpr:     "(array_agg(on_time_streak ORDER BY tick DESC))[1]::double precision",
+		currentWhere:    "on_time_streak IS NOT NULL",
+		currentOptional: true,
 	},
 }
 
@@ -329,7 +398,72 @@ func (m *Manager) MetricHistory(ctx context.Context, metric Metric, req SeriesRe
 	if err != nil {
 		return nil, err
 	}
-	return assembleSeries(w.ordered, points, anchors, current, req, w.lo, spec.fallback), nil
+	return assembleSeries(w.ordered, points, anchors, current, req, w.lo, spec.fallback, spec.currentOptional), nil
+}
+
+// TickDurations returns each selected session's elapsed wall-clock seconds at
+// recorded ticks: the difference between a frame's insert time and the
+// session's first frame. It shares MetricHistory's window and downsampling
+// contract: each point is reported at the first tick of its bucket, carrying
+// the elapsed time of the bucket's last recorded frame, so the timing chart
+// lines up with the other analytics charts.
+func (m *Manager) TickDurations(ctx context.Context, req SeriesRequest) ([]SeriesHistory, error) {
+	ctx, cancel := context.WithTimeout(ctx, historyTimeout)
+	defer cancel()
+	if m.snapshots == nil {
+		return []SeriesHistory{}, nil
+	}
+	w, err := m.prepareSeriesWindow(ctx, req)
+	if err != nil || len(w.ordered) == 0 {
+		return []SeriesHistory{}, err
+	}
+
+	rows, err := m.snapshots.pool.Query(ctx, `
+WITH bounds AS (
+	SELECT session_id, min(created_at) AS first_at
+	FROM delivery_tick_snapshots
+	WHERE session_id = ANY($1)
+	GROUP BY session_id
+)
+SELECT s.session_id, (s.tick / $2) * $2 AS tick_bucket,
+       (array_agg(EXTRACT(EPOCH FROM (s.created_at - b.first_at))::double precision
+                  ORDER BY s.tick DESC))[1]
+FROM delivery_tick_snapshots s
+JOIN bounds b USING (session_id)
+WHERE s.tick >= $3
+  AND s.tick <= $4
+GROUP BY s.session_id, tick_bucket
+ORDER BY s.session_id, tick_bucket`, w.sessionIDs, w.width, w.lo, w.hi)
+	if err != nil {
+		return nil, fmt.Errorf("tick durations: select points: %w", err)
+	}
+	defer rows.Close()
+
+	points := map[string][]SeriesPoint{}
+	for rows.Next() {
+		var id string
+		var tick int64
+		var value float64
+		if err := rows.Scan(&id, &tick, &value); err != nil {
+			return nil, fmt.Errorf("tick durations: scan point: %w", err)
+		}
+		points[id] = append(points[id], SeriesPoint{Tick: tick, Value: value})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("tick durations: read points: %w", err)
+	}
+
+	out := make([]SeriesHistory, 0, len(w.ordered))
+	for _, s := range w.ordered {
+		series := points[s.id]
+		// A run's first frame is tick 1; anchor the line at the origin so the
+		// chart starts at zero seconds when the window includes the start.
+		if w.lo == 0 && (len(series) == 0 || series[0].Tick > 0) {
+			series = append([]SeriesPoint{{Tick: 0, Value: 0}}, series...)
+		}
+		out = append(out, SeriesHistory{SessionID: s.id, CityID: s.city, Points: series})
+	}
+	return out, nil
 }
 
 // metricSeries reads the three queries every series needs: totals before the
@@ -443,12 +577,19 @@ ORDER BY session_id, tick_bucket`, spec.tickExpr, spec.valueExpr, spec.tickExpr,
 		return points, anchors, current, nil
 	}
 
+	currentTable, currentExpr, currentWhere := spec.table, "COALESCE(SUM("+spec.valueExpr+"), 0)::double precision", spec.where
+	if spec.currentExpr != "" {
+		currentTable, currentExpr, currentWhere = spec.currentTable, spec.currentExpr, spec.currentWhere
+		if currentWhere == "" {
+			currentWhere = "TRUE"
+		}
+	}
 	rows, err = m.history.pool.Query(ctx, fmt.Sprintf(`
-SELECT session_id, COALESCE(SUM(%s), 0)::double precision
+SELECT session_id, %s
 FROM %s
 WHERE session_id = ANY($1)
   AND (%s)
-GROUP BY session_id`, spec.valueExpr, spec.table, spec.where), w.sessionIDs)
+GROUP BY session_id`, currentExpr, currentTable, currentWhere), w.sessionIDs)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("metric history: select current: %w", err)
 	}

@@ -5,6 +5,7 @@
 	import { api, ApiError, SNAPSHOT_FIELDS, type CarView, type CityInfo, type Direction, type SessionSummary, type Snapshot } from '$lib/delivery/api';
 	import { canPlayCity, sortCities, statusLabel } from '$lib/delivery/cities';
 	import { pageTitle } from '$lib/delivery/brand';
+	import { formatDuration } from '$lib/delivery/analytics-format';
 	import { subscribeToSession } from '$lib/delivery/subscribe';
 	import { forgetSession, ownerTokenFor, rememberSession } from '$lib/delivery/ownerTokens';
 	import ClaimBanner from '$lib/delivery/components/ClaimBanner.svelte';
@@ -14,14 +15,26 @@
 	import LedgerPanel from '$lib/delivery/LedgerPanel.svelte';
 	import MonthlyPanel from '$lib/delivery/MonthlyPanel.svelte';
 	import OrdersPanel from '$lib/delivery/OrdersPanel.svelte';
+	import DistrictsPanel from '$lib/delivery/DistrictsPanel.svelte';
 	import SessionAnalytics from '$lib/delivery/SessionAnalytics.svelte';
 	import Hero from '@drbrain/ui/components/Hero.svelte';
 	import Button from '@drbrain/ui/components/Button.svelte';
-	import EmptyState from '@drbrain/ui/components/EmptyState.svelte';
 	import Skeleton from '@drbrain/ui/components/Skeleton.svelte';
-	import GrowthPanel from '$lib/delivery/GrowthPanel.svelte';
+	import TiersPanel from '$lib/delivery/TiersPanel.svelte';
+	import TierUnlockToast from '$lib/delivery/TierUnlockToast.svelte';
+	import { parseRules } from '$lib/delivery/rules';
+	import type { TierRules } from '$lib/delivery/tiers';
 	import AiPromptCard from '@drbrain/ui/components/AiPromptCard.svelte';
 	import { buildSessionPrompt } from '$lib/delivery/prompt';
+	import { winBackPriceFromConfig } from '$lib/delivery/triage';
+	import EconomyPanel from '$lib/delivery/EconomyPanel.svelte';
+	import AutomationPanel from '$lib/delivery/AutomationPanel.svelte';
+	import { automationPrices, moneyWithCredit, runwayTone, scoreBreakdown, type AutomationPrices, type RuleDraft } from '$lib/delivery/operations';
+	import { leaderboardHref } from '$lib/delivery/leaderboard';
+	import ForecastStrip from '$lib/delivery/ForecastStrip.svelte';
+	import ContractsPanel from '$lib/delivery/ContractsPanel.svelte';
+	import BuildToolbar from '$lib/delivery/BuildToolbar.svelte';
+	import type { BuildKind, BuildTile } from '$lib/delivery/lateMechanics';
 
 	// --- state ---------------------------------------------------------------
 
@@ -31,6 +44,50 @@
 	/** Which order's route is highlighted on the map. */
 	let selectedOrderId = $state<string | null>(null);
 	let busy = $state(false);
+	let winBackPrice = $state<number | null>(null);
+	let winBackPriceLoading = $state(false);
+	let winBackPriceError = $state<string | null>(null);
+	let licensePrices = $state<AutomationPrices | null>(null);
+	let tierRules = $state<TierRules | null>(null);
+	let driveMode = $state(true);
+	let buildKind = $state<BuildKind | null>(null);
+	let buildTile = $state<BuildTile | null>(null);
+	let buildValidity = $state<boolean | null>(null);
+	let riskToast = $state(false);
+	let previousRisk = false;
+	let riskSession = '';
+	$effect(() => {
+		const id = snap?.id ?? '';
+		const risk = snap?.bankruptcyRisk ?? false;
+		if (riskSession !== id) { riskSession = id; previousRisk = false; riskToast = false; }
+		if (risk && !previousRisk) riskToast = true;
+		previousRisk = risk;
+	});
+	const configCityId = $derived(snap?.city.id ?? null);
+
+	// A price is static city config, not a per-tick read. Never guess while unavailable.
+	$effect(() => {
+		const id = configCityId;
+		let cancelled = false;
+		winBackPrice = null;
+		licensePrices = null;
+		tierRules = null;
+		winBackPriceError = null;
+		winBackPriceLoading = Boolean(id);
+		if (!id) return;
+		void api.cityConfig(id).then((raw) => {
+			if (cancelled) return;
+			winBackPrice = winBackPriceFromConfig(raw);
+			licensePrices = automationPrices(raw);
+			tierRules = raw ? parseRules(raw) : null;
+			if (winBackPrice === null) winBackPriceError = 'Win-back price unavailable. No purchase can be made.';
+		}).catch(() => {
+			if (!cancelled) winBackPriceError = 'Could not load the win-back price. No purchase can be made.';
+		}).finally(() => {
+			if (!cancelled) winBackPriceLoading = false;
+		});
+		return () => { cancelled = true; };
+	});
 
 	/** False when the open session belongs to someone else: the page then only watches. */
 	let canPlay = $state(true);
@@ -39,11 +96,15 @@
 	let nameSaving = $state(false);
 	let nameError = $state<string | null>(null);
 
-	/** Saves on disk, shown on the start screen. */
+	/** Session metadata used to name the open city. */
 	let saves = $state<SessionSummary[]>([]);
-	let savesLoading = $state(true);
-	let savesFailed = $state(false);
 	let opening = $state(false);
+	/** Run mode for the next new session; fixed once the session exists. */
+	let selectedMode = $state<'STANDARD' | 'RELAXED'>('STANDARD');
+	/** Optional name for the next new session; sent in the create mutation itself. */
+	let newName = $state('');
+	let confirmingRetire = $state(false);
+	let retiring = $state(false);
 
 	/** City catalogue for the start-screen picker. */
 	let cities = $state<CityInfo[]>([]);
@@ -85,24 +146,15 @@
 	}
 
 	async function loadSaves() {
-		savesLoading = true;
-		savesFailed = false;
 		try {
 			// The client already unwraps the GraphQL envelope and guarantees an
 			// array, so assigning it directly is safe here.
 			saves = await api.sessions();
 		} catch {
-			savesFailed = true;
 			saves = [];
-		} finally {
-			savesLoading = false;
 		}
 	}
 
-	/** Cosmetic name for a save: owner's city, else a short id suffix. */
-	function cityName(s: SessionSummary): string {
-		return s.ownerDisplayName !== 'Guest' ? `${s.ownerDisplayName}’s city` : `City …${s.id.slice(-6)}`;
-	}
 
 	/** The picker entry for the open city, once the saves list has loaded. */
 	const openEntry = $derived(saves.find((s) => s.id === snap?.id) ?? null);
@@ -136,10 +188,6 @@
 	/** The open city lives in the URL (?city=<id>) so back, refresh and links work. */
 	const cityParam = $derived(page.url.searchParams.get('city'));
 
-	function openSave(id: string) {
-		if (opening) return;
-		void goto(`?city=${encodeURIComponent(id)}`, { noScroll: true });
-	}
 
 	async function loadCity(id: string) {
 		if (opening) return;
@@ -187,7 +235,9 @@
 	/** The order whose route is highlighted, falling back to the first open one. */
 	const highlightedOrder = $derived.by(() => {
 		if (!snap) return null;
-		const open = snap.orders.filter((o) => o.state !== 'DONE' && o.state !== 'EXPIRED');
+		const open = snap.orders.filter(
+			(o) => o.state === 'PENDING' || o.state === 'ASSIGNED' || o.state === 'PICKED_UP'
+		);
 		if (selectedOrderId) {
 			const picked = open.find((o) => o.id === selectedOrderId);
 			if (picked) return picked;
@@ -242,6 +292,12 @@
 	 * compares by value, so the effect runs only when the id really changes.
 	 */
 	const watchedId = $derived(snap?.id ?? null);
+	$effect(() => {
+		watchedId;
+		buildKind = null;
+		buildTile = null;
+		buildValidity = null;
+	});
 
 	// --- live updates --------------------------------------------------------
 
@@ -351,7 +407,7 @@
 	 * `renderedTick` is advanced here too, so a frame built before this mutation
 	 * landed cannot rewind the clock when it arrives just after.
 	 */
-	async function apply(fn: () => Promise<Snapshot>) {
+	async function apply(fn: () => Promise<Snapshot>, propagateError = false) {
 		busy = true;
 		try {
 			snap = await fn();
@@ -359,6 +415,7 @@
 			error = null;
 		} catch (e) {
 			error = e instanceof ApiError ? `${e.message} (${e.code})` : String(e);
+			if (propagateError) throw e;
 		} finally {
 			busy = false;
 		}
@@ -382,13 +439,76 @@
 		}
 	}
 
-	async function startSession(cityId?: string) {
+	async function retireRun() {
+		const cur = snap;
+		if (!cur || retiring) return;
+		retiring = true;
+		try {
+			snap = await api.retire(cur.id);
+			confirmingRetire = false;
+			error = null;
+		} catch (e) {
+			error = e instanceof ApiError ? `${e.message} (${e.code})` : String(e);
+		} finally {
+			retiring = false;
+		}
+	}
+	function autoRun(carId: string, enabled: boolean) {
+		if (!snap || !canPlay || snap.runOver || busy) return;
+		void apply(() => api.setAutoRun(snap!.id, carId, enabled));
+	}
+	async function autoRunAll(enabled: boolean) {
+		if (!snap || !canPlay || snap.runOver || busy) return;
+		const id = snap.id;
+		const cars = snap.cars.filter(car => car.autoRun !== enabled);
+		await apply(async () => {
+			let result = snap!;
+			for (const car of cars) result = await api.setAutoRun(id, car.id, enabled);
+			return result;
+		});
+	}
+	function driveTo(x: number, y: number) {
+		if (!snap || !selectedCar || !canPlay || snap.runOver || busy) return;
+		void apply(() => api.driveTo(snap!.id, selectedCar!.id, x, y));
+	}
+	async function saveRule(rule: RuleDraft) {
+		if (!snap || !canPlay || snap.runOver || busy) throw new Error('This run cannot be edited.');
+		// Retain the rule form on an API error.
+		busy = true;
+		try { snap = await api.upsertRule(snap.id, rule); error = null; }
+		catch (e) { error = e instanceof ApiError ? `${e.message} (${e.code})` : String(e); throw e; }
+		finally { busy = false; }
+	}
+	async function acceptContract(offerID: string) {
+		const current = snap;
+		if (!current || !canPlay || current.runOver || busy) return;
+		await apply(() => api.acceptContract(current.id, offerID), true);
+	}
+	async function buildInfrastructure(kind: BuildKind, x: number, y: number) {
+		const current = snap;
+		if (!current || !canPlay || current.runOver || busy) throw new Error('This run cannot be edited.');
+		await apply(() => api.build(current.id, kind, x, y), true);
+	}
+	async function transferCargo(orderId: string, toCarId: string) {
+		const current = snap;
+		if (!current || !canPlay || current.runOver || busy) throw new Error('This run cannot be edited.');
+		await apply(() => api.transferOrder(current.id, orderId, toCarId), true);
+	}
+
+	async function startSession(cityId?: string, seed?: string) {
 		if (opening) return;
 		opening = true;
 		try {
-			const s = await api.createSession(undefined, undefined, cityId || undefined);
+			const s = await api.createSession(
+				undefined,
+				seed,
+				cityId || undefined,
+				selectedMode,
+				newName || undefined
+			);
 			canPlay = true;
 			snap = s;
+			newName = '';
 			selectedCarId = s.cars[0]?.id ?? null;
 			error = null;
 			void goto(`?city=${encodeURIComponent(s.id)}`, { noScroll: true });
@@ -433,7 +553,7 @@
 	 * gets there. The clock is the only thing that advances the world.
 	 */
 	function queueStep(dir: Direction) {
-		if (!snap || !canPlay || !selectedCar) return;
+		if (!snap || !canPlay || !selectedCar || snap.runOver || busy) return;
 		void applyCar(() => api.moveCar(snap!.id, selectedCar!.id, dir));
 	}
 
@@ -456,24 +576,36 @@
 	}
 
 	function setSpeed(speed: number) {
-		if (!snap || !canPlay) return;
+		if (!snap || !canPlay || snap.runOver || busy) return;
 		void apply(() => api.setSpeed(snap!.id, speed));
 	}
 
 	/** Drop the selected car's queued steps before replanning. */
 	function clearQueue() {
-		if (!snap || !canPlay || !selectedCar) return;
+		if (!snap || !canPlay || !selectedCar || snap.runOver || busy) return;
 		void applyCar(() => api.clearMoves(snap!.id, selectedCar!.id));
 	}
 
 	function assign(orderId: string) {
-		if (!snap || !canPlay || !selectedCar) return;
+		if (!snap || !canPlay || !selectedCar || snap.runOver || busy) return;
 		void apply(() => api.assignOrder(snap!.id, orderId, selectedCar!.id));
 	}
 
 	function unassign(orderId: string) {
-		if (!snap || !canPlay) return;
+		if (!snap || !canPlay || snap.runOver || busy) return;
 		void apply(() => api.unassignOrder(snap!.id, orderId));
+	}
+
+	async function decline(orderId: string) {
+		const current = snap;
+		if (!current || !canPlay || current.runOver || busy) return;
+		await apply(() => api.declineOrder(current.id, orderId), true);
+	}
+
+	async function winBack(customerId: string) {
+		const current = snap;
+		if (!current || !canPlay || current.runOver || busy) return;
+		await apply(() => api.winBackCustomer(current.id, customerId), true);
 	}
 
 	function tow(carId: string) {
@@ -484,6 +616,11 @@
 	function buy(cls: string) {
 		if (!snap || !canPlay) return;
 		void apply(() => api.buyCar(snap!.id, cls));
+	}
+
+	function buyTier() {
+		if (!snap || !canPlay) return;
+		void apply(() => api.buyTier(snap!.id));
 	}
 
 	function sell(carId: string) {
@@ -513,11 +650,13 @@
 
 	function onKey(e: KeyboardEvent) {
 		if (!snap || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
-		const target = e.target as HTMLElement | null;
+		const target = e.target instanceof Element ? e.target : null;
 		// Editing fields own every key. Everything else does not: selecting a car
 		// leaves focus on its map or fleet button, and driving from there is the
 		// normal way to play, so buttons and links must not swallow the keys.
-		if (target?.closest('input, textarea, select, [contenteditable]')) return;
+		if (target?.closest('input, textarea, select, [contenteditable], dialog')) return;
+		if (e.key.toLowerCase() === 'g' && canPlay && !snap.runOver && snap.licenses.includes('ROUTE_PLANNER')) { e.preventDefault(); driveMode = !driveMode; return; }
+		if (e.key.toLowerCase() === 'r' && selectedCar && snap.licenses.includes('ROUTE_PLANNER')) { e.preventDefault(); autoRun(selectedCar.id, !selectedCar.autoRun); return; }
 
 		const dir = KEY_DIRS[e.key];
 		if (dir) {
@@ -605,8 +744,8 @@
 			wideArt
 		>
 			<div class="flex flex-col gap-3">
-				<div class="flex flex-col gap-3 sm:flex-row sm:items-end">
-					<label class="block min-w-0 flex-1" for="city-select">
+				<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+					<label class="block min-w-0 sm:col-span-2" for="city-select">
 						<span class="text-xs font-semibold uppercase tracking-wide text-muted">City</span>
 						{#if citiesLoading}
 							<Skeleton label="Loading cities…" />
@@ -618,7 +757,7 @@
 						{:else if cities.length === 0}
 							<span class="mt-1 block text-sm text-muted">Using the server's default city.</span>
 						{:else}
-							<select id="city-select" class="db-input mt-1 max-w-md" bind:value={selectedCityId}>
+							<select id="city-select" class="db-input mt-1 w-full min-w-0" bind:value={selectedCityId}>
 								{#each cities as c (c.id)}
 									<option value={c.id}>
 										{c.name} · {statusLabel(c.status)}{c.ownedByMe ? ' · yours' : ''}
@@ -627,7 +766,25 @@
 							</select>
 						{/if}
 					</label>
-					<div class="flex flex-wrap gap-2">
+					<label class="block min-w-0" for="mode-select">
+						<span class="text-xs font-semibold uppercase tracking-wide text-muted">Mode</span>
+						<select id="mode-select" class="db-input mt-1 w-full" bind:value={selectedMode} data-testid="mode-select">
+							<option value="STANDARD">Standard</option>
+							<option value="RELAXED">Relaxed</option>
+						</select>
+					</label>
+					<label class="block min-w-0" for="name-input">
+						<span class="text-xs font-semibold uppercase tracking-wide text-muted">Name (optional)</span>
+						<input
+							id="name-input"
+							class="db-input mt-1 w-full min-w-0"
+							placeholder="Name this save"
+							maxlength="80"
+							bind:value={newName}
+							data-testid="new-session-name"
+						/>
+					</label>
+					<div class="flex flex-wrap gap-2 sm:col-span-2">
 						<Button disabled={opening || citiesLoading} onclick={startSelectedCity} data-testid="start-city">
 							{opening
 								? 'Opening city…'
@@ -641,7 +798,7 @@
 				</div>
 				{#if selectedCity}
 					<p class="text-xs text-muted">
-						{selectedCity.gridSize} × {selectedCity.gridSize} tiles · {statusLabel(selectedCity.status)}{selectedCity.ownedByMe
+						{selectedCity.width} × {selectedCity.height} tiles · {statusLabel(selectedCity.status)}{selectedCity.ownedByMe
 							? ' · your draft'
 							: ''}
 					</p>
@@ -649,60 +806,6 @@
 			</div>
 		</Hero>
 		{#if error}<p class="mt-4 rounded-lg border border-[var(--db-danger)]/40 bg-[var(--db-danger)]/10 px-4 py-3 text-sm text-[var(--db-danger)]" role="alert">{error}</p>{/if}
-		<section class="py-8" aria-labelledby="saved-cities">
-			<h2 id="saved-cities" class="mb-3 text-2xl font-bold tracking-tight">Saved cities{saves.length > 0 ? ` (${saves.length})` : ''}</h2>
-			{#if savesLoading}
-				<Skeleton label="Loading cities…" />
-			{:else if savesFailed}
-				<EmptyState title="Could not load cities" description="Try loading the cities again.">
-					<Button variant="secondary" onclick={loadSaves}>Retry</Button>
-				</EmptyState>
-			{:else if saves.length === 0}
-				<EmptyState title="No saved cities yet" description="Start your first city to build a fleet." />
-			{:else}
-				<ul class="db-panel divide-y divide-edge">
-					{#each saves as s (s.id)}
-						<li>
-							<button
-								type="button"
-								class="group flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-muted disabled:opacity-60"
-								disabled={opening}
-								onclick={() => openSave(s.id)}
-								title={`Open ${s.id}`}
-							>
-								<span class="min-w-0">
-									<span class="block truncate text-sm text-body">
-										{s.displayName || (s.mine || ownerTokenFor(s.id) ? 'Your city' : cityName(s))}
-										{#if s.mine || ownerTokenFor(s.id)}
-											<span class="ml-1 rounded bg-[var(--db-accent)]/15 px-1.5 py-0.5 text-[11px] font-semibold text-[var(--db-accent)]">yours</span>
-										{/if}
-									</span>
-									{#if !(s.mine || ownerTokenFor(s.id))}
-										<span class="block truncate text-[11px] text-faint">{s.id}</span>
-									{/if}
-									<span class="text-xs text-faint">
-										tick {s.tick} · {s.deliveries} delivered · rep {s.reputation.toFixed(2)}
-									</span>
-								</span>
-								<span class="flex shrink-0 items-center gap-2">
-									<span class="text-sm text-[var(--color-money)]">${s.money}</span>
-									<span
-										class="rounded border border-edge-strong px-2 py-0.5 text-xs text-muted transition-colors group-hover:border-[var(--db-accent)] group-hover:text-[var(--db-accent)]"
-									>
-										Open
-									</span>
-								</span>
-							</button>
-							<!-- Outside the button: a link inside a button is invalid HTML. -->
-							{#if s.ownerHandle && !s.mine && !ownerTokenFor(s.id)}
-								<a href={`/u/${s.ownerHandle}`} class="-mt-1.5 inline-flex min-h-11 items-center px-4 text-xs text-muted hover:text-body">@{s.ownerHandle}</a>
-							{/if}
-						</li>
-					{/each}
-				</ul>
-			{/if}
-
-		</section>
 	</div>
 {:else}
 	<div class="db-container flex min-h-0 flex-col gap-3 py-4">
@@ -726,19 +829,29 @@
 			{/if}
 			<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm tabular-nums">
 				<span class="text-faint">Tick <strong class="text-body">{snap.tick}</strong></span>
-				<span class="text-[var(--color-money)]">${snap.ledger.money}</span>
-				<span class="text-faint">
+				<span
+					class="text-faint"
+					title="Wall-clock time since the first tick. Pauses count, and the value stops while the clock is paused."
+				>
+					Elapsed <span class="text-body">{formatDuration(snap.durationSeconds)}</span>
+				</span>
+				<span class="text-[var(--color-money)]">{moneyWithCredit(snap.ledger.money, snap.creditLimit)}</span>
+				<span>{snap.mode === 'RELAXED' ? 'Relaxed' : 'Standard'}</span>
+				<span>Score {snap.score}</span>
+				{#if snap.calendar}<span>Day {snap.calendar.day} · {String(Math.floor(snap.calendar.timeOfDay * 24)).padStart(2, '0')}:{String(Math.floor(snap.calendar.timeOfDay * 1440) % 60).padStart(2, '0')} {snap.calendar.isPeak ? '· Peak demand' : ''}</span>{/if}
+				{#if snap.economy}<span class={runwayTone(snap.economy.runwayMonths) === 'green' ? 'text-emerald-700' : runwayTone(snap.economy.runwayMonths) === 'amber' ? 'text-amber-700' : 'text-red-700'}>Runway {snap.economy.runwayMonths.toFixed(1)} months</span>{/if}
+				<span
+					class="text-faint"
+					title="City-wide rolling service aggregate. Orders use their customer's district pay share, not this aggregate."
+				>
 					Reputation <span class="text-body">{snap.ledger.reputation.toFixed(2)}</span>
-					<span
-						class="text-faint"
-						title="Share of each quoted reward this standing collects. Reputation rises 0.02 per on-time delivery and falls 0.10 per expiry."
-					>
-						· pay <span class="text-body">{Math.round(snap.ledger.payMultiplier * 100)}%</span>
-					</span>
 				</span>
 				<span class="text-faint">
 					Deliveries <span class="text-body">{snap.ledger.deliveries}</span>
 				</span>
+				{#if snap.ledger.ordersSpoiled > 0}
+					<span class="text-[var(--db-danger)]">Spoiled <span class="tabular-nums">{snap.ledger.ordersSpoiled}</span></span>
+				{/if}
 				{#if snap.ledger.onTimeStreak > 0}
 					<span class="text-[var(--color-money)]">streak {snap.ledger.onTimeStreak}</span>
 				{/if}
@@ -775,8 +888,38 @@
 						</button>
 					{/each}
 				{/if}
+				<a
+					class="flex min-h-11 items-center rounded-lg px-2 text-sm text-faint hover:text-body"
+					href={`/delivery/replay/${encodeURIComponent(snap.id)}`}
+					title="Rewatch the recorded run from its first tick">Rewatch</a
+				>
+				{#if canPlay && !snap.runOver}
+					{#if confirmingRetire}
+						<span class="flex items-center gap-1.5 text-sm" role="group" aria-label="Confirm retire">
+							<span class="text-muted">End this run for good?</span>
+							<button type="button" class="min-h-11 rounded-lg px-2 font-semibold text-[var(--db-danger)] hover:bg-[var(--db-danger)]/10 disabled:opacity-60" disabled={retiring} onclick={retireRun} data-testid="retire-confirm">Yes, retire</button>
+							<button type="button" class="min-h-11 rounded-lg px-2 text-faint hover:text-body" onclick={() => (confirmingRetire = false)}>Cancel</button>
+						</span>
+					{:else}
+						<button type="button" class="min-h-11 rounded-lg px-2 text-sm text-faint hover:text-body" onclick={() => (confirmingRetire = true)} data-testid="retire">Retire</button>
+					{/if}
+				{/if}
 			</div>
 		</header>
+		<ForecastStrip forecast={snap.forecast} active={snap.activeDisruptions} tick={snap.tick} />
+
+		{#if snap.runOver}
+			{@const breakdown = scoreBreakdown(snap)}
+			<section class="db-panel space-y-2 p-4" role="status" data-testid="run-over" aria-label="Run results">
+				<h2 class="text-lg font-semibold">Run over — {snap.endReason}</h2>
+				<p>Final tick {snap.endTick} · Final score {snap.finalScore} · {snap.mode === 'RELAXED' ? 'Relaxed' : 'Standard'}</p>
+				<p class="text-sm">Tier {breakdown.tier} + net capital {breakdown.cash} + service {breakdown.service}. Net capital counts cash minus opening capital plus ${breakdown.fleet} fleet resale, floored at zero and divided by 100.</p>
+				<div class="flex flex-wrap gap-2"><button class="min-h-11 rounded border border-edge px-3" disabled={opening} onclick={() => { selectedMode = snap!.mode; void startSession(snap!.city.id, snap!.seed); }}>New run (same seed)</button><button class="min-h-11 rounded border border-edge px-3" disabled={opening} onclick={() => { selectedMode = snap!.mode; void startSession(snap!.city.id); }}>New run</button><a class="flex min-h-11 items-center px-3 underline" href="#run-analytics">View analytics</a></div>
+				<a class="db-text-link inline-flex min-h-11 items-center" href={leaderboardHref({ cityId: snap.city.id, mode: snap.mode, seed: snap.seed, finishedOnly: true, limit: 100 }, snap.id)}>See where you rank</a>
+			</section>
+		{/if}
+		{#if riskToast && !snap.runOver}<div class="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-600 bg-amber-50 p-3 text-sm text-amber-950" role="status">Bankruptcy risk: projected bills would exceed your credit. Reduce costs or earn more before month end.<button class="min-h-11 px-2 underline" onclick={() => riskToast = false}>Dismiss</button></div>{/if}
+		<TierUnlockToast sessionId={snap.id} tiers={snap.tiers} />
 
 		{#if !canPlay}
 			<p class="rounded-lg border border-edge bg-surface-muted px-4 py-2 text-sm text-muted" role="status" data-testid="spectator-notice">
@@ -797,17 +940,31 @@
 			class="grid min-h-0 grid-cols-[minmax(0,1fr)] gap-3 pb-5 lg:grid-cols-[minmax(0,1fr)_360px]"
 		>
 			<div class="flex min-w-0 flex-col gap-3">
+				{#if canPlay}
+					<BuildToolbar {snap} bind:kind={buildKind} bind:tile={buildTile} bind:validity={buildValidity} disabled={busy || snap.runOver} onBuild={buildInfrastructure} />
+				{/if}
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users can scroll a wide map.) -->
 				<div class="w-fit max-w-full self-center overflow-x-auto rounded-xl" tabindex="0" role="region" aria-label="Scrollable city map">
 					<Map
 						city={snap.city}
 						cars={snap.cars}
 						orders={snap.orders}
+						customers={snap.customers}
+						tick={snap.tick}
+						{winBackPrice}
+						{winBackPriceLoading}
+						{winBackPriceError}
+						money={snap.ledger.money}
+						disabled={busy || snap.runOver}
+						onWinBack={canPlay && !snap.runOver ? winBack : undefined}
 						{assignedCarIds}
+						disruptions={snap.activeDisruptions}
+						buildGhost={buildKind && buildTile ? { ...buildTile, kind: buildKind, valid: buildValidity } : null}
+						onBuildTile={canPlay && buildKind && !snap.runOver ? (x, y) => { buildTile = { x, y }; } : undefined}
+						onDriveTo={canPlay && !snap.runOver && !buildKind && driveMode && snap.licenses.includes('ROUTE_PLANNER') ? driveTo : undefined}
 						selectedCarId={selectedCar?.id ?? null}
 						highlightKitchen={highlightedOrder?.kitchenId ?? null}
 						highlightCustomer={highlightedOrder?.customerId ?? null}
-						closures={snap.closures}
 						{moveMs}
 						onSelectCar={(id) => (selectedCarId = id)}
 					/>
@@ -819,6 +976,10 @@
 						summary={selectedCar ? `driving ${selectedCar.name}` : ''}
 					>
 						<div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2 text-xs text-muted">
+							{#if snap.licenses.includes('ROUTE_PLANNER')}
+								<button class="min-h-11 rounded border border-edge px-2" aria-pressed={driveMode} disabled={busy || snap.runOver} onclick={() => driveMode = !driveMode}>Click-to-drive {driveMode ? 'on' : 'off'} (g)</button>
+								{#if selectedCar}<button class="min-h-11 rounded border border-edge px-2" disabled={busy || snap.runOver} onclick={() => void apply(() => api.cancelDrive(snap!.id, selectedCar!.id))}>Cancel route</button>{/if}
+							{/if}
 							<!-- A D-pad, because keyboard-only excludes mouse and touch. -->
 							<div class="grid grid-cols-3 gap-1" role="group" aria-label="Drive">
 								<span></span>
@@ -861,6 +1022,8 @@
 								<span>queued steps run as the clock advances</span>
 								<span><kbd class="text-body">c</kbd> switch car</span>
 								<span><kbd class="text-body">p</kbd> pause/resume</span>
+								<span><kbd class="text-body">x</kbd> decline selected order</span>
+								<span><kbd class="text-body">g</kbd> drive-to mode · <kbd class="text-body">r</kbd> auto-run</span>
 							</div>
 						</div>
 						{#if selectedCar}
@@ -896,6 +1059,7 @@
 					</ul>
 				</Panel>
 
+				<div id="run-analytics"></div>
 				<Panel title="Analytics" summary="this city">
 					<SessionAnalytics sessionId={snap.id} tick={snap.tick} />
 				</Panel>
@@ -904,23 +1068,38 @@
 			<div class="flex min-h-0 flex-col gap-3 overflow-y-auto">
 				<OrdersPanel
 					orders={snap.orders}
+					tick={snap.tick}
+					batches={snap.batches}
 					selectedCarId={selectedCar?.id ?? null}
 					selectedCarCapacity={selectedCar?.capacity ?? null}
 					selectedOrderId={highlightedOrder?.id ?? null}
 					onAssign={canPlay ? assign : undefined}
 					onUnassign={canPlay ? unassign : undefined}
+					onDecline={canPlay && !snap.runOver ? decline : undefined}
+					disabled={busy || snap.runOver}
 					onSelectOrder={(id) => (selectedOrderId = id)}
 				/>
+				<DistrictsPanel districts={snap.districts} />
+				<ContractsPanel offers={snap.contractOffers} active={snap.activeContracts} history={snap.contractHistory} tick={snap.tick} disabled={!canPlay || busy || snap.runOver} onAccept={canPlay && !snap.runOver ? acceptContract : undefined} />
+				<EconomyPanel {snap} />
+				<AutomationPanel {snap} prices={licensePrices} loading={winBackPriceLoading} disabled={!canPlay || busy || snap.runOver} onBuy={(license) => { if (canPlay && !snap!.runOver) void apply(() => api.buyLicense(snap!.id, license)); }} onSave={saveRule} onDelete={(ruleId) => { if (canPlay && !snap!.runOver) void apply(() => api.deleteRule(snap!.id, ruleId)); }} onReorder={(ids) => { if (canPlay && !snap!.runOver) void apply(() => api.reorderRules(snap!.id, ids)); }} />
 				<FleetPanel
 					cars={snap.cars}
-					upkeepDue={snap.ledger.upkeepDue}
+					orders={snap.orders}
+					depots={snap.city.depots}
+					onTransfer={canPlay && !snap.runOver ? transferCargo : undefined}
+					autoRunLicensed={snap.licenses.includes('ROUTE_PLANNER')}
+					disabled={!canPlay || busy || snap.runOver}
+					onAutoRun={canPlay ? autoRun : undefined}
+					onAutoRunAll={canPlay ? autoRunAll : undefined}
+					economy={snap.economy}
 					{assignedCarIds}
 					selectedCarId={selectedCar?.id ?? null}
 					onSelect={(id) => (selectedCarId = id)}
-					onTow={canPlay ? tow : undefined}
-					onSell={canPlay ? sell : undefined}
-					buyable={canPlay ? buyable : []}
-					onBuy={canPlay ? buy : undefined}
+					onTow={canPlay && !snap.runOver && !busy ? tow : undefined}
+					onSell={canPlay && !snap.runOver && !busy ? sell : undefined}
+					buyable={canPlay && !snap.runOver && !busy ? buyable : []}
+					onBuy={canPlay && !snap.runOver && !busy ? buy : undefined}
 				/>
 				<MonthlyPanel months={snap.ledger.months} ticksPerMonth={snap.ledger.ticksPerMonth} />
 				<LedgerPanel entries={snap.ledger.cashEntries} money={snap.ledger.money} />
@@ -931,7 +1110,20 @@
 						blurb={`Copy this prompt into an AI chat to let it run city ${snap.id}.`}
 					/>
 				{/if}
-				<GrowthPanel growth={snap.growth} tick={snap.tick} />
+				<TiersPanel
+					tiers={snap.tiers}
+					tick={snap.tick}
+					money={snap.ledger.money}
+					deliveries={snap.ledger.deliveries}
+					reputation={snap.ledger.reputation}
+					creditLimit={snap.creditLimit}
+					mode={snap.mode}
+					rules={tierRules}
+					modifiers={snap.modifiers}
+					{busy}
+					runOver={snap.runOver}
+					onBuy={canPlay ? buyTier : undefined}
+				/>
 			</div>
 		</div>
 	</div>

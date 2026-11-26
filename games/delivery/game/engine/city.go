@@ -2,23 +2,25 @@ package engine
 
 import (
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 )
 
 // City is the terrain and static geography of a session: the grid plus the
 // entities that sit on it. It is derived from a CityConfig and then mutated
-// only by scheduled growth (which reveals districts and rewrites tiles).
+// only by tiers (which reveals districts and rewrites tiles).
 type City struct {
-	Name     string
-	GridSize int
-	TickMS   int
+	Name   string
+	Width  int
+	Height int
+	TickMS int
 
-	// Grid is row-major: Grid[y][x]. Always GridSize x GridSize.
+	// Grid is row-major: Grid[y][x]. Always Height rows of Width columns.
 	Grid [][]CellType
 
 	// Hidden reports, per coordinate, whether the tile is unexplored. A
-	// hidden tile is impassable and renders as unknown; growth stages clear
+	// hidden tile is impassable and renders as unknown; tiers clear
 	// the flag to reveal a district.
 	Hidden [][]bool
 
@@ -44,6 +46,10 @@ type City struct {
 	// GroundExtraStepCost is the extra battery spent entering a ground tile.
 	// Copied from the config so the mover does not need the CityConfig.
 	GroundExtraStepCost int
+
+	// Mutations must use the terrain/reveal helpers so route memos can detect
+	// same-tick builds as well as changes made by a tier.
+	topoVersion uint64
 }
 
 // District is a named region used by reveal_district growth effects.
@@ -55,10 +61,13 @@ type District struct {
 
 // Kitchen is a pickup point.
 type Kitchen struct {
-	ID   string
-	Name string
-	Pos  Position
-	Menu []string
+	ID        string
+	Name      string
+	Pos       Position
+	Menu      []string
+	PrepTicks map[string]int
+	Slots     int
+	Bays      int
 }
 
 // Serves reports whether this kitchen offers the given item.
@@ -113,10 +122,15 @@ type Charger struct {
 	PricePerTick int
 }
 
+// InBounds reports whether p is on the grid.
+func (c *City) InBounds(p Position) bool {
+	return p.X >= 0 && p.X < c.Width && p.Y >= 0 && p.Y < c.Height
+}
+
 // At returns the terrain at a coordinate, and false if it is off the grid.
 // Off-grid is treated as impassable, which keeps callers free of bounds noise.
 func (c *City) At(p Position) (CellType, bool) {
-	if p.Y < 0 || p.Y >= c.GridSize || p.X < 0 || p.X >= c.GridSize {
+	if !c.InBounds(p) {
 		return "", false
 	}
 	return c.Grid[p.Y][p.X], true
@@ -125,7 +139,7 @@ func (c *City) At(p Position) (CellType, bool) {
 // IsHidden reports whether a coordinate is still unexplored. Off-grid counts
 // as hidden so it is never revealed by accident.
 func (c *City) IsHidden(p Position) bool {
-	if p.Y < 0 || p.Y >= c.GridSize || p.X < 0 || p.X >= c.GridSize {
+	if !c.InBounds(p) {
 		return true
 	}
 	return c.Hidden[p.Y][p.X]
@@ -190,7 +204,7 @@ const UnlimitedCarCapacity = 1 << 30
 // CarCapacity is how many cars may occupy p at once.
 //
 // A depot has unlimited parking: the fleet is limited by purchase money, not by
-// a yard-size gate. Standalone chargers still author their own capacity, and
+// a yard-size gate. Standalone chargers and kitchens author their own capacity;
 // every other tile holds exactly one car. Off-grid positions hold none, so a
 // caller cannot read a capacity for a coordinate that does not exist.
 func (c *City) CarCapacity(p Position) int {
@@ -204,6 +218,10 @@ func (c *City) CarCapacity(p Position) int {
 			if d.Pos == p {
 				return UnlimitedCarCapacity
 			}
+		}
+	case KitchenTile:
+		if k, ok := c.KitchenAt(p); ok && k.Bays > 0 {
+			return k.Bays
 		}
 	case ChargerTile:
 		for _, ch := range c.Chargers {
@@ -306,32 +324,31 @@ func parseCity(cfg *CityConfig) (*City, error) {
 	if cfg == nil {
 		return nil, fmt.Errorf("nil city config")
 	}
-	if cfg.GridSize < MinGridSize || cfg.GridSize > MaxGridSize {
-		return nil, fmt.Errorf("grid_size %d out of range [%d,%d]",
-			cfg.GridSize, MinGridSize, MaxGridSize)
+	if cfg.Width < MinDimension || cfg.Width > MaxDimension {
+		return nil, fmt.Errorf("width %d out of range [%d,%d]", cfg.Width, MinDimension, MaxDimension)
 	}
-	if len(cfg.Layout) != cfg.GridSize {
-		return nil, fmt.Errorf("layout has %d rows, want %d",
-			len(cfg.Layout), cfg.GridSize)
+	if cfg.Height < MinDimension || cfg.Height > MaxDimension {
+		return nil, fmt.Errorf("height %d out of range [%d,%d]", cfg.Height, MinDimension, MaxDimension)
+	}
+	if len(cfg.Layout) != cfg.Height {
+		return nil, fmt.Errorf("layout has %d rows, want %d (height)",
+			len(cfg.Layout), cfg.Height)
 	}
 
 	c := &City{
 		Name:                cfg.Name,
-		GridSize:            cfg.GridSize,
+		Width:               cfg.Width,
+		Height:              cfg.Height,
 		TickMS:              cfg.TickMS,
 		GroundExtraStepCost: cfg.GroundExtraStepCost,
-		Grid:                make([][]CellType, cfg.GridSize),
-		Hidden:              make([][]bool, cfg.GridSize),
+		Grid:                make([][]CellType, cfg.Height),
+		Hidden:              make([][]bool, cfg.Height),
 		Items:               map[string]string{},
 		Districts:           map[string]District{},
 	}
 	c.Charging = cfg.Charging
 	if c.Charging.ChargerPricePerTick < 0 {
 		return nil, fmt.Errorf("charging.charger_price_per_tick is %d; use 0 for free or a positive price", c.Charging.ChargerPricePerTick)
-	}
-	if c.Charging.ChargerPurchasePrice < 0 || c.Charging.MaxPurchasedChargers < 0 {
-		return nil, fmt.Errorf("charging.charger_purchase_price (%d) and charging.max_purchased_chargers (%d) must not be negative",
-			c.Charging.ChargerPurchasePrice, c.Charging.MaxPurchasedChargers)
 	}
 	for k, v := range cfg.Items {
 		c.Items[k] = v
@@ -342,13 +359,13 @@ func parseCity(cfg *CityConfig) (*City, error) {
 
 	// Terrain. Legend lookup is by single character.
 	for y, row := range cfg.Layout {
-		if len(row) != cfg.GridSize {
-			return nil, fmt.Errorf("layout row %d has %d columns, want %d: %q",
-				y, len(row), cfg.GridSize, row)
+		if len(row) != cfg.Width {
+			return nil, fmt.Errorf("layout row %d has %d columns, want %d (width): %q",
+				y, len(row), cfg.Width, row)
 		}
-		c.Grid[y] = make([]CellType, cfg.GridSize)
-		c.Hidden[y] = make([]bool, cfg.GridSize)
-		for x := range cfg.GridSize {
+		c.Grid[y] = make([]CellType, cfg.Width)
+		c.Hidden[y] = make([]bool, cfg.Width)
+		for x := range cfg.Width {
 			ch := string(row[x])
 			name, ok := cfg.Legend[ch]
 			if !ok {
@@ -368,6 +385,7 @@ func parseCity(cfg *CityConfig) (*City, error) {
 	for _, k := range cfg.Kitchens {
 		c.Kitchens = append(c.Kitchens, Kitchen{
 			ID: k.ID, Name: k.Name, Pos: k.Pos, Menu: append([]string(nil), k.Menu...),
+			PrepTicks: maps.Clone(k.PrepTicks), Slots: k.Slots, Bays: k.Bays,
 		})
 	}
 	for _, cu := range cfg.Customers {
@@ -397,7 +415,7 @@ func parseCity(cfg *CityConfig) (*City, error) {
 // known reports whether a terrain name is one the engine understands.
 func (t CellType) known() bool {
 	switch t {
-	case WaterTile, BuildingTile, RoadTile, GroundTile, DepotTile, ChargerTile, KitchenTile, HouseTile:
+	case WaterTile, BuildingTile, RoadTile, LaneTile, GroundTile, DepotTile, ChargerTile, KitchenTile, HouseTile:
 		return true
 	}
 	return false
@@ -501,7 +519,7 @@ func (c *City) checkEntityTile(id string, p Position, want CellType, kind string
 	t, ok := c.At(p)
 	if !ok {
 		return fmt.Errorf("%s %q at %s is off the %dx%d grid",
-			kind, id, p, c.GridSize, c.GridSize)
+			kind, id, p, c.Width, c.Height)
 	}
 	if t != want {
 		return fmt.Errorf("%s %q at %s sits on %q terrain, want %q",
@@ -543,13 +561,14 @@ func (c *City) RevealRegion(ps []Position) int {
 
 // RevealTile reveals a single coordinate and reports whether it changed.
 func (c *City) RevealTile(p Position) bool {
-	if p.Y < 0 || p.Y >= c.GridSize || p.X < 0 || p.X >= c.GridSize {
+	if !c.InBounds(p) {
 		return false
 	}
 	if !c.Hidden[p.Y][p.X] {
 		return false
 	}
 	c.Hidden[p.Y][p.X] = false
+	c.topoVersion++
 	return true
 }
 
@@ -581,15 +600,16 @@ func (c *City) RevealRect(x0, y0, x1, y1 int) int {
 func (c *City) HideRect(x0, y0, x1, y1 int) int {
 	n := 0
 	for y := y0; y <= y1; y++ {
-		if y < 0 || y >= c.GridSize {
+		if y < 0 || y >= c.Height {
 			continue
 		}
 		for x := x0; x <= x1; x++ {
-			if x < 0 || x >= c.GridSize {
+			if x < 0 || x >= c.Width {
 				continue
 			}
 			if !c.Hidden[y][x] {
 				c.Hidden[y][x] = true
+				c.topoVersion++
 				n++
 			}
 		}
@@ -601,13 +621,16 @@ func (c *City) HideRect(x0, y0, x1, y1 int) int {
 // build_bridge. It reports an error for off-grid coordinates so a malformed
 // tile write fails loudly instead of silently doing nothing.
 func (c *City) SetTerrain(p Position, t CellType) error {
-	if p.Y < 0 || p.Y >= c.GridSize || p.X < 0 || p.X >= c.GridSize {
-		return fmt.Errorf("terrain write at %s is off the %dx%d grid", p, c.GridSize, c.GridSize)
+	if !c.InBounds(p) {
+		return fmt.Errorf("terrain write at %s is off the %dx%d grid", p, c.Width, c.Height)
 	}
 	if !t.known() {
 		return fmt.Errorf("unknown terrain %q", t)
 	}
-	c.Grid[p.Y][p.X] = t
+	if c.Grid[p.Y][p.X] != t {
+		c.Grid[p.Y][p.X] = t
+		c.topoVersion++
+	}
 	return nil
 }
 
@@ -620,6 +643,7 @@ func (c *City) RevealAll() int {
 		for x := range c.Hidden[y] {
 			if c.Hidden[y][x] {
 				c.Hidden[y][x] = false
+				c.topoVersion++
 				n++
 			}
 		}
@@ -657,6 +681,10 @@ func (c *City) Clone() *City {
 		out.Items[k] = v
 	}
 	out.Kitchens = append([]Kitchen(nil), c.Kitchens...)
+	for i := range out.Kitchens {
+		out.Kitchens[i].Menu = append([]string(nil), c.Kitchens[i].Menu...)
+		out.Kitchens[i].PrepTicks = maps.Clone(c.Kitchens[i].PrepTicks)
+	}
 	out.Customers = append([]Customer(nil), c.Customers...)
 	out.Depots = append([]Depot(nil), c.Depots...)
 	out.Chargers = append([]Charger(nil), c.Chargers...)
@@ -726,7 +754,7 @@ func (c *City) RenderRowsWithClosures(cars []RenderCar, closed map[Position]bool
 
 func (c *City) renderRows(cars []RenderCar, closed map[Position]bool, home []Customer) []string {
 	glyph := map[CellType]byte{
-		WaterTile: '#', BuildingTile: 'B', RoadTile: '.', GroundTile: ',',
+		WaterTile: '#', BuildingTile: 'B', RoadTile: '.', LaneTile: 'L', GroundTile: ',',
 		DepotTile: 'D', ChargerTile: 'C', KitchenTile: 'K', HouseTile: 'h',
 	}
 
@@ -761,10 +789,10 @@ func (c *City) renderRows(cars []RenderCar, closed map[Position]bool, home []Cus
 		}
 	}
 
-	rows := make([]string, 0, c.GridSize)
-	for y := range c.GridSize {
-		row := make([]byte, 0, c.GridSize)
-		for x := range c.GridSize {
+	rows := make([]string, 0, c.Height)
+	for y := range c.Height {
+		row := make([]byte, 0, c.Width)
+		for x := range c.Width {
 			p := Position{x, y}
 			// Unexplored tiles hide everything on them, including entity
 			// glyphs. Checking this BEFORE the overlay matters: otherwise a
@@ -807,7 +835,44 @@ func (c *City) Summary() string {
 	}
 	sort.Strings(items)
 	return fmt.Sprintf("%s %dx%d: %d kitchens, %d customers, %d depots, %d chargers, items [%s]",
-		c.Name, c.GridSize, c.GridSize,
+		c.Name, c.Width, c.Height,
 		len(c.Kitchens), len(c.Customers), len(c.Depots), len(c.Chargers),
 		strings.Join(items, " "))
+}
+
+// growGrid grows the grid to at least width x height (zero keeps a dimension).
+// It never shrinks: a smaller dimension is an error, because shrinking could
+// drop entities. New cells are building terrain and hidden, so they are
+// impassable and unknown until a later effect writes and reveals them.
+func (c *City) growGrid(width, height int) error {
+	if width == 0 {
+		width = c.Width
+	}
+	if height == 0 {
+		height = c.Height
+	}
+	if width < c.Width || height < c.Height {
+		return fmt.Errorf("grow_grid %dx%d would shrink the %dx%d grid", width, height, c.Width, c.Height)
+	}
+	if height <= 0 || width > int(^uint(0)>>1)/height {
+		return fmt.Errorf("grow_grid %dx%d exceeds the addressable grid size", width, height)
+	}
+	for y := range c.Grid {
+		for x := c.Width; x < width; x++ {
+			c.Grid[y] = append(c.Grid[y], BuildingTile)
+			c.Hidden[y] = append(c.Hidden[y], true)
+		}
+	}
+	for y := c.Height; y < height; y++ {
+		row := make([]CellType, width)
+		hidden := make([]bool, width)
+		for x := range row {
+			row[x], hidden[x] = BuildingTile, true
+		}
+		c.Grid = append(c.Grid, row)
+		c.Hidden = append(c.Hidden, hidden)
+	}
+	c.Width, c.Height = width, height
+	c.topoVersion++
+	return nil
 }

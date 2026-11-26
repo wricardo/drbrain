@@ -12,9 +12,9 @@ func paidChargerWorld(t *testing.T, rate, price, maxBattery int) *World {
 	t.Helper()
 	priceOverride := price
 	cfg := completeConfig(&CityConfig{
-		Name:     "paid charging",
-		GridSize: 5,
-		TickMS:   100,
+		Name:  "paid charging",
+		Width: 5, Height: 5,
+		TickMS: 100,
 		Layout: []string{
 			"WWWWW",
 			"WDRRW",
@@ -235,7 +235,7 @@ func TestTowSettlesChargingBeforeTowFee(t *testing.T) {
 func TestChargerInheritsCityDefaults(t *testing.T) {
 	base := func(price *int) *CityConfig {
 		return completeConfig(&CityConfig{
-			Name: "defaults", GridSize: 5, TickMS: 100,
+			Name: "defaults", Width: 5, Height: 5, TickMS: 100,
 			Layout: []string{
 				"WWWWW",
 				"WDRRW",
@@ -279,7 +279,7 @@ func TestChargerInheritsCityDefaults(t *testing.T) {
 // silently become a free charger or a negative bill.
 func TestNegativeChargingPricesRejected(t *testing.T) {
 	badGlobal := &CityConfig{
-		GridSize: 5,
+		Width: 5, Height: 5,
 		Layout:   []string{"WWWWW", "WDRRW", "WRRRW", "WRRRW", "WWWWW"},
 		Legend:   map[string]string{"W": "water", "R": "road", "D": "depot"},
 		Items:    map[string]string{},
@@ -292,7 +292,7 @@ func TestNegativeChargingPricesRejected(t *testing.T) {
 
 	negative := -1
 	badCharger := &CityConfig{
-		GridSize: 5,
+		Width: 5, Height: 5,
 		Layout:   []string{"WWWWW", "WDRRW", "WRCRW", "WRRRW", "WWWWW"},
 		Legend:   map[string]string{"W": "water", "R": "road", "D": "depot", "C": "charger"},
 		Items:    map[string]string{},
@@ -309,7 +309,7 @@ func TestNegativeChargingPricesRejected(t *testing.T) {
 // a late-game charger would quietly charge at a different price.
 func TestBuiltChargerInheritsCityChargingDefaults(t *testing.T) {
 	cfg := &CityConfig{
-		Name: "built charger", GridSize: 5, TickMS: 100,
+		Name: "built charger", Width: 5, Height: 5, TickMS: 100,
 		Layout: []string{
 			"WWWWW",
 			"WDRRW",
@@ -327,7 +327,7 @@ func TestBuiltChargerInheritsCityChargingDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw := json.RawMessage(`{"id":"ch_built","pos":{"x":3,"y":2},"capacity":1}`)
-	if err := city.applyEffects([]GrowthEffect{{Type: EffectAddCharger, Entities: []json.RawMessage{raw}}}); err != nil {
+	if err := city.applyEffects([]TierEffect{{Type: EffectAddCharger, Entities: []json.RawMessage{raw}}}); err != nil {
 		t.Fatal(err)
 	}
 	ch, ok := city.ChargerAt(Position{3, 2})

@@ -19,7 +19,7 @@ func TestCashMonthsGroupKindsByCategory(t *testing.T) {
 	w.recordCash(CashLateDelivery, 50, car, "o2", "late delivery")
 	w.recordCash(CashGrant, 25, nil, "", "grant")
 	w.recordCash(CashOrderFine, -20, car, "o3", "fine")
-	w.recordCash(CashUpkeep, -5, car, "", "upkeep")
+	w.recordCash(CashMaintenance, -5, car, "", "maintenance")
 	w.recordCash(CashCharging, -3, car, "", "charging")
 	w.recordCash(CashTow, -25, car, "", "tow")
 	w.recordCash(CashCarPurchase, -100, car, "", "car")
@@ -47,7 +47,7 @@ func TestCashMonthsGroupKindsByCategory(t *testing.T) {
 		{Category: CashCategoryDeliveryIncome, Income: 160},
 		{Category: CashCategoryRewards, Income: 25},
 		{Category: CashCategoryOrderFines, Expenses: 20},
-		{Category: CashCategoryUpkeep, Expenses: 5},
+		{Category: CashCategoryOperations, Expenses: 5},
 		{Category: CashCategoryCharging, Expenses: 3},
 		{Category: CashCategoryTows, Expenses: 25},
 		{Category: CashCategoryCarPurchases, Expenses: 100},
@@ -113,7 +113,7 @@ func TestCashMonthsSurviveSaveAsDerivedState(t *testing.T) {
 func TestEveryCashKindHasCategory(t *testing.T) {
 	for _, k := range []CashEntryKind{
 		CashOpening, CashDelivery, CashLateDelivery, CashOrderFine,
-		CashUpkeep, CashCharging, CashTow, CashCarPurchase, CashGrant,
+		CashWage, CashMaintenance, CashRent, CashCharging, CashTow, CashCarPurchase, CashGrant,
 	} {
 		if got := k.Category(); got == "" {
 			t.Errorf("kind %s has no category", k)

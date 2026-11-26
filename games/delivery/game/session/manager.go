@@ -33,6 +33,9 @@ var ErrCityNotFound = errors.New("city not found")
 // It is a client conflict, not an internal failure.
 var ErrExists = errors.New("session exists")
 
+// ErrBadMode reports a run mode the engine does not know.
+var ErrBadMode = errors.New("unknown mode")
+
 // CityCatalog is the city source a manager reads. At product time it is the
 // delivery config.Manager (builtin files plus PostgreSQL rows); tests can pass
 // a small in-memory implementation.
@@ -55,44 +58,28 @@ type Manager struct {
 	sessions map[string]*Session
 }
 
-// ManagerOptions tunes optional delivery infrastructure. The zero value is the
-// historical behaviour: no tick snapshots are recorded.
-type ManagerOptions struct {
-	// TickSnapshots is how many per-tick frames to retain per session. Zero
-	// disables the tick log entirely; positive values bound each session's
-	// rows to that many newest ticks.
-	TickSnapshots int
-}
-
 // NewManager creates a manager backed by catalog and the shared PostgreSQL
 // session store. Each session snapshots the city it selects; the catalogue is
 // only consulted at creation and when rehydrating a save.
+//
+// Every session records its full per-tick history: frames in
+// delivery_tick_snapshots and order gauges in delivery_order_ticks. There is
+// no retention window; rows live until the session is deleted.
 func NewManager(catalog CityCatalog, pool *pgxpool.Pool) (*Manager, error) {
-	return NewManagerWithOptions(catalog, pool, ManagerOptions{})
-}
-
-// NewManagerWithOptions is NewManager with optional per-tick snapshots.
-func NewManagerWithOptions(catalog CityCatalog, pool *pgxpool.Pool, opts ManagerOptions) (*Manager, error) {
 	if catalog == nil {
 		return nil, fmt.Errorf("city catalog is required")
-	}
-	if opts.TickSnapshots < 0 {
-		return nil, fmt.Errorf("tick snapshot retention must not be negative")
 	}
 	store, err := sessionstore.Open(sessionstore.Options{Pool: pool, Game: "delivery"})
 	if err != nil {
 		return nil, err
 	}
-	m := &Manager{
-		catalog:  catalog,
-		store:    store,
-		history:  newHistoryWriter(pool),
-		sessions: map[string]*Session{},
-	}
-	if opts.TickSnapshots > 0 {
-		m.snapshots = newTickSnapshotRecorder(pool, opts.TickSnapshots)
-	}
-	return m, nil
+	return &Manager{
+		catalog:   catalog,
+		store:     store,
+		history:   newHistoryWriter(pool),
+		snapshots: newTickSnapshotRecorder(pool),
+		sessions:  map[string]*Session{},
+	}, nil
 }
 
 // Create starts a new session with the given id (or a random one when empty),
@@ -103,7 +90,12 @@ func NewManagerWithOptions(catalog CityCatalog, pool *pgxpool.Pool, opts Manager
 // A client-supplied session id is accepted when ValidID; otherwise one is
 // generated. The selected city is snapshotted into the session: editing or
 // deleting it afterwards cannot change a session that already exists.
-func (m *Manager) Create(id string, seed uint64, accountID, cityID string) (*Session, string, error) {
+// displayName, when non-blank, names the save before its first persist so a
+// client never has to follow creation with a rename.
+func (m *Manager) Create(id string, seed uint64, accountID, cityID string, mode engine.Mode, displayName string) (*Session, string, error) {
+	if !mode.Valid() {
+		return nil, "", fmt.Errorf("%w: unknown mode %q", ErrBadMode, mode)
+	}
 	if id == "" {
 		var err error
 		id, err = newSessionID()
@@ -143,7 +135,13 @@ func (m *Manager) Create(id string, seed uint64, accountID, cityID string) (*Ses
 	if err != nil {
 		return nil, "", err
 	}
+	if err := s.world.SetMode(mode); err != nil {
+		return nil, "", err
+	}
 	s.history = m.history
+	if displayName != "" {
+		s.Rename(displayName)
+	}
 	m.mu.Lock()
 	m.sessions[id] = s
 	m.mu.Unlock()
@@ -284,6 +282,15 @@ func (m *Manager) load(id string) (*Session, error) {
 	// though opening it will pause.
 	if err := s.SetSpeed(SpeedPaused); err != nil {
 		return nil, err
+	}
+
+	// Restore the run's wall-clock bounds from its tick log so a rehydrated save
+	// reports the full time it took to reach its latest tick. Frames are derived
+	// data: a failed read only costs the duration until the next tick.
+	if first, last, err := m.snapshots.Timing(context.Background(), id); err != nil {
+		slog.Default().Warn("delivery tick snapshot: timing", "session", id, "err", err)
+	} else if !first.IsZero() {
+		s.seedTiming(first, last)
 	}
 	return s, nil
 }
@@ -583,8 +590,13 @@ func (m *Manager) summaryFromMeta(meta sessionstore.Meta, loaded bool) Summary {
 		CityID:      meta.MapID,
 		AccountID:   sanitizeAccountID(meta.AccountID),
 		Speed:       SpeedPaused,
+		Mode:        engine.ModeStandard,
 	}
 	if meta.Counters != nil {
+		if meta.Counters.Mode != "" {
+			sum.Mode = engine.Mode(meta.Counters.Mode)
+		}
+		sum.RunOver = meta.Counters.RunOver
 		sum.Tick = meta.Counters.Tick
 		sum.Money = meta.Counters.Money
 		sum.Reputation = meta.Counters.Reputation
@@ -606,7 +618,10 @@ func (m *Manager) summaryFromDisk(id string) (Summary, error) {
 	}
 	sum := Summary{ID: id, CreatedAt: p.CreatedAt, Speed: p.Speed, Loaded: false,
 		AccountID: sanitizeAccountID(p.AccountID), CityID: m.resolvedCityID(p),
-		DisplayName: p.DisplayName}
+		DisplayName: p.DisplayName, Mode: p.World.Mode, RunOver: p.World.RunOver}
+	if sum.Mode == "" {
+		sum.Mode = engine.ModeStandard
+	}
 	if p.World.Ledger != nil {
 		sum.Money = p.World.Ledger.Money
 		sum.Reputation = p.World.Ledger.Reputation
@@ -679,6 +694,9 @@ func (m *Manager) LiveCount() int {
 // while still being deleted here. A store failure returns before anything is
 // deleted.
 func (m *Manager) DeleteMany(ids []string) (deleted, missing []string, err error) {
+	if len(ids) == 0 {
+		return []string{}, []string{}, nil
+	}
 	live := make(map[string]bool, len(m.sessions))
 	m.mu.RLock()
 	for id := range m.sessions {
@@ -793,9 +811,9 @@ func (m *Manager) Close() error {
 	return errors.Join(err, m.snapshots.Close())
 }
 
-// TickSnapshots returns one page of retained per-tick frames for a session,
-// oldest first. It returns ErrSnapshotsDisabled when the tick log is not
-// configured.
+// TickSnapshots returns one page of recorded per-tick frames for a session,
+// oldest first. The whole history is kept, so tick 1 is always readable while
+// the session exists.
 func (m *Manager) TickSnapshots(ctx context.Context, id string, q TickSnapshotQuery) ([]TickSnapshot, error) {
 	if !ValidID(id) {
 		return nil, fmt.Errorf("invalid session id %q", id)
@@ -817,6 +835,9 @@ type Summary struct {
 	Reputation float64   `json:"reputation"`
 	Deliveries int       `json:"deliveries"`
 	Loaded     bool      `json:"loaded"`
+	// Mode is the run mode and RunOver is true once the run has ended.
+	Mode    engine.Mode `json:"mode"`
+	RunOver bool        `json:"run_over"`
 	// DisplayName is the player's name for the save; "" means unnamed and the
 	// client shows the city name.
 	DisplayName string `json:"display_name,omitempty"`

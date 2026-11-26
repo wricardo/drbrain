@@ -1,0 +1,101 @@
+/* Mazes' colour families, derived from the game art (static/art/mazes.webp): a rich violet
+ * maze built from lavender top faces, with a golden-orange route as the accent.
+ *
+ * The screens and the shared UI components are written in Tailwind's `indigo` ramp, so the
+ * game re-points that ramp here instead of editing ~200 utilities. Rule, suite-wide:
+ * 50-300 are washes and borders, 400-700 solid fills, 800-950 ink.
+ */
+[data-game='mazes'] {
+  --color-indigo-50: #f2ecfc;
+  --color-indigo-100: #e7dcfa;
+  --color-indigo-200: #d3bef5;
+  --color-indigo-300: #b492ec;
+  --color-indigo-400: #9563e2;
+  --color-indigo-500: #7a41cf;
+  --color-indigo-600: #5537c1;
+  --color-indigo-700: #45279f;
+  --color-indigo-800: #391f80;
+  --color-indigo-900: #2f1a68;
+  --color-indigo-950: #1e1043;
+
+  /* Board palette (Board.svelte, MiniGrid.svelte). Read through var() so the SVG has no raw hex. */
+  --board-tile-a: #f2ecfc;
+  --board-tile-b: #e7dcfa;
+  --board-wall: #c4b0e8;
+  --board-wall-shine: #e6dcf8;
+  --board-wall-edge: #a68ddb;
+  /* Art: a golden-orange route from a pale-yellow start pad to a golden ring. */
+  --board-trail: #ffad43;
+  --board-trail-opacity: 0.5;
+  --board-start: #f59e0b;
+  --board-start-ink: #5a3100;
+  --board-up: #22c55e;
+  --board-down: #b23a31;
+  --board-miner: #5537c1;
+  --board-miner-outline: #fff;
+  --board-bump: #b23a31;
+}
+
+/*
+ * Dark variant. The suite's dark mode re-points surfaces globally, so a game keeps its own
+ * hue by re-pointing its ramp on dark too: washes become deep violet, ink steps light lavender.
+ * Two selectors because the tokens ride on the game's wrapper div and on <html> on its routes.
+ */
+.dark[data-game='mazes'],
+.dark [data-game='mazes'] {
+  --db-page: #0d0a1a;
+  --db-surface: #15112b;
+  --db-ink: #ece7fb;
+  --db-muted: #b0a6cc;
+  --db-line: #2f2752;
+  --db-control: #7d70a3;
+  --db-accent: #b492ec;
+  --db-accent-wash: #2a2158;
+  --db-brand: #b492ec;
+  --db-brand-hover: #c9aef5;
+  --db-tint: #2a2158;
+  --db-focus: #b492ec;
+  --db-solid: #5537c1;
+  --db-solid-hover: #6446d4;
+  --db-solid-ink: #fff;
+
+  --color-indigo-50: #1b1638;
+  --color-indigo-100: #221c48;
+  --color-indigo-200: #2d2560;
+  --color-indigo-300: #403279;
+  --color-indigo-400: #6a53c0;
+  --color-indigo-500: #8b6ff0;
+  --color-indigo-600: #5537c1;
+  --color-indigo-700: #45279f;
+  --color-indigo-800: #d3bef5;
+  --color-indigo-900: #e7dcfa;
+  --color-indigo-950: #f4eefc;
+
+  --color-slate-50: #0f0c1d;
+  --color-slate-100: #16122a;
+  --color-slate-200: #1f1a38;
+  --color-slate-300: #2b2450;
+  --color-slate-600: #b0a6cc;
+  --color-slate-700: #c8bfdf;
+  --color-slate-800: #ddd6f0;
+  --color-slate-900: #ece7fb;
+
+  --board-tile-a: #1a1533;
+  --board-tile-b: #221c42;
+  --board-wall: #3d3270;
+  --board-wall-shine: #52428f;
+  --board-wall-edge: #574a94;
+  --board-trail: #ffad43;
+  --board-trail-opacity: 0.6;
+  --board-start: #f59e0b;
+  --board-start-ink: #2a1a00;
+  --board-up: #4ade80;
+  --board-down: #fb7185;
+  --board-miner: #b492ec;
+  --board-bump: #fb7185;
+}
+.dark [data-game='mazes'] .text-indigo-600 { color: #a98ef0; }
+.dark [data-game='mazes'] .text-indigo-700 { color: #c0a9f6; }
+.dark [data-game='mazes'] .bg-white,
+.dark [data-game='mazes'] .focus\:bg-white:focus { background-color: var(--db-surface); }
+.dark [data-game='mazes'] .text-slate-500 { color: #9a8fb8; }

@@ -39,7 +39,6 @@ from the working directory.
 | `TESLA_CONFIG_DIR` | `games/tesla/maps` (root `justfile`; app default `maps`) | Builtin map directory |
 | `TESLA_MAX_USER_MAPS` | `200` | Cap on custom maps stored in `platform_maps` |
 | `TESLA_ADMIN_API_KEY` | unset | `X-Admin-Key` value for shipped and legacy ownerless maps |
-| `TESLA_ALLOW_UNAUTHENTICATED_ADMIN` | `false` | Local-only bypass; only the exact string `true` enables it |
 | `TESLA_MCP_ENABLED` | `true` | Mount `/tesla/mcp` |
 | `TESLA_ALLOWED_ORIGINS` | all | WebSocket origin allowlist (comma-separated; `*` or empty allows all) |
 | `TESLA_GRAPHQL_INTROSPECTION`, `TESLA_GRAPHQL_PLAYGROUND` | `true` | Reported in the mount log; the unified `/graphql` handler owns these switches now |

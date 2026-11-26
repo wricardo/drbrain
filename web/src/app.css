@@ -1,8 +1,11 @@
 @import "tailwindcss";
 @import "@drbrain/ui/tokens.css";
+@import "./lib/mazes/app.css";
 @import "./lib/motor/app.css";
+@import "./lib/music/app.css";
 @import "./lib/delivery/app.css";
 @import "./lib/tesla/app.css";
+@import "./lib/dark.css";
 
 @theme {
 	--font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -28,11 +31,8 @@ body {
 .game-landing { padding-top: clamp(1rem, 3vw, 2rem); }
 .game-landing .db-heading { font-size: clamp(2.1rem, 3.8vw, 3.75rem); }
 .game-landing .game-resume { margin-top: 1rem; padding: 1rem; }
-
-.game-landing .db-button[data-variant='primary'],
-.game-landing .db-button:not([data-variant]) { background: var(--db-accent); }
-.game-landing .db-button[data-variant='primary']:hover { background: color-mix(in srgb, var(--db-accent), black 13%); }
-.dark .game-landing .db-button[data-variant='primary'] { color: #101829; }
+/* Primary buttons need no local rule: `.db-button` already fills with --db-solid, which each game
+   re-points to its accent (tokens.css). */
 
 .game-run-title {
 	display: flex;
@@ -43,3 +43,4 @@ body {
 	padding: clamp(.9rem, 3vw, 1.4rem);
 }
 .game-run-title h1 { color: var(--db-ink); font-weight: 710; letter-spacing: -.04em; }
+

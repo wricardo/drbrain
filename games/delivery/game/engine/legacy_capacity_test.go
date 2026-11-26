@@ -23,7 +23,7 @@ func TestLegacyDepotCapacityIsAcceptedAndDropped(t *testing.T) {
 		t.Fatalf("re-encoded depot still carries legacy capacity: %s", out)
 	}
 
-	var effect GrowthEffect
+	var effect TierEffect
 	rawEffect := []byte(`{"type":"upgrade_depot","depot":"home","capacity":8,"charge_slots":8}`)
 	if err := json.Unmarshal(rawEffect, &effect); err != nil {
 		t.Fatalf("legacy upgrade capacity should decode: %v", err)
@@ -40,7 +40,7 @@ func TestLegacyCapacityShimStillRejectsUnknownFields(t *testing.T) {
 		t.Fatal("depot unknown field was accepted")
 	}
 
-	var effect GrowthEffect
+	var effect TierEffect
 	if err := json.Unmarshal([]byte(`{"type":"upgrade_depot","depot":"home","bogus":1}`), &effect); err == nil {
 		t.Fatal("growth effect unknown field was accepted")
 	}
