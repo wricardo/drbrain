@@ -31,6 +31,10 @@ THE GAME
 - Selling pays the server's quoted sale value, with configured mileage aging when enabled (starter cars sell for $0). Cars carrying boxes or holding orders and the last car cannot be sold.
 - Tiers open districts, customers, kitchens, chargers and depot bays, and raise demand, rewards and deadline pressure. Buy the next tier's licence once it is eligible, or the council applies it at its due tick (sometimes for a fee).
 - With credit configured and unlocked, standard runs can spend down to the negative credit limit, owe monthly interest, and go bankrupt at a month boundary below that limit. Relaxed mode disables interest and bankruptcy. Without active credit, purchases remain cash-limited. Follow live affordability and risk quotes, not an invented spending budget.
+- TRIAGE: declining is a real action. A declined order pays no fine but costs its customer satisfaction; an expired order also pays no reward, fines you, and costs the district's rolling rate more. Decline what no car can deliver on time, what pays less than the marginal cost of serving it, or what would make a committed order late. A batch declines as one atomic group.
+- SATISFACTION: every outcome moves the individual customer's score. Low satisfaction slows that customer's order rate; below the churn threshold it stops ordering for a window. A churned customer can be bought back at the configured win-back price. Declines, expiries and spoiled cargo hurt more than a late delivery.
+- CONTRACTS: each month a few offers appear with a short acceptance window. A contract pays its bonus only if its target is met by month end and charges a penalty otherwise (or per failure for some kinds). Accept only what your fleet and districts can actually deliver; an unfunded target is a guaranteed loss.
+- RETIRING: you may end the run deliberately. The final score is banked and every later mutation fails with GAME_OVER. Retire only when the score can no longer improve, for example when bankruptcy is certain and further play only risks it.
 
 HOW A TURN WORKS
 - The clock is paused while you decide. Thinking costs no game time.
@@ -40,15 +44,20 @@ HOW A TURN WORKS
   read: one or two sentences on the situation and what the plan does.
   assign: [{order, car}]. Use the listed atomic action ID for a batch, once for the whole group. car may be new_<class>: the car this turn's purchase of that class creates. Moving ASSIGNED work releases its entire uncollected group first; collected cargo cannot move.
   unassign: atomic action IDs to release back to waiting (all uncollected batch members together).
+  decline: atomic action IDs to settle permanently as declined (all uncollected batch members together). Declining frees the car for this turn's work, pays no fine, and costs less than an expiry.
   buy: vehicle classes to buy at the depot, in order.
   sell: cars to sell.
   build: [{kind, x, y}], or []. kind is CHARGER, ROAD, BRIDGE, DEPOT or CHARGING_HUB. Choose revealed coordinates from the city map; hints are not exhaustive. The server validates each build and computes its pressure-adjusted price. ROAD converts ground/building to road; BRIDGE crosses water with opposite passable neighbors; DEPOT uses a road tile; CHARGING_HUB upgrades an existing depot by two charging bays. Entity tiles cannot be replaced. Follow live infrastructure limits; never infer legality or cost from a routing hint.
   buy_tier: true to buy the next tier's licence now.
+  win_back: churned customer IDs to recover at the configured price.
+  accept_contract: contract offer IDs to accept (each offer only exists inside its acceptance window).
+  retire: true to end the run now and bank the final score; irreversible.
   wake_in_ticks: how long to let the clock run before your next turn.
   wake_on: events that end the wait early.
   notebook: your notes for the next turn (plans, lessons, things to watch); it replaces the previous notebook.
-- Actions run in this order: sell, tier, buy, build, unassign, assign. Each one succeeds or is refused on its own; refusals come back next turn in the game's own words.
-- Wake events: new_order (a customer raised an order), delivery (an order was delivered), expiry (an order expired), car_free (a car finished its last order), low_battery (a car fell below 25%), late_risk (an assigned order is now estimated late), closure (street works started), tier (a tier became eligible, was announced, forced or applied). A car that ran out of battery always wakes you.
+  A field with nothing to name this turn is left out of the schema; reply with the fields that exist.
+- Actions run in this order: sell, tier, buy, build, decline, unassign, assign, win_back, accept_contract, retire. Each one succeeds or is refused on its own; refusals come back next turn in the game's own words.
+- Wake events: new_order (a customer raised an order), delivery (an order was delivered), expiry (an order expired or spoiled), car_free (a car finished its last order), low_battery (a car fell below 25%), late_risk (an assigned order is now estimated late), closure (a disruption was announced, started or ended), tier (a tier became eligible, was announced, forced or applied), contract (an offer appeared or a contract settled), churn (a customer churned or returned), bankruptcy (the run is heading below its credit limit). A car that ran out of battery always wakes you.
 - Every turn is a paid model call. The game clock does not care how often you look, but the operator's budget does: wake for what you would act on.`
 
 // staticCity is the cached part of the city: economy, classes, depots,
@@ -81,6 +90,13 @@ func staticCity(s *Snapshot, rules *CityRules) string {
 	if rules == nil {
 		b.WriteString("Charging config unavailable: route calculations assume depot and standalone rates; charging fees and purchase terms are unknown.")
 	} else {
+		if sa := rules.Satisfaction; sa != nil && sa.WinBackPrice > 0 {
+			fmt.Fprintf(&b, "Satisfaction: churn below %.0f for %d ticks; win-back $%d returns a churned customer at %d. Tipping up to %.0f%% of reward as satisfaction rises.", sa.ChurnBelow, sa.ChurnTicks, sa.WinBackPrice, sa.ReturnSatisfy, sa.TipMax*100)
+			if sa.FrequencyAtZero > 0 && sa.FrequencyAt100 > 0 {
+				fmt.Fprintf(&b, " Order frequency multiplier runs %.2f at satisfaction 0 to %.2f at 100.", sa.FrequencyAtZero, sa.FrequencyAt100)
+			}
+			b.WriteString("\n")
+		}
 		fmt.Fprintf(&b, "Charging: depot +%d battery/tick free; standalone charger +%d/tick at $%d/tick.", rates.Depot, rates.Charger, rates.Price)
 	}
 
@@ -224,6 +240,42 @@ func turnText(in TurnInput) string {
 	if len(s.Batches) > 0 {
 		raw, _ := json.Marshal(s.Batches)
 		fmt.Fprintf(&b, "Batch progress (structured): %s\n", raw)
+	}
+	if len(s.ContractOffers) > 0 {
+		b.WriteString("CONTRACT OFFERS (accept inside their window; bonus only if the target is met by month end, penalty otherwise):\n")
+		for _, o := range s.ContractOffers {
+			fmt.Fprintf(&b, "- %s [%s] %s", o.ID, o.Kind, contractTerms(o))
+			if left := o.OfferUntilTick - s.Tick; left > 0 {
+				fmt.Fprintf(&b, "; accept within %d ticks", left)
+			}
+			b.WriteString("\n")
+		}
+	}
+	if len(s.ActiveContracts) > 0 {
+		b.WriteString("ACTIVE CONTRACTS:\n")
+		for _, o := range s.ActiveContracts {
+			fmt.Fprintf(&b, "- %s [%s] %s; progress delivered %d on time %d of %d outcomes, %d failure(s), settle tick %d\n",
+				o.ID, o.Kind, contractTerms(o), o.Delivered, o.OnTime, o.Outcomes, o.Failures, o.EndTick)
+		}
+	}
+	if churned := s.ChurnedCustomers(); len(churned) > 0 {
+		price := -1
+		if in.Rules != nil && in.Rules.Satisfaction != nil {
+			price = in.Rules.Satisfaction.WinBackPrice
+		}
+		if price > 0 {
+			fmt.Fprintf(&b, "CHURNED CUSTOMERS (win-back $%d each; cash $%.0f):", price, l.Money)
+		} else {
+			b.WriteString("CHURNED CUSTOMERS (win-back price unknown; configuration unavailable):")
+		}
+		for _, c := range churned {
+			sat := "?"
+			if c.Satisfaction != nil {
+				sat = fmt.Sprintf("%.0f", *c.Satisfaction)
+			}
+			fmt.Fprintf(&b, " %s %q (satisfaction %s, until tick %d)", c.ID, c.Name, sat, c.ChurnedUntil)
+		}
+		b.WriteString("\n")
 	}
 	for i, mo := range l.Months {
 		label := "This month"
@@ -393,14 +445,33 @@ func turnText(in TurnInput) string {
 				spotKey(sp), sp.Near, sp.Unlocks, sp.Steps)
 		}
 	}
-	if len(s.Closures) > 0 {
-		var zones []string
-		for _, cl := range s.Closures {
-			if len(cl.Tiles) > 0 {
-				zones = append(zones, fmt.Sprintf("%d tiles near (%d,%d) for %d more ticks", len(cl.Tiles), cl.Tiles[0].X, cl.Tiles[0].Y, cl.TicksLeft))
+	if len(s.Disruptions) > 0 || len(s.Forecast) > 0 {
+		var live []string
+		for _, d := range s.Disruptions {
+			if d.Kind != "closure" {
+				live = append(live, fmt.Sprintf("%s in %q until tick %d", d.Kind, d.District, d.EndTick))
+				continue
 			}
+			at := ""
+			if len(d.Tiles) > 0 {
+				at = fmt.Sprintf(" near (%d,%d)", d.Tiles[0].X, d.Tiles[0].Y)
+			}
+			live = append(live, fmt.Sprintf("street works%s: %d tiles closed until tick %d (%d more)", at, len(d.Tiles), d.EndTick, d.EndTick-s.Tick))
 		}
-		fmt.Fprintf(&b, "Street works: %s.\n", strings.Join(zones, "; "))
+		if len(live) > 0 {
+			fmt.Fprintf(&b, "Disruptions now: %s.\n", strings.Join(live, "; "))
+		}
+		var soon []string
+		for _, d := range s.Forecast {
+			at := ""
+			if len(d.Tiles) > 0 {
+				at = fmt.Sprintf(" near (%d,%d)", d.Tiles[0].X, d.Tiles[0].Y)
+			}
+			soon = append(soon, fmt.Sprintf("%s%s in %q from tick %d to %d (%d tiles)", d.Kind, at, d.District, d.StartTick, d.EndTick, len(d.Tiles)))
+		}
+		if len(soon) > 0 {
+			fmt.Fprintf(&b, "Announced, not yet active: %s. The map shows closure tiles as X only once they start.\n", strings.Join(soon, "; "))
+		}
 	}
 	var classes []string
 	for _, c := range s.CarClasses {
@@ -438,6 +509,30 @@ func where(s *Snapshot, c Car) string {
 		}
 	}
 	return ""
+}
+
+// contractTerms is the one-line promise of a contract offer or contract.
+func contractTerms(o Contract) string {
+	scope := o.District
+	if o.KitchenID != "" {
+		scope = "kitchen " + o.KitchenID
+	}
+	var terms string
+	switch o.Kind {
+	case "district_volume":
+		terms = fmt.Sprintf("deliver %d orders in %s at >= %.0f%% on time", o.Target, scope, o.MinOnTimeRate*100)
+	case "kitchen_exclusive":
+		terms = fmt.Sprintf("take kitchen %s orders (no declines) through tick %d", o.KitchenID, o.EndTick)
+	case "zero_expiry":
+		terms = fmt.Sprintf("no expiries for %d ticks", o.EndTick-o.StartTick)
+	default:
+		terms = fmt.Sprintf("target %d in %s at >= %.0f%% on time", o.Target, scope, o.MinOnTimeRate*100)
+	}
+	terms += fmt.Sprintf(" by tick %d; bonus $%d, penalty $%d", o.EndTick, o.Bonus, o.Penalty)
+	if o.PenaltyEach > 0 {
+		terms += fmt.Sprintf(" + $%d per failure", o.PenaltyEach)
+	}
+	return terms
 }
 
 func lateness(eta, left int) string {

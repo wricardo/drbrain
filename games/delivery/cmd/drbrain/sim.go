@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"sort"
+	"slices"
 
 	"github.com/wricardo/drbrain/games/delivery/game/engine"
 )
@@ -89,7 +89,7 @@ func cmdSim(args []string) int {
 	}
 
 	// Sanity: the harness is only useful if it actually moved cars.
-	moved := false
+	moved := world.Ledger.Deliveries > 0
 	for _, car := range world.Cars {
 		moved = moved || car.StepsTaken > 0
 	}
@@ -188,7 +188,7 @@ func botStep(w *engine.World) {
 	}
 
 	// Premium work goes first, without letting an unserviceable head block
-	// smaller jobs. Sorting only when needed keeps legacy FIFO ties intact.
+	// smaller jobs. A stable priority order keeps legacy FIFO ties intact.
 	orders := w.OpenOrders()
 	premium := func(o *engine.Order) int {
 		switch o.EffectiveKind() {
@@ -200,8 +200,14 @@ func botStep(w *engine.World) {
 			return 0
 		}
 	}
-	sort.SliceStable(orders, func(i, j int) bool { return premium(orders[i]) > premium(orders[j]) })
+	slices.SortStableFunc(orders, func(a, b *engine.Order) int { return premium(b) - premium(a) })
 	for _, o := range orders {
+		if o.State == engine.OrderAssigned {
+			if w.Unlocked(engine.MechDecline) && simCanDecline(w, o) && !simPotentialService(w, o) {
+				_ = w.DeclineOrder(o.ID)
+			}
+			continue
+		}
 		if o.State != engine.OrderPending || !simBatchHead(w, o) {
 			continue
 		}
@@ -245,7 +251,14 @@ func driveStep(w *engine.World, c *engine.Car) engine.Direction {
 	// picks up automatically, then cannot possibly reach the customer, so
 	// it strands holding cargo and the order expires in transit. Charging
 	// up first is what a competent player would do.
-	if !canCompleteRoute(w, c, goal) {
+	chargeEarly := false
+	if !c.Full() {
+		if steps, _, reachable := w.RouteQuote(c, c.Pos, goal); reachable {
+			stop, _, available := simChargeFrom(w, c, goal)
+			chargeEarly = available && simOutageBefore(w, stop, w.Tick+int64(steps)+1)
+		}
+	}
+	if chargeEarly || !canCompleteRoute(w, c, goal) {
 		if stop := bestChargeStop(w, c); stop != nil {
 			goal = *stop
 		}
@@ -298,8 +311,8 @@ func headOnSidestep(w *engine.World, c *engine.Car, step engine.Direction) (engi
 func sidestep(w *engine.World, c *engine.Car, avoid engine.Position) (engine.Direction, bool) {
 	for _, d := range engine.AllDirections {
 		n, ok := c.Pos.Neighbour(d)
-		_, allowed := w.RouteStepCost(c, n)
-		if !ok || n == avoid || !allowed || !w.HasRoom(n) {
+		cost, allowed := w.RouteStepCost(c, n)
+		if !ok || n == avoid || !allowed || cost > c.Battery || !w.HasRoom(n) {
 			continue
 		}
 		return d, true
@@ -333,20 +346,45 @@ func canCompleteRoute(w *engine.World, c *engine.Car, goal engine.Position) bool
 // Returning nil means "nowhere to charge" and the caller keeps its goal, so the
 // bot degrades rather than freezing.
 func bestChargeStop(w *engine.World, c *engine.Car) *engine.Position {
-	for _, chg := range w.NearestChargers(c.Pos, 0) {
-		if w.ChargingOutageAt(chg) || (chg != c.Pos && !w.HasRoom(chg)) {
-			continue
+	var best engine.Position
+	bestSteps := -1
+	consider := func(p engine.Position) {
+		if w.ChargingOutageAt(p) || p != c.Pos && !w.HasRoom(p) {
+			return
 		}
-		steps, energy, ok := w.RouteQuote(c, c.Pos, chg)
-		if ok && energy <= c.Battery && !simOutageBefore(w, chg, w.Tick+int64(steps)+1) {
-			return &chg
+		steps, energy, ok := w.RouteQuote(c, c.Pos, p)
+		if !ok || energy > c.Battery || simOutageBefore(w, p, w.Tick+int64(steps)+1) {
+			return
+		}
+		if bestSteps < 0 || steps < bestSteps || steps == bestSteps && (p.Y < best.Y || p.Y == best.Y && p.X < best.X) {
+			best, bestSteps = p, steps
 		}
 	}
-	return nil
+	for _, depot := range w.City.Depots {
+		consider(depot.Pos)
+	}
+	for _, charger := range w.City.Chargers {
+		consider(charger.Pos)
+	}
+	if bestSteps < 0 {
+		return nil
+	}
+	return &best
 }
 
 // carGoal is where the car should be heading right now.
 func carGoal(w *engine.World, c *engine.Car) (engine.Position, bool) {
+	// Batch preparation may finish one member before another. Keep the
+	// registered kitchen visit until the whole assigned pickup is ready.
+	if c.WaitingAt != nil && *c.WaitingAt == c.Pos {
+		for _, o := range w.Orders {
+			if o.State == engine.OrderAssigned && o.AssignedCar == c.ID {
+				if k, ok := findKitchen(w, o.KitchenID); ok && k.Pos == c.Pos {
+					return engine.Position{}, false
+				}
+			}
+		}
+	}
 	// Carrying something? Deliver it.
 	for _, id := range c.Cargo {
 		if o, ok := w.Order(id); ok {
@@ -422,22 +460,11 @@ func carGoal(w *engine.World, c *engine.Car) (engine.Position, bool) {
 		// whatever its distance, and idle cars ran dry on the way (stranded at 0
 		// battery 2 to 6 tiles short, the main source of tows). With no free
 		// charger in range, aim at the nearest reachable one and wait beside it.
-		var reachableFull *engine.Position
-		for _, tile := range w.NearestChargers(c.Pos, 0) {
-			steps, energy, ok := w.RouteQuote(c, c.Pos, tile)
-			if !ok || energy > c.Battery || w.ChargingOutageAt(tile) || simOutageBefore(w, tile, w.Tick+int64(steps)+1) {
-				continue
-			}
-			if w.HasRoom(tile) {
-				return tile, true
-			}
-			if reachableFull == nil {
-				t := tile
-				reachableFull = &t
-			}
+		if stop := bestChargeStop(w, c); stop != nil {
+			return *stop, true
 		}
-		if reachableFull != nil {
-			return *reachableFull, true
+		if stop, energy, ok := simChargeFrom(w, c, c.Pos); ok && energy <= c.Battery {
+			return stop, true
 		}
 		// Nothing to charge on and nothing to do. Head back to the depot rather
 		// than sleeping in the road: with a car capacity per tile, an idle car in
@@ -467,8 +494,8 @@ func vacateStep(w *engine.World, c *engine.Car) (engine.Position, bool) {
 	haveFallback := false
 	for _, d := range engine.AllDirections {
 		n, ok := c.Pos.Neighbour(d)
-		_, allowed := w.RouteStepCost(c, n)
-		if !ok || !allowed || !w.HasRoom(n) {
+		cost, allowed := w.RouteStepCost(c, n)
+		if !ok || !allowed || cost > c.Battery || !w.HasRoom(n) {
 			continue
 		}
 		if _, ok := w.City.KitchenAt(n); ok {
@@ -483,7 +510,6 @@ func vacateStep(w *engine.World, c *engine.Car) (engine.Position, bool) {
 	}
 	return fallback, haveFallback
 }
-
 
 // nearestFreeCar picks the closest car with space that is not already tied to
 // another open order.
@@ -520,26 +546,36 @@ func nearestFreeCar(w *engine.World, o *engine.Order) *engine.Car {
 //
 // Deadline, preparation and kind-specific checks use the assignment's public
 // quote rather than assuming the original spawn deadline is immutable.
-func canServe(w *engine.World, c *engine.Car, kitchen engine.Position, o *engine.Order) bool {
-	cu, ok := findCustomer(w, o.CustomerID)
+func canServe(w *engine.World, c *engine.Car, kitchen engine.Position, selected *engine.Order) bool {
+	_, need, ok := w.RouteQuote(c, c.Pos, kitchen)
 	if !ok {
 		return false
 	}
-	_, toKitchen, ok := w.RouteQuote(c, c.Pos, kitchen)
-	if !ok {
-		return false
+	at := kitchen
+	members := w.Orders
+	if selected.BatchID == "" {
+		members = []*engine.Order{selected}
 	}
-	_, leg, ok := w.RouteQuote(c, kitchen, cu.Pos)
-	if !ok {
-		return false
+	for _, o := range members {
+		if o != selected && (selected.BatchID == "" || o.BatchID != selected.BatchID) ||
+			o.State.Terminal() || o.State == engine.OrderPickedUp {
+			continue
+		}
+		customer, ok := findCustomer(w, o.CustomerID)
+		if !ok {
+			return false
+		}
+		_, energy, ok := w.RouteQuote(c, at, customer.Pos)
+		if !ok {
+			return false
+		}
+		need += energy
+		at = customer.Pos
 	}
-	_, back, ok := simChargeFrom(w, c, cu.Pos)
-	if !ok {
-		return false
-	}
+	_, back, ok := simChargeFrom(w, c, at)
 	// A full vehicle may need an intermediate charge on a long route, just as
 	// before; access and deadline feasibility are checked independently.
-	return c.Full() || toKitchen+leg+back < c.Battery
+	return ok && (c.Full() || need+back < c.Battery)
 }
 
 // simChargeFrom prices the nearest usable charging tile for this vehicle, not
@@ -566,6 +602,27 @@ func simChargeFrom(w *engine.World, c *engine.Car, from engine.Position) (engine
 		consider(charger.Pos)
 	}
 	return best, bestEnergy, bestSteps >= 0
+}
+
+func simPickupAfterStrikes(w *engine.World, kitchen engine.Kitchen, pickup int64) int64 {
+	if !w.ForecastDisruptionAt(engine.DisruptionStrike, kitchen.Pos, pickup) {
+		return pickup
+	}
+	intervals := [2][]engine.Disruption{w.ActiveDisruptions(), w.Forecast()}
+	for {
+		before := pickup
+		for _, list := range intervals {
+			for _, disruption := range list {
+				if disruption.Kind == engine.DisruptionStrike && disruption.KitchenID == kitchen.ID &&
+					disruption.StartTick <= pickup && disruption.EndTick > pickup {
+					pickup = disruption.EndTick
+				}
+			}
+		}
+		if pickup == before {
+			return pickup
+		}
+	}
 }
 
 func simOutageBefore(w *engine.World, p engine.Position, through int64) bool {
@@ -615,7 +672,7 @@ func simRouteDirection(w *engine.World, c *engine.Car, goal engine.Position) eng
 			if !ok || !w.City.InBounds(next) {
 				continue
 			}
-			i := next.Y*width+next.X
+			i := next.Y*width + next.X
 			if parent[i] != -1 {
 				continue
 			}
@@ -695,8 +752,9 @@ func simOrderViable(w *engine.World, c *engine.Car, selected *engine.Order) bool
 	if !ok {
 		return false
 	}
-	// An assignment at the kitchen is not an arrival.
-	if pickupSteps == 0 {
+	// A fresh assignment at the kitchen is not an arrival; a registered
+	// preparation wait, however, needs no extra exit-and-reentry.
+	if pickupSteps == 0 && (c.WaitingAt == nil || *c.WaitingAt != c.Pos) {
 		pickupSteps = 2
 	}
 	pickup := w.Tick + int64(pickupSteps)
@@ -708,9 +766,21 @@ func simOrderViable(w *engine.World, c *engine.Car, selected *engine.Order) bool
 		selected.EffectiveKind() == engine.KindScheduled && w.Unlocked(engine.MechScheduled)
 	if waitForReady {
 		pickup = max(pickup, selected.ReadyTick)
+		if selected.BatchID != "" {
+			for _, member := range w.Orders {
+				if member.BatchID == selected.BatchID && !member.State.Terminal() {
+					pickup = max(pickup, member.ReadyTick)
+				}
+			}
+		}
 	}
+	pickup = simPickupAfterStrikes(w, kitchen, pickup)
 	at, arrival, pay := kitchen.Pos, pickup, 0
-	for _, o := range w.Orders {
+	members := w.Orders
+	if selected.BatchID == "" {
+		members = []*engine.Order{selected}
+	}
+	for _, o := range members {
 		if o != selected && (selected.BatchID == "" || o.BatchID != selected.BatchID) {
 			continue
 		}
@@ -746,10 +816,8 @@ func simOrderViable(w *engine.World, c *engine.Car, selected *engine.Order) bool
 
 func simMarginalCost(w *engine.World, c *engine.Car, end engine.Position, energy int, ticks int64) int {
 	cost := 0
-	if w.Economy() != nil {
-		if monthly, ok := w.NewCarMonthlyCost(c.ClassName); ok {
-			cost = int(math.Ceil(float64(monthly) * float64(ticks) / float64(w.TicksPerMonth())))
-		}
+	if monthly, ok := w.NewCarMonthlyCost(c.ClassName); ok && monthly > 0 {
+		cost = int(math.Ceil(float64(monthly) * float64(ticks) / float64(w.TicksPerMonth())))
 	}
 	if stop, back, ok := simChargeFrom(w, c, end); ok {
 		if charger, ok := w.City.ChargerAt(stop); ok {
@@ -838,11 +906,13 @@ func botSpend(w *engine.World) {
 		return
 	}
 	reserve := 100 // Preserve the legacy, no-operating-cost harness reserve.
+	tierReserve := 0
 	if economy != nil {
 		reserve = economy.MonthlyCostEstimate
+		tierReserve = (3*reserve + 1) / 2
 	}
 	for _, tier := range w.Tiers() {
-		if !tier.Applied && tier.Eligible && w.Ledger.Money-tier.LicensePrice >= (3*reserve+1)/2 {
+		if !tier.Applied && tier.Eligible && w.Ledger.Money-tier.LicensePrice >= tierReserve {
 			_ = w.BuyTier()
 			// The licence may change operating costs or the available classes.
 			return
@@ -899,7 +969,8 @@ func botSpend(w *engine.World) {
 		}
 		carryable := false
 		for _, c := range w.Cars {
-			if c.Class.Capacity >= simOrderBoxes(w, o) {
+			if c.Class.Capacity >= simOrderBoxes(w, o) &&
+				(!w.Unlocked(engine.MechVehicleAccess) || simOrderViable(w, c, o)) {
 				carryable = true
 				break
 			}
@@ -908,24 +979,20 @@ func botSpend(w *engine.World) {
 			needed, neededOrder = simOrderBoxes(w, o), o
 		}
 	}
-	if economy != nil && needed == 0 {
-		// Recurring costs make speculative capability purchases wasteful.
-		biggestOwned = int(^uint(0) >> 1)
-	}
 	var growth *engine.CarClassInfo
 	catalog := w.CarClassCatalog()
 	for i := range catalog {
 		cc := catalog[i]
-		if cc.Price <= 0 || !cc.Unlocked {
+		if cc.Price <= 0 || !cc.Unlocked || economy != nil && needed == 0 {
 			continue
 		}
-		if cc.Capacity <= biggestOwned {
+		if neededOrder == nil && cc.Capacity <= biggestOwned {
 			continue
 		}
 		if needed > 0 && cc.Capacity < needed {
 			continue
 		}
-		if neededOrder != nil && !simCatalogCanServe(w, cc, neededOrder) {
+		if neededOrder != nil && (economy != nil || w.Unlocked(engine.MechVehicleAccess)) && !simCatalogCanServe(w, cc, neededOrder) {
 			continue
 		}
 		if growth == nil || cc.Capacity < growth.Capacity ||

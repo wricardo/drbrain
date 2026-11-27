@@ -12,7 +12,7 @@ import (
 // The byte decoder is what the city catalogue uses for PostgreSQL rows and
 // builtin files alike; it must behave exactly like the path loader.
 func TestDecodeCityConfigMatchesFileLoad(t *testing.T) {
-	path := repoCityPath(t)
+	path := fixtureCityPath(t)
 	fromFile, err := LoadCityConfig(path)
 	if err != nil {
 		t.Fatalf("load file: %v", err)

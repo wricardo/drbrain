@@ -456,15 +456,15 @@ func (r *mutationResolver) BuyCar(ctx context.Context, id string, className stri
 	return r.snapshotView(ctx, sess.Snapshot()), nil
 }
 
-// Build is the resolver for the build field.
-func (r *mutationResolver) Build(ctx context.Context, id string, kind string, x int, y int, ownerToken *string) (*model.Snapshot, error) {
+// Build buys an infrastructure change after normal authorization.
+func (r *mutationResolver) Build(ctx context.Context, id string, kind model.BuildKind, x int, y int, ownerToken *string) (*model.Snapshot, error) {
 	sess, err := r.authorize(ctx, id, ownerToken)
 	if err != nil {
 		return nil, err
 	}
 	var opErr error
 	sess.Do(func(w *engine.World) {
-		_, opErr = w.Build(engine.Position{X: x, Y: y}, engine.BuildKind(kind))
+		_, opErr = w.Build(engine.Position{X: x, Y: y}, engine.BuildKind(strings.ToLower(string(kind))))
 	})
 	if opErr != nil {
 		return nil, engineMutationError(opErr)
@@ -475,10 +475,14 @@ func (r *mutationResolver) Build(ctx context.Context, id string, kind string, x 
 // AcceptContract accepts the immutable monthly offer.
 func (r *mutationResolver) AcceptContract(ctx context.Context, id string, offerID string, ownerToken *string) (*model.Snapshot, error) {
 	sess, err := r.authorize(ctx, id, ownerToken)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	var opErr error
 	sess.Do(func(w *engine.World) { opErr = w.AcceptContract(offerID) })
-	if opErr != nil { return nil, engineMutationError(opErr) }
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
 	return r.snapshotView(ctx, sess.Snapshot()), nil
 }
 
@@ -912,6 +916,16 @@ func (r *mutationResolver) Admin(ctx context.Context, key string) (*model.Admin,
 	return &model.Admin{}, nil
 }
 
+// BuildQuote returns the authoritative read-only quote.
+func (r *queryResolver) BuildQuote(ctx context.Context, id string, kind model.BuildKind, x int, y int) (*model.BuildQuote, error) {
+	sess, err := r.load(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	q := sess.BuildQuote(engine.Position{X: x, Y: y}, engine.BuildKind(strings.ToLower(string(kind))))
+	return &model.BuildQuote{Price: q.Price, Valid: q.Valid, Reason: q.Reason}, nil
+}
+
 // Health is the resolver for the health field.
 func (r *queryResolver) Health(ctx context.Context) (*model.Health, error) {
 	return &model.Health{Status: "ok"}, nil
@@ -1071,14 +1085,6 @@ func (r *queryResolver) TickDurations(ctx context.Context, ids []string, cityID 
 		return nil, codedErr(codeInternal, "tick durations are unavailable")
 	}
 	return seriesHistoryFrom(rows), nil
-}
-
-// BuildQuote returns a read-only quote under the session lock.
-func (r *queryResolver) BuildQuote(ctx context.Context, id string, kind string, x int, y int) (*model.BuildQuote, error) {
-	sess, err := r.load(ctx, id)
-	if err != nil { return nil, err }
-	quote := sess.BuildQuote(engine.Position{X:x, Y:y}, engine.BuildKind(kind))
-	return &model.BuildQuote{Price:quote.Price, Valid:quote.Valid, Reason:quote.Reason}, nil
 }
 
 // Session is the resolver for the session field.

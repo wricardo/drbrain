@@ -49,13 +49,6 @@ func newGrid(s *Snapshot) *grid {
 			g.w = len(row)
 		}
 	}
-	for _, cl := range s.Closures {
-		for _, t := range cl.Tiles {
-			if t.Y >= 0 && t.Y < len(g.rows) && t.X >= 0 && t.X < len(g.rows[t.Y]) {
-				g.rows[t.Y][t.X] = 'X'
-			}
-		}
-	}
 	for _, p := range s.City.Kitchens {
 		g.kitchens[p.ID] = p
 	}

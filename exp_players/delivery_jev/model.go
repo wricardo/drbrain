@@ -22,7 +22,11 @@ type Snapshot struct {
 	Batches        []Batch         `json:"batches"`
 	Modifiers      []Modifier      `json:"modifiers"`
 	Calendar       *Calendar       `json:"calendar"`
-	Closures       []Closure       `json:"closures"`
+	Disruptions    []Disruption    `json:"activeDisruptions"`
+	Forecast       []Disruption    `json:"forecast"`
+	Customers      []Point         `json:"customers"`
+	Offers         []Contract      `json:"contractOffers"`
+	Contracts      []Contract      `json:"activeContracts"`
 	Infrastructure *Infrastructure `json:"infrastructure"`
 	BuildOptions   []BuildOption   `json:"-"`
 	// RunOver is true once the run has ended (bankruptcy or retirement). The
@@ -137,6 +141,11 @@ type Point struct {
 	// ChargeSlots is a depot's simultaneous-charging bays; 0 elsewhere means no
 	// separate slot limit.
 	ChargeSlots int `json:"chargeSlots"`
+	// Satisfaction and churn belong to customer points; the depot/kitchen
+	// entries leave them zero.
+	Satisfaction *float64 `json:"satisfaction"`
+	Churned      bool     `json:"churned"`
+	ChurnedUntil int      `json:"churnedUntil"`
 }
 
 type Car struct {
@@ -260,10 +269,72 @@ type CarCost struct {
 	SaleValue         int     `json:"saleValue"`
 }
 
-type Closure struct {
+// Disruption is an announced or active shock. Only kind "closure" blocks
+// tiles; storm, outage, festival and strike change costs or demand.
+type Disruption struct {
 	ID        string  `json:"id"`
-	TicksLeft int     `json:"ticksLeft"`
+	Kind      string  `json:"kind"`
+	StartTick int     `json:"startTick"`
+	EndTick   int     `json:"endTick"`
 	Tiles     []Point `json:"tiles"`
+}
+
+// ActiveClosures returns the active closure zones as tiles the grid must
+// block, with the ticks they still last.
+func (s *Snapshot) ActiveClosures() []Disruption {
+	var out []Disruption
+	for _, d := range s.Disruptions {
+		if d.Kind == "closure" && d.EndTick > s.Tick {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// Contract is a monthly commitment offer or an accepted contract.
+type Contract struct {
+	ID             string  `json:"id"`
+	Kind           string  `json:"kind"`
+	Month          int     `json:"month"`
+	StartTick      int     `json:"startTick"`
+	EndTick        int     `json:"endTick"`
+	OfferUntilTick int     `json:"offerUntilTick"`
+	District       string  `json:"district"`
+	KitchenID      string  `json:"kitchenID"`
+	Target         int     `json:"target"`
+	MinOnTimeRate  float64 `json:"minOnTimeRate"`
+	Bonus          int     `json:"bonus"`
+	Penalty        int     `json:"penalty"`
+	PenaltyEach    int     `json:"penaltyEach"`
+	AcceptedTick   int     `json:"acceptedTick"`
+	Delivered      int     `json:"delivered"`
+	OnTime         int     `json:"onTime"`
+	Outcomes       int     `json:"outcomes"`
+	Failures       int     `json:"failures"`
+	Settled        bool    `json:"settled"`
+	Succeeded      bool    `json:"succeeded"`
+	SettledTick    int     `json:"settledTick"`
+}
+
+// ChurnedCustomers returns revealed customers that a win-back could recover.
+func (s *Snapshot) ChurnedCustomers() []Point {
+	var out []Point
+	for _, c := range s.Customers {
+		if c.Churned {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// CustomerByID returns a revealed customer, or nil.
+func (s *Snapshot) CustomerByID(id string) *Point {
+	for i := range s.Customers {
+		if s.Customers[i].ID == id {
+			return &s.Customers[i]
+		}
+	}
+	return nil
 }
 
 func (s *Snapshot) CarByID(id string) *Car {

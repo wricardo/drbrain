@@ -11,6 +11,33 @@ import (
 	"github.com/wricardo/drbrain/platform/pgdb/pgtest"
 )
 
+func TestLateMechanicsSnapshotProjection(t *testing.T) {
+	snap := snapshotFrom(session.Snapshot{
+		Forecast:          []engine.Disruption{{ID: "storm-next", Kind: engine.DisruptionStorm, AnnounceTick: 2, StartTick: 4, EndTick: 8, Tiles: []engine.Position{{X: 1, Y: 2}}}},
+		ActiveDisruptions: []engine.Disruption{{ID: "strike-now", Kind: engine.DisruptionStrike, KitchenID: "k1"}},
+		ContractOffers:    []engine.ContractOffer{{ID: "offer", Kind: engine.ContractZeroExpiry, Target: 30}},
+		ActiveContracts:   []engine.Contract{{ContractOffer: engine.ContractOffer{ID: "accepted", Kind: engine.ContractDistrictVolume}, Delivered: 3}},
+		ContractHistory:   []engine.Contract{{ContractOffer: engine.ContractOffer{ID: "done"}, Settled: true, Succeeded: true}},
+		Builds:            []engine.Build{{Kind: engine.BuildRoad, Pos: engine.Position{X: 4, Y: 5}, Tick: 7}},
+		Infrastructure:    []engine.InfrastructureOption{{Kind: engine.BuildRoad, Enabled: true, Unlocked: true, Price: 42, DemolishPrice: 84}},
+	})
+	if len(snap.Forecast) != 1 || snap.Forecast[0].Tiles[0].Y != 2 || snap.Forecast[0].StartTick != 4 {
+		t.Fatal("forecast projection lost footprint or interval")
+	}
+	if len(snap.ActiveDisruptions) != 1 || snap.ActiveDisruptions[0].KitchenID != "k1" {
+		t.Fatal("active disruption lost target")
+	}
+	if len(snap.ContractOffers) != 1 || snap.ContractOffers[0].Target != 30 || snap.ActiveContracts[0].Delivered != 3 || !snap.ContractHistory[0].Succeeded {
+		t.Fatal("contract projection lost quote or progress")
+	}
+	if len(snap.Builds) != 1 || string(snap.Builds[0].Kind) != "ROAD" || snap.Builds[0].X != 4 {
+		t.Fatal("build projection lost kind or position")
+	}
+	if !snap.Infrastructure.Enabled || snap.Infrastructure.Prices.RoadGround != 42 || snap.Infrastructure.Prices.RoadDemolish != 84 || len(snap.Infrastructure.AllowedKinds) != 1 {
+		t.Fatal("infrastructure projection lost canonical prices or gates")
+	}
+}
+
 // newSnapshotServer wires a manager and returns the live session so a test can
 // advance the world directly.
 func newSnapshotServer(t *testing.T) (*httptest.Server, *session.Session) {
@@ -78,7 +105,8 @@ const tickSnapshotsQuery = `query ($sessionId: ID!, $fromTick: Int, $toTick: Int
 		cars { id x y battery }
 		orders { id state }
 		city { name width height rows }
-		closures { id }
+		forecast { id }
+		activeDisruptions { id }
 	}
 }`
 

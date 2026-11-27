@@ -6,6 +6,25 @@ import (
 	"github.com/wricardo/drbrain/games/delivery/game/engine"
 )
 
+// TestBuildQuoteDoesNotPublish verifies a derived read cannot become a command.
+func TestBuildQuoteDoesNotPublish(t *testing.T) {
+	mgr := newTestManager(t)
+	sess, _, err := mgr.Create("build-quote", 1, "", "", engine.ModeStandard, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = sess.SetSpeed(SpeedPaused)
+	before := sess.Snapshot()
+	quote := sess.BuildQuote(engine.Position{X: -1, Y: -1}, engine.BuildRoad)
+	if quote.Valid || quote.Reason == "" {
+		t.Fatalf("invalid tile quote = %+v", quote)
+	}
+	after := sess.Snapshot()
+	if after.Tick != before.Tick || after.Ledger.Money != before.Ledger.Money || len(after.Builds) != len(before.Builds) || len(after.Events) != len(before.Events) {
+		t.Fatal("quote changed gameplay state")
+	}
+}
+
 // TestSnapshotCarriesClosures proves street works reach the client.
 //
 // A closure that the engine enforces but the snapshot omits would be invisible

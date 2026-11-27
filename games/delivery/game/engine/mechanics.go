@@ -29,10 +29,10 @@ const (
 	MechVIP           Mechanic = "vip"
 	MechVehicleAccess Mechanic = "vehicle_access"
 	// MechTransfer gates picked-up cargo handoffs at depots.
-	MechTransfer Mechanic = "transfer"
+	MechTransfer       Mechanic = "transfer"
 	MechInfrastructure Mechanic = "infrastructure"
-	MechContracts Mechanic = "contracts"
-	MechDisruptions Mechanic = "disruptions"
+	MechContracts      Mechanic = "contracts"
+	MechDisruptions    Mechanic = "disruptions"
 )
 
 // knownMechanics is the registry the tier validator checks `unlocks` against.
@@ -57,9 +57,9 @@ var knownMechanics = map[Mechanic]bool{
 	MechVIP:              true,
 	MechVehicleAccess:    true,
 	MechTransfer:         true,
-	MechInfrastructure: true,
-	MechContracts: true,
-	MechDisruptions: true,
+	MechInfrastructure:   true,
+	MechContracts:        true,
+	MechDisruptions:      true,
 }
 
 // ErrLocked is returned when a mechanic has not been unlocked by a tier yet.

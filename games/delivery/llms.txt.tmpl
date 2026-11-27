@@ -1,11 +1,16 @@
 # Dr Brain - Delivery — LLM Guide
 
-Dr Brain - Delivery is a fleet-management game for humans and AI agents. Assign
-orders, drive to kitchens and customers, and deliver before deadlines. Optional
-purchased route planning can drive assigned work; it is deliberately imperfect.
-Buy tier licences to expand before the council forces expansion. With procedural
-growth enabled, new districts keep appearing after authored tiers. Standard runs
-can end in bankruptcy; relaxed runs are flagged separately.
+Dr Brain - Delivery is an endless fleet-management game for humans and AI agents.
+Demand always exceeds what you can serve, so the skill is triage: assign the
+orders you can deliver on time, decline the rest, and keep the business solvent
+while the city escalates. Authored tiers 0-10 each unlock a new mechanic
+(declining, express orders, kitchen prep, rush hours, contracts, infrastructure,
+disruptions, dispatcher rules...); after them a generated district arrives with
+every tier, each with an ascension modifier, forever. A STANDARD run ends in
+bankruptcy or when you retire; a RELAXED run never goes bankrupt and is ranked
+separately. Score = how far you got and how well you ran the business.
+Purchasable route-planner and dispatcher licences automate driving and order
+assignment; they are deliberately imperfect.
 
 Humans: open {{.BaseURL}}/ , pick a city, and drive with `w a s d`, the arrow keys
 or the on-screen D-pad. The game starts paused so orders cannot expire while you
@@ -25,6 +30,108 @@ named `deliveryXxx` (`deliveryMoveCar`, `deliverySetSpeed`, ...). Several can be
 aliased in one document and run in order. The operation names below
 (`moveCar`, `setSpeed`, ...) appear as `deliveryMoveCar`, `deliverySetSpeed`, ...
 in requests.
+
+---
+
+## Agent playbook
+
+### Objective
+
+Maximise `score` when the run ends. A run ends when you call `deliveryRetire` or,
+in STANDARD mode, when you go bankrupt. Escalation beats every player eventually,
+so aim to bank a good score, not to survive forever:
+
+```
+score = tier×1000 + floor(max(0, money − startingMoney + fleetSaleValue)/100)
+        + round(onTimeRate×100)×10
+```
+
+`tier` is the biggest lever: climbing is worth more than hoarding cash. Cars you
+bought count at their resale value, so turning cash into vehicles is free.
+`onTimeRate` is on-time deliveries over every terminal outcome (on-time, late,
+expired, declined, spoiled): a decline costs a little, an expiry costs more (fine
+plus a zero service score). `session.score` is live and freezes into
+`finalScore` at run end. Only finished runs rank on the leaderboard (see
+"Scoring and leaderboard"), so end a run you are proud of with `deliveryRetire`
+rather than leaving it paused.
+
+### The loop
+
+Always plan while paused (sessions start paused). Repeat:
+
+1. **Read** one `session` snapshot (see "Quick start"). Stop if `runOver` is true.
+2. **Triage** `openOrders`: estimate `route = BFS(car → kitchen) + BFS(kitchen →
+   customer)` steps (one step per tick). If `ticksLeft` is smaller than that plus
+   any `readyTick` wait, or no car can hold `quantity`, `deliveryDeclineOrder` it
+   once `decline` is unlocked. Declining is free; expiring is not.
+3. **Assign** orders to cars with `deliveryAssignOrder`; first assignment re-quotes
+   the deadline from the car's position. The car must fit the order beside what
+   it already carries or has reserved.
+4. **Drive.** Without the route planner, queue up to 64 `deliveryMoveCar` steps per
+   car along a path you computed on `session.city.rows`. With the `ROUTE_PLANNER`
+   licence, `deliveryDriveTo` plans a path and `deliverySetAutoRun` follows
+   assigned work and charges by itself.
+5. **Run the clock**: `deliverySetSpeed` to 1/2/4, then `deliveryWaitUntil(ticks: N)`
+   with a small N (10-30 while you drive by hand), then pause again. Re-read; a
+   rejected step is spent, so check `lastReject` and `deliveryClearMoves` before
+   replanning.
+6. **Spend** only when the numbers allow it: a car (`deliveryBuyCar`), a tier
+   (`deliveryBuyTier` when `tiers[].eligible`), a licence (`deliveryBuyLicense`),
+   a build (`deliveryBuild`, quote first). Keep `economy.runwayMonths` above ~1
+   and `bankruptcyRisk` false after the purchase. Credit lets you spend below
+   zero, down to `-creditLimit`; recurring bills still arrive and interest is
+   charged on debt every month.
+7. **Watch the forecast** (`forecast`, `activeDisruptions`, `calendar`
+   `nextPeakTick`) and park, charge or reposition before a storm, outage, strike
+   or rush hour.
+8. **Contracts** (`contractOffers`, each month): accept only what your fleet can
+   deliver; a failed contract costs a penalty.
+9. Go to 1. When the economy is clearly collapsing, consider `deliveryRetire`:
+   a bankrupt run freezes the same score formula, so retiring earlier keeps the
+   fleet and the cash you still have.
+
+### What each tier adds
+
+Read the live truth from `tiers { index title licensePrice eligible unmet
+councilDueTick unlocks }`. The default city (`city`) climbs like this; each tier
+adds one decision, not just bigger numbers:
+
+| tier | unlocks | the new decision |
+|---|---|---|
+| 0 | economy, credit | drive a route; money matters from tick 0 |
+| 1 | charging purchase | charge now vs one more job |
+| 2 | decline, satisfaction, district reputation, route planner | which orders to give up |
+| 3 | express | fast money vs a reliable queue |
+| 4 | kitchen prep | wait at the kitchen vs do another drop |
+| 5 | bulk, vehicle access | fleet composition (van, truck, bike lanes) |
+| 6 | calendar | rush hours: positioning, charge before the peak |
+| 7 | contracts | bet on your own capacity |
+| 8 | infrastructure, transfer | network design (hub and spoke) |
+| 9 | disruptions | hedge against announced storms/outages |
+| 10 | dispatcher, cold chain, scheduled, batch, VIP, procedural | policy design |
+| 11+ | generated district per tier + ascension modifier | everything, harder |
+
+Your job changes as you climb: you drive one or two cars yourself, then dispatch
+four to twelve, then design policies (rules, hubs, contracts). Automation is what
+lets you keep up, because attention scales worst. The two São Paulo maps
+order their unlocks differently; always read `tiers`.
+
+### Pace and pressure
+
+Pressure `P = tier + alpha × (time in tier)/(ticks per month)` scales demand,
+deadlines, pay and costs. Waiting in a tier is not safe: pressure keeps rising
+and, once the next tier has been `eligible` for `council_grace_ticks`, the
+council applies it anyway for a fee (`councilDueTick`; a `tier_warning` event
+fires first). Buying the next tier yourself is cheaper and resets the
+time-in-tier term. Do not stall on authored tiers just to bank cash.
+
+Do not try to refresh a deadline by unassigning and reassigning an order: only the
+first assignment re-quotes, and an order past its deadline cannot be assigned.
+
+Read prices once with `delivery { cityConfig(id: "city") }` (JSON text:
+`car_classes`, `automation.route_planner_price`, `automation.dispatcher_price`,
+`infrastructure.prices`); a too-expensive purchase fails CONFLICT and names the
+price.
 
 ---
 
@@ -167,13 +274,13 @@ in requests.
 - `deliveryDeclineOrder` refuses a `PENDING` or `ASSIGNED` job and releases its
   reservation before pickup. It has no cash fine but contributes a declined service score;
   `ledger.declinedOrders` counts it separately from expiry. Tiered cities must
-  unlock `decline` first (shipped cities currently keep it locked); cities
+  unlock `decline` first (shipped maps unlock it at tier 2); cities
   without tiers enable it immediately. Picked-up and terminal jobs cannot be declined.
   Declining starts the customer's normal cooldown and leaves the on-time streak
   unchanged, but counts in the score's terminal-outcome denominator.
 - Customer relationships require the optional root `satisfaction` settings
   (`customers` is still the locations array), plus a `satisfaction` tier unlock
-  in tiered cities. Shipped maps do not enable them yet. Read
+  in tiered cities (the shipped maps unlock it at tier 2). Read
   `session.customers { id name x y satisfaction churned churnedUntil }` for
   all revealed relationships, even idle or churned ones. The map-marker list
   `session.city.customers` still contains only sites with live orders.
@@ -201,8 +308,8 @@ in requests.
   CURRENT quote, while paid is the actual settlement including lateness/tips.
   On-time base pay = round(reward × payMultiplier); late base pay also applies
   late_pay_multiplier. When disabled/locked, payMultiplier=1 and the aggregate
-  uses fixed window=100 and scores 1/0.5/0.5/0/0. Shipped maps do not enable
-  district-based pay yet. Declined/spoiled changes retain reputation history
+  uses fixed window=100 and scores 1/0.5/0.5/0/0. The shipped maps unlock
+  district-based pay at tier 2. Declined/spoiled changes retain reputation history
   reasons `declined` / `spoiled`.
 - `calendar { day timeOfDay multiplier isPeak nextPeakTick curve }` is null
   while calendar is absent/locked. Otherwise day is zero-based and timeOfDay
@@ -211,7 +318,7 @@ in requests.
   Peak means multiplier >= peak_threshold (default 2). nextPeakTick is the
   next strictly future trough-to-peak tick, skipping the current rush; an
   always-peak day returns its next day boundary and a never-peak day returns -1.
-  Calendar is not enabled in shipped maps yet.
+  Read `tiers[].unlocks` to see which tier unlocks it.
 - `economy` is null while absent/locked; otherwise read dailyCostEstimate,
   monthlyCostEstimate, runwayMonths and nextBillingTick before expanding.
   carCosts lists carId, wagePerDay, maintenancePerDay, odometer and saleValue.
@@ -264,7 +371,7 @@ in requests.
   Assignment alone is not an arrival. Kitchen queueLength counts work not yet
   ready; slots is concurrent preparation capacity. Both are null for other
   points and static city queries. Deadlines include remaining preparation.
-  Preparation is not enabled in shipped maps.
+  Read `tiers[].unlocks` to see which tier unlocks preparation.
 - Tiers open districts, kitchens, customers, chargers and depot bays. Hidden
   tiles become passable only when a tier reveals them. `tier` is the index of the
   last applied tier and `tiers` is the ladder. Buy the next tier's licence with
@@ -289,7 +396,7 @@ in requests.
 - `forecast` lists announced disruptions before they start:
   announceTick <= tick < startTick. `activeDisruptions` lists those applying now:
   startTick <= tick < endTick. Forecasts do not apply effects early.
-  Closures block entry (`closures`, `X`); storms add a ground-step cost and
+  Closures (kind `closure`, drawn `X`) block entry; storms add a ground-step cost and
   multiply affected battery drain; outages stop affected depot/charger charging;
   festivals increase district demand and express weight; strikes pause a
   kitchen's preparation, pickups and new order routing without extending deadlines.
@@ -387,7 +494,6 @@ query {
       pressure
       tiers { id index title description licensePrice applied eligible unmet councilDueTick unlocks }
       events { tick type message carId x y }
-      closures { id reason startTick endTick ticksLeft minX minY maxX maxY tiles { x y } }
       forecast { id kind announceTick startTick endTick district kitchenID tiles { x y } }
       activeDisruptions { id kind announceTick startTick endTick district kitchenID tiles { x y } }
       contractOffers { id kind month startTick endTick offerUntilTick district kitchenID target minOnTimeRate bonus penalty penaltyEach }
@@ -562,7 +668,7 @@ mutation {
   buy: deliveryBuyLicense(id: "SESSION_ID", license: ROUTE_PLANNER, ownerToken: "OWNER_TOKEN") {
     licenses ledger { money }
   }
-  goal: deliveryDriveTo(id: "SESSION_ID", carId: "CAR_ID", x: 1, y: 1, ownerToken: "OWNER_TOKEN") {
+  goal: deliveryDriveTo(id: "SESSION_ID", carId: "CAR_ID", x: 0, y: 0, ownerToken: "OWNER_TOKEN") {
     cars { id stops { x y } autoRun queuedMoves }
   }
   auto: deliverySetAutoRun(id: "SESSION_ID", carId: "CAR_ID", enabled: true, ownerToken: "OWNER_TOKEN") {
@@ -624,35 +730,55 @@ has an empty reason; re-plan on a refusal instead of assuming a listed price
 makes an arbitrary tile buildable.
 
 ```graphql
-mutation Pause { deliverySetSpeed(id: "SESSION_ID", speed: 0, ownerToken: "OWNER_TOKEN") { tick paused speed } }
 mutation Clear { deliveryClearMoves(id: "SESSION_ID", carId: "CAR_ID", ownerToken: "OWNER_TOKEN") { id queuedMove queuedMoves } }
 mutation Tow { deliveryTowCar(id: "SESSION_ID", carId: "CAR_ID", ownerToken: "OWNER_TOKEN") { tick cars { id x y state battery } ledger { money towFees } } }
-mutation Buy { deliveryBuyCar(id: "SESSION_ID", className: "van", depotId: "d_main", ownerToken: "OWNER_TOKEN") { tick cars { id name className capacity load freeBoxes state } ledger { money } } }
+mutation Buy { deliveryBuyCar(id: "SESSION_ID", className: "scooter", depotId: "d_main", ownerToken: "OWNER_TOKEN") { tick cars { id name className capacity load freeBoxes state } ledger { money } } }
 mutation Sell { deliverySellCar(id: "SESSION_ID", carId: "CAR_ID", ownerToken: "OWNER_TOKEN") { tick cars { id name className } ledger { money cashEntries { kind amount memo } } } }
 mutation Build { deliveryBuild(id: "SESSION_ID", kind: CHARGER, x: 3, y: 4, ownerToken: "OWNER_TOKEN") { tick builds { kind x y tick } city { chargers { id x y } } ledger { money } } }
-mutation AcceptContract { deliveryAcceptContract(id: "SESSION_ID", contractId: "CONTRACT_ID", ownerToken: "OWNER_TOKEN") { tick activeContracts { id kind endTick acceptedTick delivered onTime outcomes failures } } }
+mutation AcceptContract { deliveryAcceptContract(id: "SESSION_ID", offerID: "OFFER_ID", ownerToken: "OWNER_TOKEN") { tick activeContracts { id kind endTick acceptedTick delivered onTime outcomes failures } } }
 mutation Save { deliverySaveSession(id: "SESSION_ID", ownerToken: "OWNER_TOKEN") { id tick } }
 mutation Retire { deliveryRetire(id: "SESSION_ID", ownerToken: "OWNER_TOKEN") { runOver endReason endTick score finalScore mode } }
 mutation Relaxed { deliveryCreateSession(mode: RELAXED) { ownerToken session { id mode } } }
 mutation Wait { deliveryWaitUntil(id: "SESSION_ID", ticks: 5, ownerToken: "OWNER_TOKEN") { tick paused cars { id x y state } orders { id state ticksLeft } } }
+mutation Pause { deliverySetSpeed(id: "SESSION_ID", speed: 0, ownerToken: "OWNER_TOKEN") { tick paused speed } }
+mutation Unassign { deliveryUnassignOrder(id: "SESSION_ID", orderId: "ORDER_ID", ownerToken: "OWNER_TOKEN") { tick orders { id state assignedCar } } }
+mutation BuyTier { deliveryBuyTier(id: "SESSION_ID", ownerToken: "OWNER_TOKEN") { tick tier pressure ledger { money } tiers { index applied eligible unmet councilDueTick } } }
+mutation Rename { deliveryRenameSession(id: "SESSION_ID", displayName: "my run", ownerToken: "OWNER_TOKEN") { id displayName } }
+mutation Reorder { deliveryReorderRules(id: "SESSION_ID", ids: ["RULE_ID"], ownerToken: "OWNER_TOKEN") { rules { id priority } } }
+mutation DeleteRule { deliveryDeleteRule(id: "SESSION_ID", ruleId: "RULE_ID", ownerToken: "OWNER_TOKEN") { rules { id priority } } }
+mutation Claim { deliveryClaimSessions(claims: [{ sessionID: "SESSION_ID", ownerToken: "OWNER_TOKEN" }]) { sessionID status } }
+mutation Evict { deliveryEvictSession(id: "SESSION_ID", ownerToken: "OWNER_TOKEN") }
+mutation Delete { deliveryDeleteSession(id: "SESSION_ID", ownerToken: "OWNER_TOKEN") }
 ```
 
 A run has a `mode` (`STANDARD` or `RELAXED`, chosen in `deliveryCreateSession`, default
 `STANDARD`, fixed for the session). `deliveryRetire` ends the run for good: the snapshot
 reports `runOver: true`, `endReason` (`"retired"` or `"bankrupt"`) and `endTick`,
 the clock stops, and every later mutation fails with extensions.code GAME_OVER
-(reads keep working). Do not retry GAME_OVER; create a new session.
-`score = tier×1000 + floor(max(0,money−startMoney+fleetSaleValue)/100)
-+ round(onTimeRate×100)×10`; the rate uses every terminal outcome and is zero
-before any outcome. score is live, then freezes to finalScore at run end.
-finalScore is null while live; fleetSaleValue uses current resale quotes.
+(reads keep working). Do not retry GAME_OVER; create a new session. See
+"Scoring and leaderboard" for the score.
 
-`deliveryBuyCar` needs a depot id from `session.city.depots`; `d_main` is the shipped
+`deliveryBuyCar` takes a `className` whose `carClasses` entry is `unlocked` (the scooter
+always is; van, truck and e-cargo bike open with tiers, otherwise CONFLICT "not
+unlocked yet") and a depot id from `session.city.depots`; `d_main` is the shipped
 city's depot. `deliveryEvictSession` saves and unloads; `deliveryDeleteSession` permanently
-removes the save. The operator path `deliveryAdmin(key: "…") { … }`
-bypasses ownership and needs `DELIVERY_ADMIN_API_KEY`; its fields are
-`deleteSession`, `deleteSessions`, `pauseSession`, `evictSession`,
-`saveSession` and `saveAll`.
+removes the save. `deliveryClaimSessions` attaches guest sessions to the signed-in
+account (answered per claim: `status` is ATTACHED, ALREADY_YOURS or REJECTED; it needs
+a Bearer token). `deliveryRenameSession` names a save.
+
+The operator path `deliveryAdmin(key: "…") { … }` bypasses ownership and needs
+`DELIVERY_ADMIN_API_KEY`; its fields are `deleteSession`, `deleteSessions`,
+`pauseSession`, `evictSession`, `saveSession` and `saveAll`:
+
+```graphql
+mutation {
+  deliveryAdmin(key: "ADMIN_KEY") {
+    pauseSession(id: "SESSION_ID") { id paused }
+    saveSession(id: "SESSION_ID")
+    saveAll
+  }
+}
+```
 
 ### 6. Cheap polling and streaming
 
@@ -684,7 +810,7 @@ One frame per completed tick is kept in the tick log for the life of the
 session, so tick 1 is always readable. Read it ascending;
 `fromTick`/`toTick` are inclusive, `afterTick` is an exclusive cursor for the
 next page, and `limit` is capped at 500. A missing session is NOT_FOUND. Each
-frame carries `city` and `closures` as they stood at that tick, so growth added
+frame carries `city`, `forecast` and `activeDisruptions` as they stood at that tick, so growth added
 later does not appear in an early frame. `durationSeconds` is the wall-clock
 time from the session's first frame to that one (0 at the first frame), so a
 run's elapsed time needs no arithmetic on `recordedAt`.
@@ -715,6 +841,59 @@ subscription {
 }
 ```
 
+## Errors
+
+A failed operation returns GraphQL `errors[]`. The message begins with a lower-case
+prefix and `extensions.code` carries the machine-readable code; branch on the code.
+
+| `extensions.code` | message prefix | meaning / what to do |
+|---|---|---|
+| `NOT_FOUND` | `not_found:` | unknown session, car, order, customer, depot, rule or offer: re-read ids from a fresh snapshot |
+| `INVALID_ARGUMENT` | `bad_request:` | malformed or out-of-range argument (unknown car class, `ticks` > 1000, waiting while paused, bad rule): fix the request |
+| `CONFLICT` | `conflict:` | a legal request in the wrong state: unaffordable, order does not fit, tier not eligible, **a mechanic that is still locked** (`... is not unlocked yet`, buy the tier that unlocks it first, see `tiers[].unlocks`), already done. Replan, do not retry unchanged |
+| `LIMIT_REACHED` | `limit_reached:` | more than 64 queued steps for one car, or a full dispatcher rule list |
+| `FORBIDDEN` | `forbidden:` | missing or wrong `ownerToken` and not the owning account |
+| `UNAUTHENTICATED` | — | the operation needs a signed-in account (city authoring, `mine: true`, claiming) |
+| `GAME_OVER` | `game_over:` | the run has ended (bankrupt or retired). Every mutation except reads fails with it; never retry, start a new session |
+| `INTERNAL` | — | server fault; retry later |
+
+`deliveryWaitUntil` on a paused session fails `INVALID_ARGUMENT` instead of hanging;
+treat it as "set a speed first, then replan", not as a failure of the run.
+
+## Scoring and leaderboard
+
+`session.score` is live while the run is going and `finalScore` is null until the
+run ends (`deliveryRetire` or bankruptcy), after which `score == finalScore` for
+good:
+
+```
+score = tier×1000 + floor(max(0, money − startingMoney + fleetSaleValue)/100)
+        + round(onTimeRate×100)×10
+```
+
+`fleetSaleValue` is the resale value of the cars you bought (starter and granted
+cars are worth nothing), `startingMoney` is on the snapshot, and the rate is zero
+until the first terminal outcome. Same `seed` + same city means the same world, so
+compare runs only within one city, one mode and, ideally, one seed.
+
+```graphql
+query {
+  delivery {
+    leaderboard(cityId: "city", mode: STANDARD, limit: 10) {
+      rank sessionId displayName accountName seed tier score endReason endTick createdAt
+    }
+  }
+}
+```
+
+The board is public (no token). It lists finished runs only by default
+(`finishedOnly: true`; pass `false` to include live runs at their current score),
+ordered by score descending, then creation time, then session id. `limit`
+defaults to 20 and is capped at 100. `seed` filters to one exact seed and is an Int
+holding the signed 64-bit pattern of the seed; row `seed` values are exact unsigned
+decimal strings. It reads the saved projection, so a just-finished run can appear
+one save later. Watch any row's `sessionId` with `session` or the replay page.
+
 ## City authoring (optional)
 
 Authenticated players can create drafts; publication runs the full startup
@@ -728,13 +907,24 @@ mutation {
 }
 ```
 
+Edit a city (it returns to DRAFT and must be published again) and remove it
+(sessions already started keep their snapshot):
+
+```graphql
+mutation {
+  d: deliveryUpdateCity(id: "my-city", config: "<raw city JSON>") { id name status }
+  e: deliveryDeleteCity(id: "my-city")
+}
+```
+
 `cityConfig(id)` returns the decoded, defaulted authoring document. Builtin
 cities and ownerless legacy cities need `X-Admin-Key` for writes; community
 drafts need their owner. Sessions already started keep their city snapshot.
 
 ## Goal
 
-Keep the fleet moving: assign each live order to a car that can carry it, drive
-to the kitchen and then the customer, watch the deadline, and charge or tow when
-needed. Report the final tick, money, reputation, deliveries, late deliveries and
-expired orders. Do not delete the save or guess other sessions' ids.
+Maximise score: climb tiers before the council forces them, keep every order you
+accept on time (decline the ones you cannot serve), keep runway above a month, and
+end the run with `deliveryRetire` while it is still a good one. Report the final
+tick, tier, score, money, deliveries, late deliveries, expired and declined
+orders. Do not delete the save or guess other sessions' ids.

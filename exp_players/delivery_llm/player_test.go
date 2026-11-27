@@ -626,3 +626,79 @@ func TestMovingPartlyDeliveredBatchDoesNotReleaseRemainder(t *testing.T) {
 		t.Fatalf("bound batch should be refused without releasing cargo: %+v, %+v", results, changed)
 	}
 }
+
+// Triage fields exist only when the turn offers something to name, and an id
+// outside that list is dropped like every other action.
+func TestParsePlanFiltersDeclineWinBackAndContracts(t *testing.T) {
+	s := corridor([]Car{scooter("car_a", 0)}, []Order{
+		{ID: "ord_1", State: "PENDING", PayMultiplier: 1},
+		{ID: "ord_2", State: "ASSIGNED", AssignedCar: "car_a", PayMultiplier: 1},
+		{ID: "ord_3", State: "PICKED_UP", AssignedCar: "car_a", PayMultiplier: 1},
+	})
+	s.Tick = 100
+	s.Customers = []Point{{ID: "cust_a", Name: "A", Churned: true}}
+	s.ContractOffers = []Contract{
+		{ID: "off_now", OfferUntilTick: 200},
+		{ID: "off_past", OfferUntilTick: 50},
+	}
+	sp := newPlanSpec(s, &Menu{})
+	schema, _ := sp.schema()
+	props := schema["properties"].(map[string]any)
+	for _, k := range []string{"decline", "win_back", "accept_contract", "retire"} {
+		if _, ok := props[k]; !ok {
+			t.Fatalf("%q missing from the schema", k)
+		}
+	}
+	p, dropped, err := parsePlan(`{"decline":["ord_1","ord_2","ord_3","ord_x"],"win_back":["cust_a","cust_x"],"accept_contract":["off_now","off_past"],"retire":true,"wake_in_ticks":10}`, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(p.Decline, p.WinBack, p.AcceptContract) != "[ord_1 ord_2] [cust_a] [off_now]" || !p.Retire {
+		t.Fatalf("decline=%v winback=%v contracts=%v retire=%v", p.Decline, p.WinBack, p.AcceptContract, p.Retire)
+	}
+	if len(dropped) != 4 {
+		t.Fatalf("dropped %d: %q", len(dropped), dropped)
+	}
+}
+
+// A decline settles the batch once, not once per member, and retire is the
+// last action so the score it banks includes this turn's work.
+func TestExecuteDeclinesBatchOnceThenRetires(t *testing.T) {
+	batch := "batch_a"
+	s := corridor([]Car{scooter("car_a", 0)}, []Order{
+		{ID: "b1", Kind: "BATCH", BatchID: &batch, Quantity: 1, State: "PENDING", PayMultiplier: 1},
+		{ID: "b2", Kind: "BATCH", BatchID: &batch, Quantity: 1, State: "PENDING", PayMultiplier: 1},
+	})
+	snap, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var body struct {
+			Query     string         `json:"query"`
+			Variables map[string]any `json:"variables"`
+		}
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		switch {
+		case strings.Contains(body.Query, "deliveryDeclineOrder("):
+			calls = append(calls, "decline:"+fmt.Sprint(body.Variables["order"]))
+			_, _ = w.Write([]byte(`{"data":{"deliveryDeclineOrder":{"tick":100}}}`))
+		case strings.Contains(body.Query, "deliveryRetire("):
+			calls = append(calls, "retire")
+			_, _ = w.Write([]byte(`{"data":{"deliveryRetire":{"tick":100,"runOver":true,"finalScore":42}}}`))
+		case strings.Contains(body.Query, "session(id:"):
+			_, _ = w.Write([]byte(`{"data":{"delivery":{"session":` + string(snap) + `}}}`))
+		default:
+			t.Errorf("unexpected request: %s", body.Query)
+			_, _ = w.Write([]byte(`{"data":{}}`))
+		}
+	}))
+	defer srv.Close()
+	results, _, _ := Execute(context.Background(), NewClient(srv.URL, "session", "owner"), s, Plan{Decline: []string{"b1", "b2"}, Retire: true}, nil)
+	if fmt.Sprint(calls) != "[decline:b1 retire]" {
+		t.Fatalf("calls=%v results=%+v", calls, results)
+	}
+}

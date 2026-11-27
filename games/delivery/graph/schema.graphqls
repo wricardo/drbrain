@@ -106,6 +106,52 @@ type Health {
 	status: String!
 }
 """
+One saved run in a city/mode competition. Ranks are unique positions ordered by
+score descending, then creation time and session id ascending.
+"""
+type LeaderboardRow {
+	"""
+	One-based position within the requested competition.
+	"""
+	rank: Int!
+	"""
+	Session to watch or replay.
+	"""
+	sessionId: ID!
+	"""
+	Player-chosen run name; empty when unnamed.
+	"""
+	displayName: String!
+	"""
+	Public account display name; null for guests and private profiles.
+	"""
+	accountName: String
+	"""
+	Original uint64 seed as an exact unsigned decimal string.
+	"""
+	seed: String!
+	"""
+	Highest reached tier.
+	"""
+	tier: Int!
+	"""
+	Frozen final score, or current score when unfinished runs are included.
+	"""
+	score: Int!
+	"""
+	How the run ended; empty while running.
+	"""
+	endReason: String!
+	"""
+	End tick, including zero; null while running.
+	"""
+	endTick: Int
+	"""
+	When this session was created (UTC).
+	"""
+	createdAt: Time!
+}
+"""
 One row in a save picker. Counters come from the stored metadata, so listing
 does not decode every session payload.
 """
@@ -354,7 +400,106 @@ type DispatchRule {
 """
 The full client view of a session at one tick.
 """
+type BuildQuote {
+	price: Int!
+	valid: Boolean!
+	reason: String!
+}
+type Position {
+	x: Int!
+	y: Int!
+}
+enum BuildKind {
+	CHARGER
+	ROAD
+	BRIDGE
+	DEPOT
+	CHARGING_HUB
+}
+type Build {
+	kind: BuildKind!
+	x: Int!
+	y: Int!
+	tick: Int!
+	id: String!
+	capacity: Int!
+	rate: Int!
+	pricePerTick: Int
+}
+type Disruption {
+	id: String!
+	kind: String!
+	announceTick: Int!
+	startTick: Int!
+	endTick: Int!
+	tiles: [Position!]!
+	district: String!
+	kitchenID: String!
+}
+type ContractOffer {
+	id: String!
+	kind: String!
+	month: Int!
+	startTick: Int!
+	endTick: Int!
+	offerUntilTick: Int!
+	district: String!
+	kitchenID: String!
+	target: Int!
+	minOnTimeRate: Float!
+	bonus: Int!
+	penalty: Int!
+	penaltyEach: Int!
+}
+type Contract {
+	id: String!
+	kind: String!
+	month: Int!
+	startTick: Int!
+	endTick: Int!
+	offerUntilTick: Int!
+	district: String!
+	kitchenID: String!
+	target: Int!
+	minOnTimeRate: Float!
+	bonus: Int!
+	penalty: Int!
+	penaltyEach: Int!
+	acceptedTick: Int!
+	delivered: Int!
+	onTime: Int!
+	outcomes: Int!
+	failures: Int!
+	settled: Boolean!
+	succeeded: Boolean!
+	settledTick: Int!
+}
+type InfrastructureView {
+	enabled: Boolean!
+	prices: InfrastructurePrices!
+	limits: InfrastructureLimits!
+	allowedKinds: [BuildKind!]!
+}
+type InfrastructurePrices {
+	charger: Int!
+	roadGround: Int!
+	roadDemolish: Int!
+	bridge: Int!
+	depot: Int!
+	chargingHub: Int!
+}
+type InfrastructureLimits {
+	chargers: Int!
+	hubLevels: Int!
+}
 type Snapshot {
+	infrastructure: InfrastructureView!
+	forecast: [Disruption!]!
+	activeDisruptions: [Disruption!]!
+	contractOffers: [ContractOffer!]!
+	activeContracts: [Contract!]!
+	contractHistory: [Contract!]!
+	builds: [Build!]!
 	"""
 	Session id.
 	"""
@@ -530,10 +675,6 @@ type Snapshot {
 	events query can say so.
 	"""
 	eventCapacity: Int!
-	"""
-	Street works currently closing part of the map.
-	"""
-	closures: [ClosureView!]!
 }
 """
 Rolling service quality for one district; pay is independent of global reputation.
@@ -813,14 +954,6 @@ type ChargingView {
 	Default dollars for one full tick at a standalone charger. Zero is free.
 	"""
 	chargerPricePerTick: Int!
-	"""
-	Dollars buyCharger charges to place one charger. Zero is free.
-	"""
-	chargerPurchasePrice: Int!
-	"""
-	How many chargers may be bought in this city. Zero disables buying.
-	"""
-	maxPurchasedChargers: Int!
 }
 """
 The outcome of validateCity: valid means the JSON parses into a city; publishable means the
@@ -1509,6 +1642,14 @@ enum CashKind {
 	"""
 	ORDER_FINE
 	"""
+	Bonus paid when a monthly contract is met.
+	"""
+	CONTRACT_BONUS
+	"""
+	Penalty charged when a monthly contract fails.
+	"""
+	CONTRACT_PENALTY
+	"""
 	Daily driver wages.
 	"""
 	WAGE
@@ -1774,9 +1915,10 @@ type TickSnapshot {
 	"""
 	city: CityView!
 	"""
-	Street works active at this tick.
+	Forecast and active disruptions derived for this recorded tick.
 	"""
-	closures: [ClosureView!]!
+	forecast: [Disruption!]!
+	activeDisruptions: [Disruption!]!
 }
 """
 One car inside a recorded frame.
@@ -2215,6 +2357,7 @@ Delivery reads: cities, saves, live snapshots, event deltas and money history.
 Reads are public; mutations are creator-only.
 """
 type Query {
+	buildQuote(id: ID!, kind: BuildKind!, x: Int!, y: Int!): BuildQuote!
 	"""
 	Liveness probe.
 	"""
@@ -2268,6 +2411,38 @@ type Query {
 		"""
 		mine: Boolean
 	): [SessionSummary!]!
+	"""
+	Public saved-run standings for one city and mode, ordered by score descending,
+	creation time ascending, then session id ascending. Reads the save projection,
+	which can lag the live run until its next successful save. Private draft cities
+	are visible only to their owner. No owner token is required.
+	"""
+	leaderboard(
+		"""
+		City catalogue id.
+		"""
+		cityId: ID!
+
+		"""
+		Competition mode; defaults to STANDARD.
+		"""
+		mode: Mode = STANDARD
+
+		"""
+		Optional exact seed, transported as a signed 64-bit bit pattern.
+		"""
+		seed: Int
+
+		"""
+		Include only retired or bankrupt runs; defaults to true.
+		"""
+		finishedOnly: Boolean = true
+
+		"""
+		Positive row count, default 20, capped at 100.
+		"""
+		limit: Int = 20
+	): [LeaderboardRow!]!
 	"""
 	One analytics series at each tick, read from the indexed delivery history
 	projection. MONEY and REPUTATION keep the last balance in each tick bucket;
@@ -2475,14 +2650,8 @@ type Mutation {
 	Buy a vehicle at a depot. Creator-only, as moveCar.
 	"""
 	buyCar(id: ID!, className: String!, depotId: String! = "d_main", ownerToken: String): Snapshot!
-	"""
-	Buy a standalone charger and build it on tile (x, y) in one step. The tile
-	must be a revealed open road or ground tile, free of buildings and cars, and
-	reachable from a depot. Price and limit come from the city config
-	(charging.charger_purchase_price, charging.max_purchased_chargers; 0 max disables). Creator-only, as
-	moveCar.
-	"""
-	buyCharger(id: ID!, x: Int!, y: Int!, ownerToken: String): Snapshot!
+	build(id: ID!, kind: BuildKind!, x: Int!, y: Int!, ownerToken: String): Snapshot!
+	acceptContract(id: ID!, offerID: ID!, ownerToken: String): Snapshot!
 	"""
 	Sell a vehicle and bank 70% of what it originally cost. Any open charging
 	bill is settled first. Refused while the car is carrying cargo or has an order

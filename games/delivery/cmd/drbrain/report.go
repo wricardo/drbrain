@@ -49,6 +49,15 @@ type windowStats struct {
 
 	PeakOnTimeRate   float64 `json:"peak_on_time_rate"`
 	TroughOnTimeRate float64 `json:"trough_on_time_rate"`
+	// Outcome counts behind the two rates, so a consumer can weight windows
+	// instead of averaging rates over windows that saw few or no outcomes. The
+	// declined counts let a consumer leave the player's own triage choices out of
+	// the rate (declines land a few ticks after the order spawned, so they say
+	// little about whether a rush hour overloaded the fleet).
+	PeakOutcomes   int `json:"peak_outcomes"`
+	TroughOutcomes int `json:"trough_outcomes"`
+	PeakDeclined   int `json:"peak_declined"`
+	TroughDeclined int `json:"trough_declined"`
 }
 
 // runReport is one seed's windows plus run-level fields.
@@ -97,7 +106,7 @@ type reporter struct {
 	trough   outcomeCounts
 }
 
-type outcomeCounts struct{ onTime, total int }
+type outcomeCounts struct{ onTime, total, declined int }
 
 func (c outcomeCounts) rate() float64 {
 	if c.total == 0 {
@@ -133,6 +142,9 @@ func (r *reporter) recordOutcome(out engine.Outcome) {
 	counts.total++
 	if out == engine.OutcomeOnTime {
 		counts.onTime++
+	}
+	if out == engine.OutcomeDeclined {
+		counts.declined++
 	}
 }
 
@@ -185,6 +197,8 @@ func (r *reporter) close() {
 	ws.PressureEnd = pressureOf(w)
 	ws.PeakOnTimeRate = r.peak.rate()
 	ws.TroughOnTimeRate = r.trough.rate()
+	ws.PeakOutcomes, ws.TroughOutcomes = r.peak.total, r.trough.total
+	ws.PeakDeclined, ws.TroughDeclined = r.peak.declined, r.trough.declined
 
 	r.windows = append(r.windows, ws)
 	r.start, r.mark, r.cashIdx = w.Tick, now, len(l.Cash)
@@ -396,8 +410,16 @@ func driverTick(name string, w *engine.World, cfg *engine.CityConfig) (func(), e
 	return nil, fmt.Errorf("-driver must be sim or perfect, got %q", name)
 }
 
-// runEscalationSeed plays one seed to completion on its own World.
-func runEscalationSeed(driver, path string, seed uint64, ticks int) (runReport, error) {
+// runEscalationSeed plays one seed until its run ends (bankruptcy) or ticks
+// run out, on its own World.
+func runEscalationSeed(driver, path string, seed uint64, ticks int) (rr runReport, err error) {
+	// A driver panic must fail the caller with the seed named, not kill the
+	// goroutine pool (and with it every other seed's evidence).
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("driver panic: %v", p)
+		}
+	}()
 	city, cfg, err := engine.CityFromFile(path)
 	if err != nil {
 		return runReport{}, err
@@ -414,8 +436,36 @@ func runEscalationSeed(driver, path string, seed uint64, ticks int) (runReport, 
 	for range ticks {
 		tick()
 		rep.observe()
+		if w.RunOver {
+			break
+		}
 	}
 	return rep.run(driver, cfg.Name, seed, ticks), nil
+}
+
+// runEscalationSeeds plays every seed with at most parallel running at once
+// and returns the reports in seed order.
+func runEscalationSeeds(driver, path string, seeds []uint64, ticks, parallel int) ([]runReport, error) {
+	runs := make([]runReport, len(seeds))
+	errs := make([]error, len(seeds))
+	sem := make(chan struct{}, parallel)
+	var wg sync.WaitGroup
+	for i, seed := range seeds {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			runs[i], errs[i] = runEscalationSeed(driver, path, seed, ticks)
+		}()
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			return nil, fmt.Errorf("seed %d: %w", seeds[i], err)
+		}
+	}
+	return runs, nil
 }
 
 type escalationOptions struct {
@@ -458,25 +508,10 @@ func cmdEscalation(args []string) int {
 		return 2
 	}
 
-	runs := make([]runReport, len(seeds))
-	errs := make([]error, len(seeds))
-	sem := make(chan struct{}, opts.parallel)
-	var wg sync.WaitGroup
-	for i, seed := range seeds {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func() {
-			defer wg.Done()
-			defer func() { <-sem }()
-			runs[i], errs[i] = runEscalationSeed(opts.driver, opts.path, seed, opts.ticks)
-		}()
-	}
-	wg.Wait()
-	for i, err := range errs {
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "error: seed %d: %v\n", seeds[i], err)
-			return 1
-		}
+	runs, err := runEscalationSeeds(opts.driver, opts.path, seeds, opts.ticks, opts.parallel)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
 	}
 
 	doc := escalationReport{Runs: runs, Aggregate: aggregate(runs)}

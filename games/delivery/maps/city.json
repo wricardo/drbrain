@@ -1,49 +1,27 @@
 {
   "schema_version": 11,
   "name": "DrBrain City",
-  "width": 22,
-  "height": 22,
+  "width": 34,
+  "height": 25,
   "tick_ms": 600,
   "ground_extra_step_cost": 1,
   "ticks_per_month": 600,
   "max_events": 500,
   "max_reputation": 5.0,
   "autosave_ticks": 60,
-  "starting_money": 0,
+  "starting_money": 100,
   "legend": {
     "W": "water",
     "B": "building",
     "R": "road",
+    "L": "lane",
     "G": "ground",
     "D": "depot",
     "C": "charger",
     "K": "kitchen",
     "H": "house"
   },
-  "layout": [
-    "RRRRRRRRRRRRRWWRRRHRRR",
-    "RBBRBBRBBRBBRWWRBBRBBR",
-    "RBBRBBRBBRBBRWWRBBRBBR",
-    "RRRDRRKRRRRRRWWRRRRRRH",
-    "RBBRBBRBBRBBRWWRBBRBBR",
-    "RBBRBBRBBRBBRWWRBBRBBR",
-    "RRRHRRRRRHRRHWWRRRKRRC",
-    "RBBRBBRBBRBBRWWRBBRBBR",
-    "RBBRBBRBBRBBRWWRBBRBBR",
-    "RRRRRRRRRCRRRWWRRRRRRR",
-    "RBBRBBRBBRBBRWWRBBRBBR",
-    "RBBRBBRBBRBBRWWRBBRBBR",
-    "RRRRRRRRRRRRRWWRRRRRRR",
-    "RBBGBBGBBRBBRWWWWWWWWW",
-    "RBBGBBGBBRBBRWWWWWWWWW",
-    "RRRRRRRRRRRRRWWWWWWWWW",
-    "RBBRBBRBBRBBRWWWWWWWWW",
-    "RBBRBBRBBRBBRWWWWWWWWW",
-    "RRRHRRKRRHRRRWWWWWWWWW",
-    "RBBRBBRBBRBBRWWWWWWWWW",
-    "RBBRBBRBBRBBRWWWWWWWWW",
-    "RRRRRRRRRRRRRWWWWWWWWW"
-  ],
+  "layout": ["RRRRRRRRRRRRRWWRRRRRRRRRRRRRRRRRRR", "RBBRBBRBBRBBRWWRBBRBBRBBRBBRBBRBBR", "RBBRBBRKBRBBRWWRBBRBBRBBRBBRBBRBBR", "RRRDRRRRRRRRRWWRRRRRRRRRRRRRRRRRRR", "RBBRBBRBBRBBRWWRBBRBBRBBRLLRLLRLLR", "RBBRBBRBHRBBRWWRBBRBBRBBRBBRBBRBBR", "RRRRRRRRRRRRRWWRRRRRRRRRRRRRRRRRRR", "RHBRBBRBBRBBRWWRBBRBBRBBRBBRBBRBBR", "RBBRBBRBBRBBRWWRBBRBBRBBRBBRBBRBBR", "RRRRRRRRRRRRRWWRRRRRRRRRRRRRRRRRRR", "RBBRBBRBBRBBRWWRBBRBBRBBRBBRBBRBBR", "RBBRBBRBBRBBRWWRBBRBBRBBRBBRBBRBBR", "RRRRRRRRRRRRRWWRRRRRRRRRRRRRRRRRRR", "RBBRBBRBBRBBRWWRBBRBBRBBRBBRBBRBBR", "RBBRBBRBBRBBRWWRBBRBBRBBRBBRBBRBBR", "RRRRRRRRRRRRRWWRRRRRRRRRRRRRRRRRRR", "RBBRBBRBBRBBRWWRBBRBBRBBRBBRBBRBBR", "RBBRBBRBBRBBRWWRBBRBBRBBRBBRBBRBBR", "RRRRRRRRRRRRRWWRRRRRRRRRRRRRRRRRRR", "RBBRBBRBBRBBRWWRBBRBBRBBRBBRGGRGGR", "RBBRBBRBBRBBRWWRBBRBBRBBRBBRGGRGGR", "RRRRRRRRRRRRRWWRRRRRRRRRRRRRRRRRRR", "RBBRBBRBBRBBRWWRBBRBBRBBRBBRBBRBBR", "RBBRBBRBBRBBRWWRBBRBBRBBRBBRBBRBBR", "RRRRRRRRRRRRRWWRRRRRRRRRRRRRRRRRRR"],
   "items": {
     "pizza": "Pizza",
     "sushi": "Sushi",
@@ -54,34 +32,15 @@
       "id": "k_pizza",
       "name": "Pizza Palace",
       "pos": {
-        "x": 6,
-        "y": 3
+        "x": 7,
+        "y": 2
       },
-      "menu": [
-        "pizza"
-      ]
-    },
-    {
-      "id": "k_sushi",
-      "name": "Harbour Fish Market",
-      "pos": {
-        "x": 18,
-        "y": 6
+      "menu": ["pizza"],
+      "prep_ticks": {
+        "pizza": 8
       },
-      "menu": [
-        "sushi"
-      ]
-    },
-    {
-      "id": "k_pharmacy",
-      "name": "Hilltop Pharmacy",
-      "pos": {
-        "x": 6,
-        "y": 18
-      },
-      "menu": [
-        "meds"
-      ]
+      "slots": 2,
+      "bays": 2
     }
   ],
   "customers": [
@@ -89,81 +48,23 @@
       "id": "c_anna",
       "name": "Anna's Flat",
       "pos": {
-        "x": 3,
-        "y": 6
+        "x": 1,
+        "y": 7
       },
-      "demands": [
-        "pizza"
-      ],
-      "order_interval_ticks": 40,
-      "jitter_ticks": 10
+      "demands": ["pizza"],
+      "order_interval_ticks": 55,
+      "jitter_ticks": 15
     },
     {
       "id": "c_ben",
       "name": "Ben's Workshop",
       "pos": {
-        "x": 12,
-        "y": 6
+        "x": 8,
+        "y": 5
       },
-      "demands": [
-        "pizza"
-      ],
-      "order_interval_ticks": 55,
-      "jitter_ticks": 15
-    },
-    {
-      "id": "c_docks",
-      "name": "Dockside Diner",
-      "pos": {
-        "x": 21,
-        "y": 3
-      },
-      "demands": [
-        "sushi"
-      ],
-      "order_interval_ticks": 60,
-      "jitter_ticks": 15
-    },
-    {
-      "id": "c_lighthouse",
-      "name": "Lighthouse Keep",
-      "pos": {
-        "x": 18,
-        "y": 0
-      },
-      "demands": [
-        "pizza",
-        "sushi"
-      ],
-      "order_interval_ticks": 70,
-      "jitter_ticks": 20
-    },
-    {
-      "id": "c_villa",
-      "name": "Hill Villa",
-      "pos": {
-        "x": 3,
-        "y": 18
-      },
-      "demands": [
-        "meds"
-      ],
+      "demands": ["pizza"],
       "order_interval_ticks": 65,
       "jitter_ticks": 15
-    },
-    {
-      "id": "c_observatory",
-      "name": "The Observatory",
-      "pos": {
-        "x": 9,
-        "y": 18
-      },
-      "demands": [
-        "meds",
-        "pizza"
-      ],
-      "order_interval_ticks": 75,
-      "jitter_ticks": 20
     }
   ],
   "depots": [
@@ -176,24 +77,7 @@
       "charge_slots": 4
     }
   ],
-  "chargers": [
-    {
-      "id": "ch_downtown",
-      "pos": {
-        "x": 9,
-        "y": 9
-      },
-      "capacity": 1
-    },
-    {
-      "id": "ch_harbour",
-      "pos": {
-        "x": 21,
-        "y": 6
-      },
-      "capacity": 1
-    }
-  ],
+  "chargers": [],
   "initial_cars": [
     {
       "class": "scooter",
@@ -210,8 +94,8 @@
       "max_battery": 24,
       "step_cost": 1,
       "price": 250,
-      "wage_per_day": 1,
-      "maintenance_per_day": 1,
+      "wage_per_day": 8,
+      "maintenance_per_day": 2,
       "aging_steps": 5000
     },
     "van": {
@@ -219,8 +103,9 @@
       "max_battery": 36,
       "step_cost": 1,
       "price": 600,
-      "wage_per_day": 6,
-      "maintenance_per_day": 1,
+      "requires_grant": true,
+      "wage_per_day": 72,
+      "maintenance_per_day": 16,
       "aging_steps": 5000
     },
     "truck": {
@@ -228,81 +113,229 @@
       "max_battery": 48,
       "step_cost": 1,
       "price": 2100,
-      "wage_per_day": 10,
-      "maintenance_per_day": 2,
-      "aging_steps": 5000
+      "requires_grant": true,
+      "wage_per_day": 180,
+      "maintenance_per_day": 40,
+      "aging_steps": 5000,
+      "restricted_terrain": ["ground"],
+      "peak_banned_districts": ["downtown"]
+    },
+    "cargo_bike": {
+      "capacity": 10,
+      "max_battery": 30,
+      "step_cost": 1,
+      "price": 450,
+      "requires_grant": true,
+      "wage_per_day": 5,
+      "maintenance_per_day": 1,
+      "aging_steps": 5000,
+      "lane_access": true,
+      "ignores_closures": true
     }
   },
   "districts": {
-    "downtown": {
-      "description": "Where you start: depot, Pizza Palace and two regulars.",
+    "oldtown": {
+      "description": "Where you start: the depot, Pizza Palace and two regulars.",
       "hidden": false,
-      "rects": [
-        [
-          0,
-          0,
-          12,
-          14
-        ]
-      ]
+      "rects": [[0, 0, 9, 9]]
+    },
+    "riverside": {
+      "description": "The riverside south of the depot: long routes that outrun one battery.",
+      "hidden": true,
+      "rects": [[0, 10, 14, 18]]
     },
     "harbour": {
-      "description": "Across the canal. Closed until the East Bridge is built.",
+      "description": "Across the canal, closed until the bridge is built.",
       "hidden": true,
-      "rects": [
-        [
-          15,
-          0,
-          21,
-          12
-        ]
-      ]
+      "rects": [[10, 0, 24, 9]]
+    },
+    "market": {
+      "description": "The market quarter on the east bank.",
+      "hidden": true,
+      "rects": [[15, 10, 24, 18]]
+    },
+    "foodcourt": {
+      "description": "A food court with two busy kitchens.",
+      "hidden": true,
+      "rects": [[0, 19, 14, 24]]
+    },
+    "downtown": {
+      "description": "Offices and a mall: peak truck ban and bike lanes.",
+      "hidden": true,
+      "rects": [[25, 0, 33, 9]]
+    },
+    "business": {
+      "description": "The business district, where rush hour bites.",
+      "hidden": true,
+      "rects": [[25, 10, 33, 16]]
+    },
+    "industrial": {
+      "description": "Warehouses and the freight yard.",
+      "hidden": true,
+      "rects": [[15, 19, 24, 24]]
     },
     "hills": {
-      "description": "The southern rise. Long routes, richer customers.",
+      "description": "The southern hills: rough ground and storms.",
       "hidden": true,
-      "rects": [
-        [
-          0,
-          15,
-          12,
-          21
-        ]
-      ]
+      "rects": [[25, 17, 33, 24]]
     }
   },
   "pressure": {
-    "alpha_per_month": 0.25,
+    "alpha_per_month": 0.2,
     "max_spawns_per_tick": 3,
     "curves": {
-      "target_per_customer": {"base": 0.6, "per_p": 0.04, "min": 0.6, "max": 3},
-      "cooldown_scale": {"base": 1, "per_p": -0.045, "min": 0.01, "max": 1},
-      "deadline_slack": {"base": 3, "per_p": -0.1, "min": 2.6, "max": 3},
-      "reward_multiplier": {"base": 1, "per_p": 0.2, "min": 1, "max": 1.8},
-      "cost_multiplier": {"base": 1, "per_p": 0.06, "min": 1, "max": 5},
-      "disruption_rate": {"base": 1, "per_p": 0, "min": 1, "max": 1}
+      "target_per_customer": {
+        "base": 0.5,
+        "per_p": 0.05,
+        "min": 0.5,
+        "max": 2.0
+      },
+      "cooldown_scale": {
+        "base": 1.0,
+        "per_p": -0.04,
+        "min": 0.3,
+        "max": 1.0
+      },
+      "deadline_slack": {
+        "base": 3.2,
+        "per_p": -0.1,
+        "min": 1.6,
+        "max": 3.2
+      },
+      "reward_multiplier": {
+        "base": 1,
+        "per_p": 0.07,
+        "min": 1,
+        "max": 3
+      },
+      "cost_multiplier": {
+        "base": 0.2,
+        "per_p": 0.65,
+        "min": 0.2,
+        "max": 8
+      },
+      "disruption_rate": {
+        "base": 0,
+        "per_p": 0.06,
+        "min": 0,
+        "max": 3
+      }
     }
   },
   "order_kinds": {
     "standard": {
-      "weight": {"base": 40, "per_p": 0, "min": 40, "max": 40},
-      "min_size": 1, "max_size": 3, "deadline_mult": 1, "pay_mult": 1
+      "weight": {
+        "base": 40,
+        "per_p": 0,
+        "min": 40,
+        "max": 40
+      },
+      "min_size": 1,
+      "max_size": 3,
+      "deadline_mult": 1,
+      "pay_mult": 1
     },
     "bulk": {
       "mechanic": "bulk",
-      "weight": {"base": -30, "per_p": 28.57142857142857, "min": 0, "max": 90},
-      "min_size": 5, "max_size": 40,
-      "size_by_p": {"base": 1.851851851851853, "per_p": 7.7601410934744255, "min": 10, "max": 34.44444444444444},
-      "deadline_mult": 1, "pay_mult": 1
+      "weight": {
+        "base": -20,
+        "per_p": 8,
+        "min": 0,
+        "max": 40
+      },
+      "min_size": 5,
+      "max_size": 40,
+      "size_by_p": {
+        "base": 5,
+        "per_p": 3,
+        "min": 8,
+        "max": 40
+      },
+      "deadline_mult": 1.1,
+      "pay_mult": 1
+    },
+    "express": {
+      "mechanic": "express",
+      "weight": {
+        "base": -3.2,
+        "per_p": 2.6,
+        "min": 0,
+        "max": 18
+      },
+      "min_size": 1,
+      "max_size": 3,
+      "deadline_mult": 0.2,
+      "pay_mult": 1.8,
+      "min_district_rate": 0.5,
+      "late_penalty_extra": 4
+    },
+    "cold": {
+      "mechanic": "cold_chain",
+      "weight": {
+        "base": -10,
+        "per_p": 1.5,
+        "min": 0,
+        "max": 8
+      },
+      "min_size": 1,
+      "max_size": 3,
+      "deadline_mult": 1,
+      "pay_mult": 1.6,
+      "max_cargo_ticks": 25
+    },
+    "scheduled": {
+      "mechanic": "scheduled",
+      "weight": {
+        "base": -10,
+        "per_p": 1.5,
+        "min": 0,
+        "max": 8
+      },
+      "min_size": 1,
+      "max_size": 4,
+      "deadline_mult": 1,
+      "pay_mult": 1.4,
+      "lead_min": 60,
+      "lead_max": 180,
+      "window_ticks": 60
+    },
+    "batch": {
+      "mechanic": "batch",
+      "weight": {
+        "base": -10,
+        "per_p": 1.5,
+        "min": 0,
+        "max": 8
+      },
+      "min_size": 1,
+      "max_size": 3,
+      "deadline_mult": 1.2,
+      "pay_mult": 1,
+      "drops_min": 3,
+      "drops_max": 5,
+      "bonus_share": 0.3
+    },
+    "vip": {
+      "mechanic": "vip",
+      "weight": {
+        "base": -10,
+        "per_p": 1.2,
+        "min": 0,
+        "max": 6
+      },
+      "min_size": 1,
+      "max_size": 3,
+      "deadline_mult": 0.8,
+      "pay_mult": 2.5,
+      "min_district_rate": 0.7,
+      "min_satisfaction": 70,
+      "on_time_bonus": 6,
+      "expire_penalty": 25,
+      "max_open": 2
     }
   },
   "orders": {
     "min_spawn_gap_ticks": 12,
-    "reward_base": {
-      "pizza": 40,
-      "sushi": 55,
-      "meds": 70
-    },
     "reward_bulk_base": 0.6,
     "reward_bulk_per_box": 0.4,
     "expire_fine_divisor": 4,
@@ -311,73 +344,347 @@
     "unreachable_leg_ticks": 20,
     "distance_bonus_per_tile": 3,
     "late_pay_multiplier": 0.6,
-    "force_first_order_at_tick": 0
+    "force_first_order_at_tick": 0,
+    "reward_base": {
+      "pizza": 40,
+      "sushi": 55,
+      "meds": 70
+    }
   },
   "charging": {
     "depot_rate": 6,
     "charger_rate": 2,
     "charger_price_per_tick": 1
   },
-  "infrastructure": {
-    "enabled": false,
-    "prices": {"charger": 150, "road_ground": 30, "road_demolish": 150, "bridge": 250, "depot": 1200, "charging_hub": 400},
-    "limits": {"chargers": 6, "hub_levels": 3}
-  },
   "economy": {
     "parked_wage_share": 0.25,
-    "depot_rent_per_month": 10,
-    "charger_rent_per_month": 5,
+    "depot_rent_per_month": 320,
+    "charger_rent_per_month": 100,
     "resale_share": 0.7,
     "resale_floor": 0.2,
     "resale_life_factor": 4,
     "billing_day_ticks": 120
   },
+  "credit": {
+    "credit_base": 400,
+    "credit_per_tier": 300,
+    "interest_rate": 0.06
+  },
   "fleet": {
     "tow_fee_per_tile": 2,
     "tow_fee_min": 25
   },
+  "reputation": {
+    "window": 24,
+    "global_window": 60,
+    "initial_rate": 0.85,
+    "pay_floor": 0.6,
+    "scores": {
+      "on_time": 1,
+      "late": 0.5,
+      "declined": 0.7,
+      "expired": 0,
+      "spoiled": 0
+    }
+  },
+  "satisfaction": {
+    "start": 60,
+    "on_time": 4,
+    "late": -6,
+    "expired": -15,
+    "declined": -5,
+    "spoiled": -15,
+    "drift_every_ticks": 120,
+    "frequency_at_zero": 1.6,
+    "frequency_at_100": 0.7,
+    "tip_max": 0.25,
+    "churn_below": 15,
+    "churn_ticks": 1200,
+    "return_satisfaction": 40,
+    "win_back_price": 150
+  },
+  "calendar": {
+    "day_ticks": 120,
+    "peak_threshold": 1.8,
+    "demand_curve": [[0, 0.39], [0.15, 0.49], [0.3, 2.83], [0.4, 0.78], [0.55, 0.88], [0.7, 3.02], [0.8, 0.78], [1, 0.39]]
+  },
+  "automation": {
+    "route_planner_price": 800,
+    "route_planner_per_day": 8,
+    "recharge_to": 0.9,
+    "idle_return_depot": true,
+    "charge_margin": 3,
+    "dispatcher_price": 2500,
+    "dispatcher_per_day": 25,
+    "max_rules": 12
+  },
   "disruptions": {
-    "announce_lead_ticks": 0,
-    "window_ticks": 900,
-    "closure": {"weight": 1, "duration_min": 260, "duration_max": 260, "from_tier": 1, "segment_tiles": 3, "max_concurrent": 1}
+    "announce_lead_ticks": 60,
+    "window_ticks": 600,
+    "closure": {
+      "weight": 1,
+      "duration_min": 160,
+      "duration_max": 260,
+      "from_tier": 9,
+      "segment_tiles": 3,
+      "max_concurrent": 1
+    },
+    "storm": {
+      "weight": 2,
+      "duration_min": 120,
+      "duration_max": 220,
+      "from_tier": 9,
+      "storm_step_add": 1,
+      "storm_drain_mult": 1.5,
+      "whole_map": false
+    },
+    "outage": {
+      "weight": 1,
+      "duration_min": 100,
+      "duration_max": 200,
+      "from_tier": 9
+    },
+    "festival": {
+      "weight": 1,
+      "duration_min": 180,
+      "duration_max": 300,
+      "from_tier": 10,
+      "festival_mult": 2,
+      "festival_express_add": 3
+    },
+    "strike": {
+      "weight": 1,
+      "duration_min": 120,
+      "duration_max": 240,
+      "from_tier": 10
+    }
+  },
+  "contracts": {
+    "offers_per_month": 3,
+    "offer_window_ticks": 240,
+    "max_active": 2,
+    "district_volume": {
+      "orders": {
+        "base": 6,
+        "per_p": 0.8,
+        "min": 6,
+        "max": 60
+      },
+      "min_on_time_rate": 0.9,
+      "bonus": {
+        "base": 300,
+        "per_p": 40,
+        "min": 300,
+        "max": 3000
+      },
+      "penalty": {
+        "base": 150,
+        "per_p": 20,
+        "min": 150,
+        "max": 1500
+      }
+    },
+    "kitchen_exclusive": {
+      "penalty_each": {
+        "base": 40,
+        "per_p": 6,
+        "min": 40,
+        "max": 600
+      }
+    },
+    "zero_expiry": {
+      "ticks": {
+        "base": 300,
+        "per_p": 0,
+        "min": 200,
+        "max": 340
+      },
+      "bonus": {
+        "base": 400,
+        "per_p": 60,
+        "min": 400,
+        "max": 4000
+      },
+      "penalty": {
+        "base": 200,
+        "per_p": 30,
+        "min": 200,
+        "max": 2000
+      }
+    }
+  },
+  "infrastructure": {
+    "enabled": true,
+    "prices": {
+      "charger": 150,
+      "road_ground": 40,
+      "road_demolish": 150,
+      "bridge": 300,
+      "depot": 1200,
+      "charging_hub": 400
+    },
+    "limits": {
+      "chargers": 6,
+      "hub_levels": 3
+    }
+  },
+  "procedural": {
+    "chunk_size": 11,
+    "chunks_per_tier": 1,
+    "license_base": 1200,
+    "license_growth": 2.5,
+    "min_ticks_in_tier": 1500,
+    "council_grace_ticks": 1500,
+    "forced_fee_share": 0.5,
+    "customers": {
+      "min": 1,
+      "max": 2,
+      "interval_min": 45,
+      "interval_max": 80,
+      "jitter": 15
+    },
+    "kitchens": {
+      "min": 1,
+      "max": 2,
+      "menu_min": 1,
+      "menu_max": 2
+    },
+    "chargers": {
+      "min": 1,
+      "max": 1
+    },
+    "water_from_tier": 15,
+    "max_attempts": 8
+  },
+  "ascension": {
+    "pool": [
+      {
+        "id": "tight_slack",
+        "title": "Tight deadlines",
+        "description": "Every promise window is 3% shorter.",
+        "curve": "deadline_slack",
+        "mult": 0.97
+      },
+      {
+        "id": "hungry_city",
+        "title": "Hungry city",
+        "description": "Customers keep a longer queue of orders open.",
+        "curve": "target_per_customer",
+        "mult": 1.0
+      },
+      {
+        "id": "impatient",
+        "title": "Impatient customers",
+        "description": "Customers reorder sooner.",
+        "curve": "cooldown_scale",
+        "mult": 0.96
+      },
+      {
+        "id": "thin_margins",
+        "title": "Thin margins",
+        "description": "Order pay rises more slowly.",
+        "curve": "reward_multiplier",
+        "mult": 0.95
+      },
+      {
+        "id": "cost_creep",
+        "title": "Cost creep",
+        "description": "Wages and upkeep climb 6%.",
+        "curve": "cost_multiplier",
+        "mult": 1.06
+      },
+      {
+        "id": "storm_season",
+        "title": "Storm season",
+        "description": "More disruptions are forecast each window.",
+        "curve": "disruption_rate",
+        "add": 0.15
+      },
+      {
+        "id": "rush_orders",
+        "title": "Rush orders",
+        "description": "Express orders become more common.",
+        "kind_weight": "express",
+        "add": 2
+      },
+      {
+        "id": "slow_ovens",
+        "title": "Slow kitchens",
+        "description": "Every dish takes two ticks longer.",
+        "kitchen_prep_add": 2
+      },
+      {
+        "id": "fickle",
+        "title": "Fickle customers",
+        "description": "Customers walk away earlier.",
+        "churn_below_add": 5
+      }
+    ]
   },
   "tiers": [
     {
       "id": "t00_start",
-      "title": "Start",
-      "description": "The city as it opens.",
+      "title": "Old Town",
+      "description": "One scooter, one pizza kitchen and two regulars. Assign an order to your scooter, drive to the kitchen to pick it up, then to the customer before the deadline.",
       "license_price": 0,
       "requires": {},
       "council_grace_ticks": 0,
       "forced_fee_share": 0,
       "effects": [],
-      "unlocks": [
-        "charging_purchase",
-        "economy",
-        "disruptions"
-      ]
+      "unlocks": ["economy", "credit"]
     },
     {
-      "id": "g01_corner_charger",
-      "title": "Corner Charger",
-      "description": "The city installs a charger a block north of the depot, and the corner cafe opens.",
-      "license_price": 0,
+      "id": "t01_riverside",
+      "title": "River Charge",
+      "description": "The riverside opens and its routes outrun a scooter's battery. Refill at the depot or a charger, and only take one more job if the battery can still carry you home.",
+      "license_price": 150,
       "requires": {
-        "min_tick": 179
+        "min_tick": 240,
+        "min_deliveries": 5
       },
-      "council_grace_ticks": 1,
-      "forced_fee_share": 0,
+      "council_grace_ticks": 1800,
+      "forced_fee_share": 0.5,
       "effects": [
         {
-          "type": "add_charger",
+          "type": "reveal_district",
+          "district": "riverside"
+        },
+        {
+          "type": "pave_road",
+          "tiles": [
+            {
+              "x": 4,
+              "y": 14,
+              "terrain": "kitchen"
+            },
+            {
+              "x": 11,
+              "y": 16,
+              "terrain": "house"
+            },
+            {
+              "x": 1,
+              "y": 16,
+              "terrain": "house"
+            }
+          ]
+        },
+        {
+          "type": "add_kitchen",
           "entities": [
             {
-              "id": "ch_corner",
+              "id": "k_pharmacy",
+              "name": "Riverside Pharmacy",
               "pos": {
-                "x": 3,
-                "y": 0
+                "x": 4,
+                "y": 14
               },
-              "capacity": 1
+              "menu": ["meds"],
+              "prep_ticks": {
+                "meds": 5
+              },
+              "slots": 2,
+              "bays": 2
             }
           ]
         },
@@ -385,34 +692,62 @@
           "type": "add_customer",
           "entities": [
             {
-              "id": "c_corner",
-              "name": "Corner Cafe",
+              "id": "c_ferry",
+              "name": "Ferry Landing",
               "pos": {
-                "x": 9,
-                "y": 6
+                "x": 11,
+                "y": 16
               },
-              "demands": [
-                "pizza"
-              ],
-              "order_interval_ticks": 50,
-              "jitter_ticks": 10
+              "demands": ["pizza", "meds"],
+              "order_interval_ticks": 60,
+              "jitter_ticks": 15
+            },
+            {
+              "id": "c_garden",
+              "name": "Garden Flats",
+              "pos": {
+                "x": 1,
+                "y": 16
+              },
+              "demands": ["meds"],
+              "order_interval_ticks": 65,
+              "jitter_ticks": 15
+            }
+          ]
+        },
+        {
+          "type": "add_charger",
+          "entities": [
+            {
+              "id": "ch_riverside",
+              "pos": {
+                "x": 7,
+                "y": 13
+              },
+              "capacity": 1
             }
           ]
         }
       ],
-      "unlocks": ["bulk"]
+      "unlocks": ["charging_purchase"]
     },
     {
-      "id": "g02_harbour_gate",
+      "id": "t02_harbour",
       "title": "Harbour Gate",
-      "description": "The canal is bridged and the harbour opens with its two regulars and a charger.",
-      "license_price": 0,
+      "description": "A bridge opens the harbour. You may now decline orders you cannot serve well, customers remember how you treat them, each district keeps its own service record, and a route planner licence can drive scooters for you.",
+      "license_price": 500,
       "requires": {
-        "min_tick": 419
+        "min_tick": 700,
+        "min_deliveries": 20,
+        "min_reputation": 3
       },
-      "council_grace_ticks": 1,
-      "forced_fee_share": 0,
+      "council_grace_ticks": 2400,
+      "forced_fee_share": 0.5,
       "effects": [
+        {
+          "type": "reveal_district",
+          "district": "harbour"
+        },
         {
           "type": "build_bridge",
           "tiles": [
@@ -429,68 +764,27 @@
           ]
         },
         {
-          "type": "reveal_district",
-          "district": "harbour"
-        },
-        {
-          "type": "add_charger",
-          "entities": [
-            {
-              "id": "ch_bridgehead",
-              "pos": {
-                "x": 12,
-                "y": 3
-              },
-              "capacity": 1
-            }
-          ]
-        }
-      ],
-      "unlocks": []
-    },
-    {
-      "id": "g03_market_flats",
-      "title": "Market Flats",
-      "description": "The dirt track is paved, and a new harbour block opens with the Dock Diner.",
-      "license_price": 0,
-      "requires": {
-        "min_tick": 719
-      },
-      "council_grace_ticks": 1,
-      "forced_fee_share": 0,
-      "effects": [
-        {
           "type": "pave_road",
           "tiles": [
             {
-              "x": 3,
-              "y": 13,
-              "terrain": "road"
+              "x": 19,
+              "y": 5,
+              "terrain": "kitchen"
             },
             {
-              "x": 3,
-              "y": 14,
-              "terrain": "road"
-            },
-            {
-              "x": 6,
-              "y": 13,
-              "terrain": "road"
-            },
-            {
-              "x": 6,
-              "y": 14,
-              "terrain": "road"
-            },
-            {
-              "x": 15,
-              "y": 3,
+              "x": 23,
+              "y": 2,
               "terrain": "house"
             },
             {
-              "x": 15,
-              "y": 6,
-              "terrain": "kitchen"
+              "x": 20,
+              "y": 1,
+              "terrain": "house"
+            },
+            {
+              "x": 11,
+              "y": 7,
+              "terrain": "house"
             }
           ]
         },
@@ -498,15 +792,18 @@
           "type": "add_kitchen",
           "entities": [
             {
-              "id": "k_dock",
-              "name": "Dock Diner",
+              "id": "k_sushi",
+              "name": "Harbour Fish Market",
               "pos": {
-                "x": 15,
-                "y": 6
+                "x": 19,
+                "y": 5
               },
-              "menu": [
-                "sushi"
-              ]
+              "menu": ["sushi"],
+              "prep_ticks": {
+                "sushi": 10
+              },
+              "slots": 2,
+              "bays": 2
             }
           ]
         },
@@ -514,48 +811,658 @@
           "type": "add_customer",
           "entities": [
             {
-              "id": "c_market",
-              "name": "Market Flats",
+              "id": "c_docks",
+              "name": "Dockside Diner",
               "pos": {
-                "x": 15,
-                "y": 3
+                "x": 23,
+                "y": 2
               },
-              "demands": [
-                "sushi"
-              ],
+              "demands": ["sushi"],
+              "order_interval_ticks": 60,
+              "jitter_ticks": 15
+            },
+            {
+              "id": "c_lighthouse",
+              "name": "Lighthouse Keep",
+              "pos": {
+                "x": 20,
+                "y": 1
+              },
+              "demands": ["pizza", "sushi"],
+              "order_interval_ticks": 70,
+              "jitter_ticks": 20
+            },
+            {
+              "id": "c_quay",
+              "name": "Quay Lofts",
+              "pos": {
+                "x": 11,
+                "y": 7
+              },
+              "demands": ["pizza", "sushi"],
               "order_interval_ticks": 55,
-              "jitter_ticks": 10
+              "jitter_ticks": 15
             }
           ]
-        }
-      ],
-      "unlocks": []
-    },
-    {
-      "id": "g04_hills_road",
-      "title": "Hills Road",
-      "description": "The hills open: pharmacy, villa, observatory, and the Office Block.",
-      "license_price": 0,
-      "requires": {
-        "min_tick": 1199
-      },
-      "council_grace_ticks": 1,
-      "forced_fee_share": 0,
-      "effects": [
-        {
-          "type": "reveal_district",
-          "district": "hills"
         },
         {
           "type": "add_charger",
           "entities": [
             {
-              "id": "ch_hilltop",
+              "id": "ch_bridgehead",
               "pos": {
-                "x": 12,
-                "y": 18
+                "x": 11,
+                "y": 4
               },
               "capacity": 1
+            }
+          ]
+        }
+      ],
+      "unlocks": ["decline", "satisfaction", "district_rep", "route_planner"]
+    },
+    {
+      "id": "t03_market",
+      "title": "Market Row",
+      "description": "Express orders appear: they pay far more but must arrive fast, so decide whether the premium is worth breaking up your reliable queue. Vans join the garage.",
+      "license_price": 5000,
+      "requires": {
+        "min_tick": 1200,
+        "min_deliveries": 45,
+        "min_reputation": 3.5
+      },
+      "council_grace_ticks": 2400,
+      "forced_fee_share": 0.5,
+      "effects": [
+        {
+          "type": "reveal_district",
+          "district": "market"
+        },
+        {
+          "type": "grant_car_class",
+          "class": "van"
+        },
+        {
+          "type": "pave_road",
+          "tiles": [
+            {
+              "x": 19,
+              "y": 14,
+              "terrain": "kitchen"
+            },
+            {
+              "x": 16,
+              "y": 16,
+              "terrain": "house"
+            },
+            {
+              "x": 23,
+              "y": 13,
+              "terrain": "house"
+            },
+            {
+              "x": 20,
+              "y": 17,
+              "terrain": "house"
+            }
+          ]
+        },
+        {
+          "type": "add_kitchen",
+          "entities": [
+            {
+              "id": "k_market",
+              "name": "Market Stall Kitchen",
+              "pos": {
+                "x": 19,
+                "y": 14
+              },
+              "menu": ["pizza", "sushi"],
+              "prep_ticks": {
+                "pizza": 8,
+                "sushi": 10
+              },
+              "slots": 2,
+              "bays": 2
+            }
+          ]
+        },
+        {
+          "type": "add_customer",
+          "entities": [
+            {
+              "id": "c_flats",
+              "name": "Market Flats",
+              "pos": {
+                "x": 16,
+                "y": 16
+              },
+              "demands": ["sushi"],
+              "order_interval_ticks": 55,
+              "jitter_ticks": 15
+            },
+            {
+              "id": "c_stall",
+              "name": "Corner Stall",
+              "pos": {
+                "x": 23,
+                "y": 13
+              },
+              "demands": ["pizza"],
+              "order_interval_ticks": 60,
+              "jitter_ticks": 15
+            },
+            {
+              "id": "c_tower",
+              "name": "Tower Block",
+              "pos": {
+                "x": 20,
+                "y": 17
+              },
+              "demands": ["pizza", "sushi"],
+              "order_interval_ticks": 65,
+              "jitter_ticks": 15
+            }
+          ]
+        },
+        {
+          "type": "add_charger",
+          "entities": [
+            {
+              "id": "ch_market",
+              "pos": {
+                "x": 22,
+                "y": 11
+              },
+              "capacity": 1
+            }
+          ]
+        }
+      ],
+      "unlocks": ["express"]
+    },
+    {
+      "id": "t04_foodcourt",
+      "title": "Food Court",
+      "description": "Kitchens now take time to cook and can only prepare a few orders at once. Wait for the food, or run another drop first?",
+      "license_price": 15000,
+      "requires": {
+        "min_tick": 1900,
+        "min_deliveries": 80,
+        "min_reputation": 3.5
+      },
+      "council_grace_ticks": 2400,
+      "forced_fee_share": 0.5,
+      "effects": [
+        {
+          "type": "reveal_district",
+          "district": "foodcourt"
+        },
+        {
+          "type": "pave_road",
+          "tiles": [
+            {
+              "x": 4,
+              "y": 22,
+              "terrain": "kitchen"
+            },
+            {
+              "x": 8,
+              "y": 22,
+              "terrain": "kitchen"
+            },
+            {
+              "x": 1,
+              "y": 23,
+              "terrain": "house"
+            },
+            {
+              "x": 11,
+              "y": 20,
+              "terrain": "house"
+            }
+          ]
+        },
+        {
+          "type": "add_kitchen",
+          "entities": [
+            {
+              "id": "k_court_a",
+              "name": "Court Pizza & Pharmacy",
+              "pos": {
+                "x": 4,
+                "y": 22
+              },
+              "menu": ["pizza", "meds"],
+              "prep_ticks": {
+                "pizza": 8,
+                "meds": 5
+              },
+              "slots": 1,
+              "bays": 2
+            },
+            {
+              "id": "k_court_b",
+              "name": "Court Sushi Counter",
+              "pos": {
+                "x": 8,
+                "y": 22
+              },
+              "menu": ["sushi", "meds"],
+              "prep_ticks": {
+                "sushi": 10,
+                "meds": 5
+              },
+              "slots": 1,
+              "bays": 2
+            }
+          ]
+        },
+        {
+          "type": "add_customer",
+          "entities": [
+            {
+              "id": "c_loft",
+              "name": "Court Lofts",
+              "pos": {
+                "x": 1,
+                "y": 23
+              },
+              "demands": ["pizza", "sushi"],
+              "order_interval_ticks": 55,
+              "jitter_ticks": 15
+            },
+            {
+              "id": "c_park",
+              "name": "Parkside",
+              "pos": {
+                "x": 11,
+                "y": 20
+              },
+              "demands": ["meds"],
+              "order_interval_ticks": 65,
+              "jitter_ticks": 15
+            }
+          ]
+        },
+        {
+          "type": "add_charger",
+          "entities": [
+            {
+              "id": "ch_court",
+              "pos": {
+                "x": 5,
+                "y": 20
+              },
+              "capacity": 1
+            }
+          ]
+        }
+      ],
+      "unlocks": ["kitchen_prep"]
+    },
+    {
+      "id": "t05_downtown",
+      "title": "Downtown",
+      "description": "Bulk orders need real trucks. Downtown bans trucks at rush hour, and bike lanes cut across its blocks, so pick the right vehicle for each job.",
+      "license_price": 19000,
+      "requires": {
+        "min_tick": 2700,
+        "min_deliveries": 130,
+        "min_reputation": 3.5
+      },
+      "council_grace_ticks": 2400,
+      "forced_fee_share": 0.5,
+      "effects": [
+        {
+          "type": "reveal_district",
+          "district": "downtown"
+        },
+        {
+          "type": "grant_car_class",
+          "class": "truck"
+        },
+        {
+          "type": "pave_road",
+          "tiles": [
+            {
+              "x": 28,
+              "y": 2,
+              "terrain": "kitchen"
+            },
+            {
+              "x": 31,
+              "y": 2,
+              "terrain": "house"
+            },
+            {
+              "x": 29,
+              "y": 8,
+              "terrain": "house"
+            },
+            {
+              "x": 26,
+              "y": 5,
+              "terrain": "house"
+            }
+          ]
+        },
+        {
+          "type": "add_kitchen",
+          "entities": [
+            {
+              "id": "k_central",
+              "name": "Central Kitchen",
+              "pos": {
+                "x": 28,
+                "y": 2
+              },
+              "menu": ["pizza", "sushi"],
+              "prep_ticks": {
+                "pizza": 8,
+                "sushi": 10
+              },
+              "slots": 3,
+              "bays": 2
+            }
+          ]
+        },
+        {
+          "type": "add_customer",
+          "entities": [
+            {
+              "id": "c_hq",
+              "name": "Head Office",
+              "pos": {
+                "x": 31,
+                "y": 2
+              },
+              "demands": ["pizza", "sushi"],
+              "order_interval_ticks": 55,
+              "jitter_ticks": 15
+            },
+            {
+              "id": "c_mall",
+              "name": "Galleria Mall",
+              "pos": {
+                "x": 29,
+                "y": 8
+              },
+              "demands": ["pizza", "sushi"],
+              "order_interval_ticks": 60,
+              "jitter_ticks": 15
+            },
+            {
+              "id": "c_atrium",
+              "name": "The Atrium",
+              "pos": {
+                "x": 26,
+                "y": 5
+              },
+              "demands": ["sushi"],
+              "order_interval_ticks": 65,
+              "jitter_ticks": 15
+            }
+          ]
+        },
+        {
+          "type": "add_charger",
+          "entities": [
+            {
+              "id": "ch_downtown",
+              "pos": {
+                "x": 32,
+                "y": 1
+              },
+              "capacity": 1
+            }
+          ]
+        }
+      ],
+      "unlocks": ["bulk", "vehicle_access"]
+    },
+    {
+      "id": "t06_business",
+      "title": "Business District",
+      "description": "A daily rush hour sets in: demand peaks twice a day, and trucks are kept out of downtown while it lasts. Position and charge ahead of the peak.",
+      "license_price": 33000,
+      "requires": {
+        "min_tick": 3600,
+        "min_deliveries": 190,
+        "min_reputation": 3.5
+      },
+      "council_grace_ticks": 2400,
+      "forced_fee_share": 0.5,
+      "effects": [
+        {
+          "type": "reveal_district",
+          "district": "business"
+        },
+        {
+          "type": "pave_road",
+          "tiles": [
+            {
+              "x": 31,
+              "y": 11,
+              "terrain": "kitchen"
+            },
+            {
+              "x": 26,
+              "y": 13,
+              "terrain": "house"
+            },
+            {
+              "x": 32,
+              "y": 14,
+              "terrain": "house"
+            },
+            {
+              "x": 29,
+              "y": 11,
+              "terrain": "house"
+            }
+          ]
+        },
+        {
+          "type": "add_kitchen",
+          "entities": [
+            {
+              "id": "k_clinic",
+              "name": "Business Clinic",
+              "pos": {
+                "x": 31,
+                "y": 11
+              },
+              "menu": ["meds"],
+              "prep_ticks": {
+                "meds": 5
+              },
+              "slots": 2,
+              "bays": 2
+            }
+          ]
+        },
+        {
+          "type": "add_customer",
+          "entities": [
+            {
+              "id": "c_bank",
+              "name": "First Bank",
+              "pos": {
+                "x": 26,
+                "y": 13
+              },
+              "demands": ["meds", "pizza"],
+              "order_interval_ticks": 55,
+              "jitter_ticks": 15
+            },
+            {
+              "id": "c_plaza",
+              "name": "Plaza Offices",
+              "pos": {
+                "x": 32,
+                "y": 14
+              },
+              "demands": ["pizza", "sushi", "meds"],
+              "order_interval_ticks": 60,
+              "jitter_ticks": 15
+            },
+            {
+              "id": "c_hotel",
+              "name": "Grand Hotel",
+              "pos": {
+                "x": 29,
+                "y": 11
+              },
+              "demands": ["sushi", "meds"],
+              "order_interval_ticks": 70,
+              "jitter_ticks": 20
+            }
+          ]
+        },
+        {
+          "type": "add_charger",
+          "entities": [
+            {
+              "id": "ch_business",
+              "pos": {
+                "x": 28,
+                "y": 14
+              },
+              "capacity": 1
+            }
+          ]
+        }
+      ],
+      "unlocks": ["calendar"]
+    },
+    {
+      "id": "t07_industrial",
+      "title": "Industrial Park",
+      "description": "Monthly contracts are on offer: opt in to a promise about volume, exclusivity or zero expiries, and bet your own capacity on keeping it.",
+      "license_price": 41000,
+      "requires": {
+        "min_tick": 4600,
+        "min_deliveries": 260,
+        "min_reputation": 3.8
+      },
+      "council_grace_ticks": 2400,
+      "forced_fee_share": 0.5,
+      "effects": [
+        {
+          "type": "reveal_district",
+          "district": "industrial"
+        },
+        {
+          "type": "pave_road",
+          "tiles": [
+            {
+              "x": 19,
+              "y": 23,
+              "terrain": "kitchen"
+            },
+            {
+              "x": 16,
+              "y": 23,
+              "terrain": "house"
+            },
+            {
+              "x": 23,
+              "y": 23,
+              "terrain": "house"
+            }
+          ]
+        },
+        {
+          "type": "add_kitchen",
+          "entities": [
+            {
+              "id": "k_canteen",
+              "name": "Works Canteen",
+              "pos": {
+                "x": 19,
+                "y": 23
+              },
+              "menu": ["pizza", "meds"],
+              "prep_ticks": {
+                "pizza": 8,
+                "meds": 5
+              },
+              "slots": 2,
+              "bays": 2
+            }
+          ]
+        },
+        {
+          "type": "add_customer",
+          "entities": [
+            {
+              "id": "c_warehouse",
+              "name": "Cold Warehouse",
+              "pos": {
+                "x": 16,
+                "y": 23
+              },
+              "demands": ["pizza", "meds"],
+              "order_interval_ticks": 55,
+              "jitter_ticks": 15
+            },
+            {
+              "id": "c_factory",
+              "name": "Assembly Plant",
+              "pos": {
+                "x": 23,
+                "y": 23
+              },
+              "demands": ["pizza"],
+              "order_interval_ticks": 60,
+              "jitter_ticks": 15
+            }
+          ]
+        },
+        {
+          "type": "add_charger",
+          "entities": [
+            {
+              "id": "ch_yard",
+              "pos": {
+                "x": 22,
+                "y": 20
+              },
+              "capacity": 1
+            }
+          ]
+        }
+      ],
+      "unlocks": ["contracts"]
+    },
+    {
+      "id": "t08_freight",
+      "title": "Freight Yard",
+      "description": "You can now build chargers, roads, bridges and depots, and hand cargo between cars at a depot. The city adds a second depot in the yard: design a hub-and-spoke network, and the e-cargo bike joins the garage to slip through the lanes.",
+      "license_price": 51000,
+      "requires": {
+        "min_tick": 5700,
+        "min_deliveries": 340,
+        "min_reputation": 3.8
+      },
+      "council_grace_ticks": 2400,
+      "forced_fee_share": 0.5,
+      "effects": [
+        {
+          "type": "grant_car_class",
+          "class": "cargo_bike"
+        },
+        {
+          "type": "add_depot",
+          "entities": [
+            {
+              "id": "d_yard",
+              "pos": {
+                "x": 18,
+                "y": 21
+              },
+              "charge_slots": 4
             }
           ]
         },
@@ -563,8 +1470,13 @@
           "type": "pave_road",
           "tiles": [
             {
-              "x": 0,
-              "y": 18,
+              "x": 17,
+              "y": 20,
+              "terrain": "house"
+            },
+            {
+              "x": 22,
+              "y": 19,
               "terrain": "house"
             }
           ]
@@ -573,50 +1485,70 @@
           "type": "add_customer",
           "entities": [
             {
-              "id": "c_office",
-              "name": "Office Block",
+              "id": "c_dock",
+              "name": "Freight Dock",
               "pos": {
-                "x": 0,
-                "y": 18
+                "x": 17,
+                "y": 20
               },
-              "demands": [
-                "meds"
-              ],
-              "order_interval_ticks": 60,
+              "demands": ["pizza", "meds"],
+              "order_interval_ticks": 55,
+              "jitter_ticks": 15
+            },
+            {
+              "id": "c_scrap",
+              "name": "Scrap Yard",
+              "pos": {
+                "x": 22,
+                "y": 19
+              },
+              "demands": ["pizza"],
+              "order_interval_ticks": 65,
               "jitter_ticks": 15
             }
           ]
         }
       ],
-      "unlocks": []
+      "unlocks": ["infrastructure", "transfer"]
     },
     {
-      "id": "g05_hilltop_kitchen",
-      "title": "Hilltop Kitchen",
-      "description": "The depot adds charging bays; a new kitchen and home open on the ridge.",
-      "license_price": 0,
+      "id": "t09_hills",
+      "title": "The Hills",
+      "description": "Storms, outages, festivals and strikes are now forecast ahead of time. Hedge against them: charge up early, spread your fleet and think twice before signing a contract the forecast puts at risk.",
+      "license_price": 56000,
       "requires": {
-        "min_tick": 1679
+        "min_tick": 6900,
+        "min_deliveries": 430,
+        "min_reputation": 4
       },
-      "council_grace_ticks": 1,
-      "forced_fee_share": 0,
+      "council_grace_ticks": 2400,
+      "forced_fee_share": 0.5,
       "effects": [
         {
-          "type": "upgrade_depot",
-          "depot": "d_main",
-          "charge_slots": 8
+          "type": "reveal_district",
+          "district": "hills"
         },
         {
           "type": "pave_road",
           "tiles": [
             {
-              "x": 12,
-              "y": 15,
+              "x": 29,
+              "y": 22,
               "terrain": "kitchen"
             },
             {
-              "x": 12,
-              "y": 21,
+              "x": 32,
+              "y": 22,
+              "terrain": "house"
+            },
+            {
+              "x": 26,
+              "y": 22,
+              "terrain": "house"
+            },
+            {
+              "x": 25,
+              "y": 20,
               "terrain": "house"
             }
           ]
@@ -628,13 +1560,16 @@
               "id": "k_ridge",
               "name": "Ridge Kitchen",
               "pos": {
-                "x": 12,
-                "y": 15
+                "x": 29,
+                "y": 22
               },
-              "menu": [
-                "meds",
-                "pizza"
-              ]
+              "menu": ["meds", "pizza"],
+              "prep_ticks": {
+                "meds": 5,
+                "pizza": 8
+              },
+              "slots": 2,
+              "bays": 2
             }
           ]
         },
@@ -642,85 +1577,76 @@
           "type": "add_customer",
           "entities": [
             {
-              "id": "c_ridge",
-              "name": "Ridge House",
+              "id": "c_villa",
+              "name": "Hill Villa",
               "pos": {
-                "x": 12,
-                "y": 21
+                "x": 32,
+                "y": 22
               },
-              "demands": [
-                "meds"
-              ],
-              "order_interval_ticks": 65,
+              "demands": ["meds", "pizza"],
+              "order_interval_ticks": 60,
               "jitter_ticks": 15
-            }
-          ]
-        }
-      ],
-      "unlocks": []
-    },
-    {
-      "id": "g06_night_market",
-      "title": "Night Market",
-      "description": "A second harbour kitchen opens for the late crowd.",
-      "license_price": 0,
-      "requires": {
-        "min_tick": 2399
-      },
-      "council_grace_ticks": 1,
-      "forced_fee_share": 0,
-      "effects": [
-        {
-          "type": "pave_road",
-          "tiles": [
-            {
-              "x": 21,
-              "y": 9,
-              "terrain": "kitchen"
             },
             {
-              "x": 21,
-              "y": 10,
-              "terrain": "house"
-            }
-          ]
-        },
-        {
-          "type": "add_kitchen",
-          "entities": [
-            {
-              "id": "k_night",
-              "name": "Night Market",
+              "id": "c_observatory",
+              "name": "The Observatory",
               "pos": {
-                "x": 21,
-                "y": 9
+                "x": 26,
+                "y": 22
               },
-              "menu": [
-                "sushi"
-              ]
-            }
-          ]
-        },
-        {
-          "type": "add_customer",
-          "entities": [
-            {
-              "id": "c_night",
-              "name": "Night Flat",
-              "pos": {
-                "x": 21,
-                "y": 10
-              },
-              "demands": [
-                "sushi"
-              ],
+              "demands": ["meds"],
               "order_interval_ticks": 70,
+              "jitter_ticks": 20
+            },
+            {
+              "id": "c_hermit",
+              "name": "Hermit's Cabin",
+              "pos": {
+                "x": 25,
+                "y": 20
+              },
+              "demands": ["pizza"],
+              "order_interval_ticks": 75,
               "jitter_ticks": 20
             }
           ]
+        },
+        {
+          "type": "add_charger",
+          "entities": [
+            {
+              "id": "ch_hilltop",
+              "pos": {
+                "x": 26,
+                "y": 19
+              },
+              "capacity": 1
+            }
+          ]
         }
       ],
-      "unlocks": []
+      "unlocks": ["disruptions"]
+    },
+    {
+      "id": "t10_operations",
+      "title": "Operations Centre",
+      "description": "Dispatcher rules let policies assign orders for you, and the city starts sending cold-chain, scheduled, batch and VIP orders. Beyond this point the city grows by one generated district per tier.",
+      "license_price": 62000,
+      "requires": {
+        "min_tick": 8200,
+        "min_deliveries": 530,
+        "min_reputation": 4
+      },
+      "council_grace_ticks": 3000,
+      "forced_fee_share": 0.5,
+      "effects": [
+        {
+          "type": "upgrade_depot",
+          "depot": "d_main",
+          "charge_slots": 8
+        }
+      ],
+      "unlocks": ["dispatcher", "cold_chain", "scheduled", "batch", "vip", "procedural"]
     }
   ]
 }

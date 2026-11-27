@@ -138,12 +138,17 @@ func (ox *oracle) step() {
 		}
 		pl.prune(d)
 	}
+	// Tiers are bought with cash now (the council only forces them late), so a
+	// ceiling that never buys one is stuck at tier 0 and bounds nothing.
+	pl.manageEconomy()
 	pl.rebalance()
 	pl.assignPending()
 	for pl.maybeBuy() {
 		pl.sync()
 		pl.assignPending()
 	}
+	pl.declinePending()
+	pl.acceptContracts()
 
 	ox.pending = map[string]engine.Position{}
 	// The planner's conflict machinery is deliberately NOT used here: there is

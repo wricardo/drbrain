@@ -27,7 +27,33 @@ func (c *Client) BuyTier(ctx context.Context) error {
 		map[string]any{"id": c.ID, "t": c.Token})
 }
 
+// DeclineOrder settles a PENDING or ASSIGNED order; a batch member declines
+// its whole uncollected group.
+func (c *Client) DeclineOrder(ctx context.Context, orderID string) error {
+	return c.mutate(ctx,
+		`mutation($id: ID!, $order: ID!, $t: String) { deliveryDeclineOrder(id: $id, orderId: $order, ownerToken: $t) { tick } }`,
+		map[string]any{"id": c.ID, "order": orderID, "t": c.Token})
+}
+
+// WinBackCustomer pays the configured price to recover one churned customer.
+func (c *Client) WinBackCustomer(ctx context.Context, customerID string) error {
+	return c.mutate(ctx,
+		`mutation($id: ID!, $customer: ID!, $t: String) { deliveryWinBackCustomer(id: $id, customerId: $customer, ownerToken: $t) { tick } }`,
+		map[string]any{"id": c.ID, "customer": customerID, "t": c.Token})
+}
+
+// AcceptContract takes one monthly contract offer.
+func (c *Client) AcceptContract(ctx context.Context, offerID string) error {
+	return c.mutate(ctx,
+		`mutation($id: ID!, $offer: ID!, $t: String) { deliveryAcceptContract(id: $id, offerID: $offer, ownerToken: $t) { tick } }`,
+		map[string]any{"id": c.ID, "offer": offerID, "t": c.Token})
+}
+
 var cityRules *MechanicRules
+
+// winBackPrice is the configured cost of recovering one churned customer; 0
+// when the city does not enable satisfaction.
+var winBackPrice int
 
 // LoadCityRules reads the numbers the snapshot does not carry from the city's
 // config document: charge speeds and each tier's council fee share.
@@ -61,6 +87,11 @@ func (c *Client) LoadCityRules(ctx context.Context, cityID string) error {
 			ID             string  `json:"id"`
 			ForcedFeeShare float64 `json:"forced_fee_share"`
 		} `json:"tiers"`
+		Satisfaction *struct {
+			WinBackPrice  int `json:"win_back_price"`
+			ReturnSatisfy int `json:"return_satisfaction"`
+			ChurnTicks    int `json:"churn_ticks"`
+		} `json:"satisfaction"`
 	}
 	if err := json.Unmarshal([]byte(*wrap.Delivery.CityConfig), &cfg); err != nil {
 		return fmt.Errorf("parsing city config: %w", err)
@@ -73,6 +104,10 @@ func (c *Client) LoadCityRules(ctx context.Context, cityID string) error {
 		rates.Charger = cfg.Charging.ChargerRate
 	}
 	rates.Price = cfg.Charging.ChargerPricePerTick
+	winBackPrice = 0
+	if cfg.Satisfaction != nil {
+		winBackPrice = cfg.Satisfaction.WinBackPrice
+	}
 	tierFeeShare = map[string]float64{}
 	for _, t := range cfg.Tiers {
 		tierFeeShare[t.ID] = t.ForcedFeeShare

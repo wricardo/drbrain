@@ -35,13 +35,13 @@ func newHistoryWriter(pool *pgxpool.Pool) *historyWriter {
 }
 
 type historySnapshot struct {
-	ID         string
-	CityID     string
-	AccountID  string
-	CreatedAt  time.Time
-	Tick       int64
-	Money      int
-	Reputation float64
+	ID          string
+	CityID      string
+	AccountID   string
+	CreatedAt   time.Time
+	Tick        int64
+	Money       int
+	Reputation  float64
 	DisplayName string
 	SavedAt     time.Time
 	Mode        engine.Mode

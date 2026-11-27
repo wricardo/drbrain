@@ -45,6 +45,7 @@ type config struct {
 	speed    int
 	logLevel string
 	dryRun   bool
+	check    bool
 	city     string
 	seed     int
 	name     string

@@ -1,0 +1,531 @@
+{
+  "schema_version": 11,
+  "name": "São Paulo II",
+  "width": 40,
+  "height": 40,
+  "tick_ms": 600,
+  "ground_extra_step_cost": 1,
+  "ticks_per_month": 600,
+  "max_events": 500,
+  "max_reputation": 5.0,
+  "autosave_ticks": 60,
+  "starting_money": 0,
+  "legend": {
+    "W": "water",
+    "B": "building",
+    "R": "road",
+    "G": "ground",
+    "D": "depot",
+    "C": "charger",
+    "K": "kitchen",
+    "H": "house"
+  },
+  "layout": [
+    "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+    "RBBBRBBBRBBHRBBBRBBBRWBBRBBBRBBBRBBBRBBR",
+    "RBBBRBBBRBBBRBBBRBBBRWBBRBBBRBBBRBBBRBBR",
+    "RBBBRBBBRBBBRBBBRBBBRWBBRBBBRBBBRBBBRBBR",
+    "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+    "RBBBRKBBRBBBRBBBRBBHRWBBRBBBRBBBRBBHRBBR",
+    "RBBBRBBBRBBBRBBBRBBBRWBBRBBBRBBBRBBBRBBR",
+    "RBBBRBBBRBBBRBBBRBBBRWBBRBBBRBBBRBBBRBBR",
+    "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+    "RCBBRBBBRBBBRKBBRBBBRWBBRBBBRKBBRBBBRBBR",
+    "RBBBRBBBRBBBRBBBRBBBRWBBRBBBRBBBRBBBRBBR",
+    "RHBBRBBBRBBBRBBBRBBBRWBBRBBBRBBBRBBBRBBR",
+    "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+    "RBBBRBBBRCBBRBBBRBBBRWBBRBBBRBBBRHBBRBBR",
+    "RBBBRBBBRBBBRBBBRBBBRWBBRBBBRBBBRBBBRBBR",
+    "RBBBRBBBRBBBRBBBRBBBRWBBRBBBRBBBRBBBRBBR",
+    "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+    "RBBBRBBBRBBBRBBBRKBBRWBHRBBBRCBBRBBBRBBR",
+    "RBBBRBBBRBBBRBBBRBBBRWBBRBBBRBBBRBBBRBBR",
+    "RBBBRBBBRBBBRBBBRBBDRWBBRBBBRBBBRBBBRBBR",
+    "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+    "RBBBRBBBRHBBRBBBRBBBRWBBRBBBRBBBRBBBRBBR",
+    "RBBBRBBBRBBBRBBBRBBBRWBBRBBBRBBBRBBBRBBR",
+    "RBBBRBBBRBBBRBBBRBBBRWBBRBBBRBBBRBBBRBBR",
+    "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+    "RBBBRBBBRBBBRBBBRCBBRWBBRBBBRBBBRBBHRBBR",
+    "RBBBRBBBRBBBRBBBRBBBRWBBRBBBRBBBRBBBRBBR",
+    "RBBBRBBBRBBBRBBBRBBBRWBBRBBBRBBBRBBBRBBR",
+    "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+    "RBBBRBBBRBBBRBBBRBBBRWBBRKBBRBBBRBBBRBBR",
+    "RBBBRBBBRBBBRBBBRBBBRWBBRBBBRBBBRBBBRBBR",
+    "RBBBRBBBRBBBRBBBRBBHRWBBRBBBRBBBRBBBRBBR",
+    "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+    "RBBBRCBBRBBBRBBBRBBBRWBBRBBBRBBBRBBBRBBR",
+    "RBBBRBBBRBBBRBBBRBBBRWBBRBBBRBBBRBBBRBBR",
+    "RBBBRBBBRBBHRBBBRBBBRWBBRBBBRBBBRKBBRBBR",
+    "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+    "RBBBRBBBRBBBRBBBRBBBRWBBRBBBRBBBRBBBRBBR",
+    "RBBBRBBBRBBBRBBBRBBBRWBBRBBBRBBBRBBBRBBR",
+    "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR"
+  ],
+  "items": {
+    "pizza": "Pizza",
+    "pastel": "Pastel de Feira",
+    "cafe": "Café Coado"
+  },
+  "kitchens": [
+    {
+      "id": "k_se",
+      "name": "Sé Padaria",
+      "pos": {
+        "x": 5,
+        "y": 5
+      },
+      "menu": [
+        "cafe",
+        "pastel"
+      ]
+    },
+    {
+      "id": "k_mercado",
+      "name": "Mercado Municipal",
+      "pos": {
+        "x": 13,
+        "y": 9
+      },
+      "menu": [
+        "pastel",
+        "cafe"
+      ]
+    },
+    {
+      "id": "k_feira",
+      "name": "Feira da Liberdade",
+      "pos": {
+        "x": 17,
+        "y": 17
+      },
+      "menu": [
+        "pastel"
+      ]
+    },
+    {
+      "id": "k_leste",
+      "name": "Braz Pizzaria",
+      "pos": {
+        "x": 29,
+        "y": 9
+      },
+      "menu": [
+        "pizza",
+        "cafe"
+      ]
+    },
+    {
+      "id": "k_jardins",
+      "name": "Café dos Jardins",
+      "pos": {
+        "x": 25,
+        "y": 29
+      },
+      "menu": [
+        "cafe",
+        "pizza"
+      ]
+    },
+    {
+      "id": "k_ibirapuera",
+      "name": "Quiosque do Ibirapuera",
+      "pos": {
+        "x": 33,
+        "y": 35
+      },
+      "menu": [
+        "cafe",
+        "pastel"
+      ]
+    }
+  ],
+  "customers": [
+    {
+      "id": "c_luz",
+      "name": "Estação da Luz",
+      "pos": {
+        "x": 11,
+        "y": 1
+      },
+      "demands": [
+        "pastel"
+      ],
+      "order_interval_ticks": 90,
+      "jitter_ticks": 20
+    },
+    {
+      "id": "c_se",
+      "name": "Pátio do Colégio",
+      "pos": {
+        "x": 1,
+        "y": 11
+      },
+      "demands": [
+        "cafe"
+      ],
+      "order_interval_ticks": 85,
+      "jitter_ticks": 20
+    },
+    {
+      "id": "c_sanfran",
+      "name": "Largo São Francisco",
+      "pos": {
+        "x": 9,
+        "y": 21
+      },
+      "demands": [
+        "cafe",
+        "pastel"
+      ],
+      "order_interval_ticks": 100,
+      "jitter_ticks": 25
+    },
+    {
+      "id": "c_theatro",
+      "name": "Theatro Municipal",
+      "pos": {
+        "x": 19,
+        "y": 5
+      },
+      "demands": [
+        "cafe"
+      ],
+      "order_interval_ticks": 80,
+      "jitter_ticks": 15
+    },
+    {
+      "id": "c_copan",
+      "name": "Edifício Copan",
+      "pos": {
+        "x": 35,
+        "y": 5
+      },
+      "demands": [
+        "pizza"
+      ],
+      "order_interval_ticks": 70,
+      "jitter_ticks": 15
+    },
+    {
+      "id": "c_republica",
+      "name": "Praça da República",
+      "pos": {
+        "x": 33,
+        "y": 13
+      },
+      "demands": [
+        "pastel",
+        "pizza"
+      ],
+      "order_interval_ticks": 95,
+      "jitter_ticks": 20
+    },
+    {
+      "id": "c_galeria",
+      "name": "Galeria do Rock",
+      "pos": {
+        "x": 23,
+        "y": 17
+      },
+      "demands": [
+        "pizza"
+      ],
+      "order_interval_ticks": 90,
+      "jitter_ticks": 20
+    },
+    {
+      "id": "c_paulista",
+      "name": "Avenida Paulista",
+      "pos": {
+        "x": 35,
+        "y": 25
+      },
+      "demands": [
+        "cafe",
+        "pizza"
+      ],
+      "order_interval_ticks": 75,
+      "jitter_ticks": 15
+    },
+    {
+      "id": "c_masp",
+      "name": "MASP",
+      "pos": {
+        "x": 19,
+        "y": 31
+      },
+      "demands": [
+        "pastel"
+      ],
+      "order_interval_ticks": 95,
+      "jitter_ticks": 20
+    },
+    {
+      "id": "c_ibira",
+      "name": "Parque Ibirapuera",
+      "pos": {
+        "x": 11,
+        "y": 35
+      },
+      "demands": [
+        "cafe",
+        "pastel"
+      ],
+      "order_interval_ticks": 100,
+      "jitter_ticks": 25
+    }
+  ],
+  "depots": [
+    {
+      "id": "d_main",
+      "pos": {
+        "x": 19,
+        "y": 19
+      },
+      "charge_slots": 4
+    }
+  ],
+  "chargers": [
+    {
+      "id": "ch_marginal",
+      "pos": {
+        "x": 1,
+        "y": 9
+      },
+      "capacity": 1
+    },
+    {
+      "id": "ch_centro",
+      "pos": {
+        "x": 9,
+        "y": 13
+      },
+      "capacity": 1
+    },
+    {
+      "id": "ch_pinheiros",
+      "pos": {
+        "x": 17,
+        "y": 25
+      },
+      "capacity": 1
+    },
+    {
+      "id": "ch_leste",
+      "pos": {
+        "x": 29,
+        "y": 17
+      },
+      "capacity": 1
+    },
+    {
+      "id": "ch_sul",
+      "pos": {
+        "x": 5,
+        "y": 33
+      },
+      "capacity": 1
+    }
+  ],
+  "initial_cars": [
+    {
+      "class": "scooter",
+      "name": "Scooter Sé",
+      "pos": {
+        "x": 19,
+        "y": 19
+      }
+    }
+  ],
+  "car_classes": {
+    "scooter": {
+      "capacity": 4,
+      "max_battery": 48,
+      "step_cost": 1,
+      "price": 250,
+      "wage_per_day": 1,
+      "maintenance_per_day": 1,
+      "aging_steps": 5000
+    },
+    "van": {
+      "capacity": 24,
+      "max_battery": 72,
+      "step_cost": 1,
+      "price": 600,
+      "wage_per_day": 6,
+      "maintenance_per_day": 1,
+      "aging_steps": 5000
+    },
+    "truck": {
+      "capacity": 40,
+      "max_battery": 96,
+      "step_cost": 1,
+      "price": 2100,
+      "wage_per_day": 10,
+      "maintenance_per_day": 2,
+      "aging_steps": 5000
+    }
+  },
+  "districts": {
+    "centro": {
+      "description": "Sé, Luz and the Anhangabaú: the depot and the first regulars.",
+      "hidden": false,
+      "rects": [
+        [
+          0,
+          0,
+          20,
+          23
+        ]
+      ]
+    },
+    "leste": {
+      "description": "República, Copan and Galeria across the river. Closed until the leste bridges are paved.",
+      "hidden": true,
+      "rects": [
+        [
+          22,
+          0,
+          39,
+          23
+        ]
+      ]
+    },
+    "sul": {
+      "description": "Paulista and the south: Jardins, MASP and Ibirapuera. Dark until the avenue lights up.",
+      "hidden": true,
+      "rects": [
+        [
+          0,
+          24,
+          39,
+          39
+        ]
+      ]
+    }
+  },
+  "pressure": {
+    "alpha_per_month": 0.25,
+    "max_spawns_per_tick": 3,
+    "curves": {
+      "target_per_customer": {"base": 0.6, "per_p": 0.04, "min": 0.6, "max": 3},
+      "cooldown_scale": {"base": 0.76, "per_p": -0.055, "min": 0.01, "max": 1},
+      "deadline_slack": {"base": 3, "per_p": -0.2, "min": 2.6, "max": 3},
+      "reward_multiplier": {"base": 1, "per_p": 0.4, "min": 1, "max": 1.8},
+      "cost_multiplier": {"base": 1, "per_p": 0.06, "min": 1, "max": 5},
+      "disruption_rate": {"base": 1, "per_p": 0, "min": 1, "max": 1}
+    }
+  },
+  "order_kinds": {
+    "standard": {
+      "weight": {"base": 40, "per_p": 0, "min": 40, "max": 40},
+      "min_size": 1, "max_size": 3, "deadline_mult": 1, "pay_mult": 1
+    },
+    "bulk": {
+      "mechanic": "bulk",
+      "weight": {"base": -30, "per_p": 83.33333333333333, "min": 0, "max": 90},
+      "min_size": 5, "max_size": 40,
+      "size_by_p": {"base": 1.851851851851853, "per_p": 22.633744855967077, "min": 10, "max": 34.44444444444444},
+      "deadline_mult": 1, "pay_mult": 1
+    }
+  },
+  "orders": {
+    "min_spawn_gap_ticks": 12,
+    "reward_base": {
+      "pizza": 45,
+      "pastel": 40,
+      "cafe": 50
+    },
+    "reward_bulk_base": 0.6,
+    "reward_bulk_per_box": 0.4,
+    "expire_fine_divisor": 4,
+    "min_route_ticks": 5,
+    "min_deadline_ticks": 10,
+    "unreachable_leg_ticks": 20,
+    "distance_bonus_per_tile": 3,
+    "late_pay_multiplier": 0.6,
+    "force_first_order_at_tick": 0
+  },
+  "charging": {
+    "depot_rate": 12,
+    "charger_rate": 4,
+    "charger_price_per_tick": 1
+  },
+  "infrastructure": {
+    "enabled": false,
+    "prices": {"charger": 150, "road_ground": 30, "road_demolish": 150, "bridge": 250, "depot": 1200, "charging_hub": 400},
+    "limits": {"chargers": 6, "hub_levels": 3}
+  },
+  "economy": {
+    "parked_wage_share": 0.25,
+    "depot_rent_per_month": 10,
+    "charger_rent_per_month": 5,
+    "resale_share": 0.7,
+    "resale_floor": 0.2,
+    "resale_life_factor": 4,
+    "billing_day_ticks": 120
+  },
+  "fleet": {
+    "tow_fee_per_tile": 2,
+    "tow_fee_min": 25
+  },
+  "disruptions": {
+    "announce_lead_ticks": 0,
+    "window_ticks": 900,
+    "closure": {"weight": 1, "duration_min": 260, "duration_max": 260, "from_tier": 1, "segment_tiles": 3, "max_concurrent": 1}
+  },
+  "tiers": [
+    {
+      "id": "t00_start",
+      "title": "Start",
+      "description": "The city as it opens.",
+      "license_price": 0,
+      "requires": {},
+      "council_grace_ticks": 0,
+      "forced_fee_share": 0,
+      "effects": [],
+      "unlocks": [
+        "charging_purchase",
+        "economy",
+        "disruptions"
+      ]
+    },
+    {
+      "id": "g01_leste",
+      "title": "Praça da República",
+      "description": "The leste district opens across the river: Copan, República and the Galeria.",
+      "license_price": 0,
+      "requires": {
+        "min_tick": 179
+      },
+      "council_grace_ticks": 1,
+      "forced_fee_share": 0,
+      "effects": [
+        {
+          "type": "reveal_district",
+          "district": "leste"
+        }
+      ],
+      "unlocks": ["bulk"]
+    },
+    {
+      "id": "g02_sul",
+      "title": "Avenida Paulista",
+      "description": "The avenue lights up and the south opens: MASP, Jardins and Ibirapuera.",
+      "license_price": 0,
+      "requires": {
+        "min_tick": 599
+      },
+      "council_grace_ticks": 1,
+      "forced_fee_share": 0,
+      "effects": [
+        {
+          "type": "reveal_district",
+          "district": "sul"
+        }
+      ],
+      "unlocks": []
+    }
+  ]
+}

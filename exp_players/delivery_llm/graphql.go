@@ -29,7 +29,11 @@ const sessionFields = `
       depots { id name x y chargeSlots }
       chargers { id name x y }
     }
-    closures { id ticksLeft tiles { x y } }
+    forecast { id kind announceTick startTick endTick district kitchenID tiles { x y } }
+    activeDisruptions { id kind announceTick startTick endTick district kitchenID tiles { x y } }
+    customers { id name x y satisfaction churned churnedUntil }
+    contractOffers { id kind month startTick endTick offerUntilTick district kitchenID target minOnTimeRate bonus penalty penaltyEach }
+    activeContracts { id kind month startTick endTick offerUntilTick district kitchenID target minOnTimeRate bonus penalty penaltyEach acceptedTick delivered onTime outcomes failures settled succeeded settledTick }
     cars { id name className x y capacity load freeBoxes battery maxBattery batteryPct state queuedMove queuedMoves stops { x y } autoRun lastReject chargeDue purchasePrice resaleValue }
     openOrders { id kind itemName quantity kitchenId kitchenName customerId customerName state assignedCar createdTick readyTick ticksLeft reward district payMultiplier spoilTick batchId }
     batches { id members delivered onTime bonus }

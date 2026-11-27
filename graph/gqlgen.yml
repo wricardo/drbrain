@@ -53,6 +53,12 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.AnalyticsMetric
   Delivery_BatchView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.BatchView
+  Delivery_Build:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.Build
+  Delivery_BuildKind:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.BuildKind
+  Delivery_BuildQuote:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.BuildQuote
   Delivery_CalendarView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.CalendarView
   Delivery_CarClassView:
@@ -87,6 +93,10 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.ClaimStatus
   Delivery_ClosureView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.ClosureView
+  Delivery_Contract:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.Contract
+  Delivery_ContractOffer:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.ContractOffer
   Delivery_CreateSessionResult:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.CreateSessionResult
   Delivery_Direction:
@@ -95,6 +105,8 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.DispatchPick
   Delivery_DispatchRule:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.DispatchRule
+  Delivery_Disruption:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.Disruption
   Delivery_DistrictView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.DistrictView
   Delivery_EconomyView:
@@ -105,8 +117,16 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.EventView
   Delivery_Health:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.Health
+  Delivery_InfrastructureLimits:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.InfrastructureLimits
+  Delivery_InfrastructurePrices:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.InfrastructurePrices
+  Delivery_InfrastructureView:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.InfrastructureView
   Delivery_ItemCount:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.ItemCount
+  Delivery_LeaderboardRow:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.LeaderboardRow
   Delivery_LedgerView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.LedgerView
     fields:
@@ -136,9 +156,13 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.Point
   Delivery_PointView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.PointView
+  Delivery_Position:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.Position
   Delivery_Query:
     model: github.com/wricardo/drbrain/games/delivery/graph.Resolver
     fields:
+      buildQuote:
+        resolver: true
       health:
         resolver: true
       cities:
@@ -148,6 +172,8 @@ models:
       cityConfig:
         resolver: true
       sessions:
+        resolver: true
+      leaderboard:
         resolver: true
       metricHistory:
         resolver: true

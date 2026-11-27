@@ -45,15 +45,26 @@ func lateOrders(s *Snapshot) map[string]bool {
 // the feed reports outcomes, not every order raised, so new work is detected by
 // diffing the snapshot's order list (see newOrderIDs in check).
 var eventWake = map[string]string{
-	"order_delivered": evDelivery,
-	"order_expired":   evExpiry,
-	"order_spoiled":   evExpiry,
-	"closure_started": evClosure,
-	"tier_warning":    evTier,
-	"tier_forced":     evTier,
-	"tier_applied":    evTier,
-	"car_stranded":    evStranded,
-	"car_towed":       evStranded,
+	"order_delivered":      evDelivery,
+	"order_expired":        evExpiry,
+	"order_spoiled":        evExpiry,
+	"disruption_announced": evClosure,
+	"disruption_started":   evClosure,
+	"disruption_ended":     evClosure,
+	"tier_warning":         evTier,
+	"tier_forced":          evTier,
+	"tier_applied":         evTier,
+	"contract_offered":     evContract,
+	"contract_accepted":    evContract,
+	"contract_settled":     evContract,
+	"contract_penalty":     evContract,
+	"customer_churned":     evChurn,
+	"customer_returned":    evChurn,
+	"customer_won_back":    evChurn,
+	"bankruptcy_warning":   evBankruptcy,
+	"car_stranded":         evStranded,
+	"car_towed":            evStranded,
+	"autopilot_stuck":      evStranded,
 }
 
 // newOrderIDs returns the ids present in cur but absent from prev.

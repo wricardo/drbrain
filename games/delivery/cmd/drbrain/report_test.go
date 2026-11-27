@@ -131,7 +131,7 @@ func TestReportFlagsRejectContradictions(t *testing.T) {
 
 func calendarReportWorld(t *testing.T) *engine.World {
 	t.Helper()
-	city, cfg, err := engine.CityFromFile(cliCity(t))
+	city, cfg, err := engine.CityFromFile(fixtureCity(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestReportCalendarHookUsesOutcomeTransitionTick(t *testing.T) {
 }
 
 func TestReportCalendarOffKeepsBothMetricsZero(t *testing.T) {
-	_, cfg, err := engine.CityFromFile(cliCity(t))
+	_, cfg, err := engine.CityFromFile(fixtureCity(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ func TestReportCalendarOffKeepsBothMetricsZero(t *testing.T) {
 }
 
 func TestReportRecordsActualBankruptcyBoundary(t *testing.T) {
-	_, cfg, err := engine.CityFromFile(cliCity(t))
+	_, cfg, err := engine.CityFromFile(fixtureCity(t))
 	if err != nil {
 		t.Fatal(err)
 	}

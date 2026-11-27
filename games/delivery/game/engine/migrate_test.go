@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"math"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -50,7 +49,7 @@ func TestMigrateCityJSONRejectsNewerAndInvalidVersions(t *testing.T) {
 // A document written before schema_version existed (square grid_size) must
 // decode through the whole path and report the current version and size.
 func TestDecodeCityConfigMigratesUnversionedDocument(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "maps", "city.json"))
+	raw, err := os.ReadFile(fixtureMapPath(t, "city.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +95,7 @@ func TestMigrateGridSizeKeepsExplicitWidthHeight(t *testing.T) {
 // ladder. Rebuild the old growth timeline from the shipped ladder, while
 // supplying historical chapter tables explicitly to exercise both migrations.
 func TestMigrateV3GrowthDocumentToTiers(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "maps", "city.json"))
+	raw, err := os.ReadFile(fixtureMapPath(t, "city.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -527,7 +526,7 @@ func legacyShippedQuantityBands(first, middle, last float64) []map[string]any {
 func TestDecodeV7QuantityBandsMigratesKindsAndPreservesEconomy(t *testing.T) {
 	for _, name := range []string{"city", "saopaulo", "saopaulo2"} {
 		t.Run(name, func(t *testing.T) {
-			raw, err := os.ReadFile(filepath.Join("..", "..", "maps", name+".json"))
+			raw, err := os.ReadFile(fixtureMapPath(t, name+".json"))
 			if err != nil {
 				t.Fatal(err)
 			}

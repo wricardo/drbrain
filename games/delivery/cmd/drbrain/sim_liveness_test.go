@@ -6,11 +6,14 @@ import (
 	"github.com/wricardo/drbrain/games/delivery/game/engine"
 )
 
-func reactiveRegressionWorld(t *testing.T) *engine.World {
+func reactiveRegressionWorld(t *testing.T, mutate ...func(*engine.CityConfig)) *engine.World {
 	t.Helper()
-	city, cfg, err := engine.CityFromFile(cliCity(t))
+	city, cfg, err := engine.CityFromFile(fixtureCity(t))
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, m := range mutate {
+		m(cfg)
 	}
 	w, err := engine.NewWorldSeeded(city, cfg, 1)
 	if err != nil {
@@ -66,7 +69,9 @@ func TestBotSkipsUnserviceablePendingOrder(t *testing.T) {
 }
 
 func TestBotBuysIntermediateCapabilityForMixedDemand(t *testing.T) {
-	w := reactiveRegressionWorld(t)
+	// The reserve below is the legacy no-economy harness reserve, so run
+	// this world without recurring operating costs.
+	w := reactiveRegressionWorld(t, func(cfg *engine.CityConfig) { cfg.Economy = nil })
 	var intermediate, largest engine.CarClassInfo
 	for _, class := range w.CarClassCatalog() {
 		if !class.Unlocked || class.Capacity <= w.Cars[0].Class.Capacity {
@@ -83,9 +88,10 @@ func TestBotBuysIntermediateCapabilityForMixedDemand(t *testing.T) {
 		t.Fatal("fixture requires two progressively larger purchasable classes")
 	}
 	w.Ledger.Money = intermediate.Price + 100
+	kitchen, customer := w.City.Kitchens[0], w.City.Customers[0]
 	w.Orders = []*engine.Order{
-		{ID: "largest", Quantity: largest.Capacity, State: engine.OrderPending, DeadlineTick: 100},
-		{ID: "intermediate", Quantity: intermediate.Capacity, State: engine.OrderPending, DeadlineTick: 100},
+		{ID: "largest", KitchenID: kitchen.ID, CustomerID: customer.ID, Quantity: largest.Capacity, State: engine.OrderPending, DeadlineTick: 1000, DeadlineQuoted: true},
+		{ID: "intermediate", KitchenID: kitchen.ID, CustomerID: customer.ID, Quantity: intermediate.Capacity, State: engine.OrderPending, DeadlineTick: 1000, DeadlineQuoted: true},
 	}
 
 	botSpend(w)

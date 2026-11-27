@@ -152,10 +152,17 @@ describe('delivery api owner tokens', () => {
 		mockFetch({ session: { id: 's1' }, tickSnapshots: [] });
 		await api.session('s1');
 		await api.tickSnapshots('s1', { limit: 1 });
-		for (const [index, root] of ['session', 'tickSnapshots'].entries()) {
-			const query = calls[index].query;
-			expect(selectedFields(query, 'delivery', root, 'orders')).toEqual(expect.arrayContaining(['kind', 'readyTick', 'spoilTick', 'batchId']));
-			expect(selectedFields(query, 'delivery', root, 'batches')).toEqual(['id', 'members', 'delivered', 'onTime', 'bonus']);
+		// Live snapshots ask for the working set only; full history is capped and
+		// reserved for replay frames, which need finished orders per tick.
+		expect(calls[0].query).not.toMatch(/\borders \{/);
+		expect(selectedFields(calls[0].query, 'delivery', 'session', 'openOrders')).toEqual(
+			expect.arrayContaining(['kind', 'readyTick', 'spoilTick', 'batchId'])
+		);
+		expect(selectedFields(calls[1].query, 'delivery', 'tickSnapshots', 'orders')).toEqual(
+			expect.arrayContaining(['kind', 'readyTick', 'spoilTick', 'batchId'])
+		);
+		for (const index of [0, 1]) {
+			expect(selectedFields(calls[index].query, 'delivery', index === 0 ? 'session' : 'tickSnapshots', 'batches')).toEqual(['id', 'members', 'delivered', 'onTime', 'bonus']);
 		}
 		expect(selectedFields(calls[0].query, 'delivery', 'session', 'ledger')).toContain('ordersSpoiled');
 		expect(selectedFields(calls[1].query, 'delivery', 'tickSnapshots')).toContain('ordersSpoiled');

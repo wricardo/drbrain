@@ -12,17 +12,19 @@ import (
 // actions. Jev never emits free-form instructions: each field is an answer to
 // a typed question or the default when the answer was missing or too unsure.
 type Decision struct {
-	Stance       string       // expand | serve | conserve | recover
-	FleetTarget  int          // fleet size to hold; 0 keeps the current size
-	BuyClass     string       // "" or scooter|van|truck
-	TakeOrders   []string     // orders Jev accepted, most confident first
-	SellCar      string       // "" or car id
-	BuildOption  *BuildOption // quoted infrastructure kind and coordinates
-	BuyTier      bool         // buy the next tier's licence
-	Urgent       bool
-	Bottleneck   bool
-	LossIsExpiry bool
-	Notes        []string
+	Stance          string       // expand | serve | conserve | recover
+	FleetTarget     int          // fleet size to hold; 0 keeps the current size
+	BuyClass        string       // "" or scooter|van|truck
+	TakeOrders      []string     // orders Jev accepted, most confident first
+	SellCar         string       // "" or car id
+	BuildOption     *BuildOption // quoted infrastructure kind and coordinates
+	BuyTier         bool         // buy the next tier's licence
+	AcceptContract  string       // contract offer id, "" for none
+	WinBackCustomer string       // churned customer id, "" for none
+	Urgent          bool
+	Bottleneck      bool
+	LossIsExpiry    bool
+	Notes           []string
 
 	Model        string
 	InputTokens  int
@@ -45,8 +47,8 @@ func (d Decision) String() string {
 	if d.FleetTarget > 0 {
 		fleet = strconv.Itoa(d.FleetTarget)
 	}
-	return fmt.Sprintf("stance=%s fleet=%s buy=%s take=%s sell=%s build=%s tier=%t urgent=%t bottleneck=%t",
-		d.Stance, fleet, or(d.BuyClass), or(strings.Join(d.TakeOrders, ",")), or(d.SellCar), spot, d.BuyTier, d.Urgent, d.Bottleneck)
+	return fmt.Sprintf("stance=%s fleet=%s buy=%s take=%s sell=%s build=%s tier=%t contract=%s winback=%s urgent=%t bottleneck=%t",
+		d.Stance, fleet, or(d.BuyClass), or(strings.Join(d.TakeOrders, ",")), or(d.SellCar), spot, d.BuyTier, or(d.AcceptContract), or(d.WinBackCustomer), d.Urgent, d.Bottleneck)
 }
 
 const maxTakeQuestions = 16
@@ -172,6 +174,17 @@ func (j *JevClient) Decide(ctx context.Context, game *Client, s, prev *Snapshot,
 		}
 	}
 
+	// Contracts and win-backs are opt-in spending with a penalty attached: the
+	// answer stands, and execution rechecks the window, cash and churn state.
+	if c, err := ChoiceOf(res, "contract"); err == nil && c.Choice != "none" && d.Stance != "recover" {
+		d.AcceptContract = c.Choice
+		d.Notes = append(d.Notes, fmt.Sprintf("contract=%s p=%.2f", c.Choice, c.Prob(c.Choice)))
+	}
+	if c, err := ChoiceOf(res, "win_back"); err == nil && c.Choice != "none" && d.Stance != "recover" {
+		d.WinBackCustomer = c.Choice
+		d.Notes = append(d.Notes, fmt.Sprintf("win_back=%s p=%.2f", c.Choice, c.Prob(c.Choice)))
+	}
+
 	// A sale is irreversible: the answer stands, and the planner still refuses
 	// cargo, assignments and the last car.
 	if c, err := ChoiceOf(res, "sell_car"); err == nil && c.Choice != "none" {
@@ -290,7 +303,62 @@ func questions(s *Snapshot, an *Analysis, nextTicks int, fleet *fleetLedger) (ma
 			Criteria: crit,
 		}
 	}
+	var offers []Contract
+	for _, o := range s.Offers {
+		if o.OfferUntilTick > s.Tick {
+			offers = append(offers, o)
+		}
+	}
+	if len(offers) > 0 {
+		crit := map[string]string{"none": "Accept no contract this cycle."}
+		for _, o := range offers {
+			crit[o.ID] = contractTerms(o) + fmt.Sprintf("; acceptance window ends tick %d (in %d ticks)", o.OfferUntilTick, o.OfferUntilTick-s.Tick)
+		}
+		qs["contract"] = Choice{
+			Instructions: "Which monthly contract offer, if any, should be accepted now? A contract pays its bonus only if the target is met by month end and charges its penalty otherwise; accepting one you cannot serve is a guaranteed loss. Consider the fleet, the district's live service rate and how much of the month already remains.",
+			Criteria:     crit,
+		}
+	}
+	if churned := s.ChurnedCustomers(); len(churned) > 0 && winBackPrice > 0 {
+		crit := map[string]string{"none": "Do not buy a churned customer back this cycle."}
+		for _, c := range churned {
+			sat := "unknown"
+			if c.Satisfaction != nil {
+				sat = fmt.Sprintf("%.0f", *c.Satisfaction)
+			}
+			crit[c.ID] = fmt.Sprintf("Win back %s %q (satisfaction %s, stopped ordering until tick %d) for $%d. Cash is $%.0f.",
+				c.ID, c.Name, sat, c.ChurnedUntil, winBackPrice, s.Ledger.Money)
+		}
+		qs["win_back"] = Choice{
+			Instructions: fmt.Sprintf("Which churned customer, if any, should be won back now for $%d each? A recovered customer starts ordering again at the configured return satisfaction; weigh the price against the demand it restores and current cash.", winBackPrice),
+			Criteria:     crit,
+		}
+	}
 	return qs, takes
+}
+
+// contractTerms renders a contract's promise in one line.
+func contractTerms(o Contract) string {
+	scope := o.District
+	if o.KitchenID != "" {
+		scope = "kitchen " + o.KitchenID
+	}
+	var terms string
+	switch o.Kind {
+	case "district_volume":
+		terms = fmt.Sprintf("deliver %d orders in %s at >= %.0f%% on time", o.Target, scope, o.MinOnTimeRate*100)
+	case "kitchen_exclusive":
+		terms = fmt.Sprintf("kitchen %s orders only, no declines, through tick %d", o.KitchenID, o.EndTick)
+	case "zero_expiry":
+		terms = fmt.Sprintf("no expired orders for %d ticks", o.EndTick-o.StartTick)
+	default:
+		terms = fmt.Sprintf("target %d in %s at >= %.0f%% on time", o.Target, scope, o.MinOnTimeRate*100)
+	}
+	terms += fmt.Sprintf(" by tick %d; bonus $%d, penalty $%d", o.EndTick, o.Bonus, o.Penalty)
+	if o.PenaltyEach > 0 {
+		terms += fmt.Sprintf(" plus $%d per failure", o.PenaltyEach)
+	}
+	return terms
 }
 
 // maxFleetTarget caps the fleet sizes offered to Jev.
@@ -567,12 +635,50 @@ func BuildState(s, prev *Snapshot, an *Analysis, cycle, nextTicks int) string {
 		b.WriteString(strings.Join(parts, "; ") + ".\n")
 	}
 
-	if len(s.Closures) > 0 {
+	if closures := s.ActiveClosures(); len(closures) > 0 {
 		n := 0
-		for _, cl := range s.Closures {
+		for _, cl := range closures {
 			n += len(cl.Tiles)
 		}
-		fmt.Fprintf(&b, "Street closures: %d zones, %d blocked tiles.\n", len(s.Closures), n)
+		fmt.Fprintf(&b, "Street closures: %d zones, %d blocked tiles.\n", len(closures), n)
+	}
+	if len(s.Disruptions) > 0 || len(s.Forecast) > 0 {
+		var live, ahead []string
+		for _, d := range s.Disruptions {
+			live = append(live, fmt.Sprintf("%s until tick %d", d.Kind, d.EndTick))
+		}
+		for _, d := range s.Forecast {
+			ahead = append(ahead, fmt.Sprintf("%s starts tick %d, ends %d", d.Kind, d.StartTick, d.EndTick))
+		}
+		fmt.Fprintf(&b, "Disruptions active: %s. Forecast: %s. A storm raises ground step cost and battery drain, an outage stops charging in its district, a festival raises one district's demand, a strike stops one kitchen.\n", orNone(strings.Join(live, ", ")), orNone(strings.Join(ahead, ", ")))
+	}
+	if len(s.Offers) > 0 {
+		b.WriteString("Contract offers (bonus only if the target is met by month end, penalty otherwise):\n")
+		for _, o := range s.Offers {
+			fmt.Fprintf(&b, "- %s %s; window ends tick %d\n", o.ID, contractTerms(o), o.OfferUntilTick)
+		}
+	}
+	if len(s.Contracts) > 0 {
+		b.WriteString("Active contracts:\n")
+		for _, o := range s.Contracts {
+			fmt.Fprintf(&b, "- %s %s; delivered %d, on time %d, outcomes %d, failures %d, settles tick %d\n",
+				o.ID, contractTerms(o), o.Delivered, o.OnTime, o.Outcomes, o.Failures, o.EndTick)
+		}
+	}
+	if churned := s.ChurnedCustomers(); len(churned) > 0 {
+		price := "unknown"
+		if winBackPrice > 0 {
+			price = fmt.Sprintf("$%d", winBackPrice)
+		}
+		fmt.Fprintf(&b, "Churned customers (win-back price %s; cash $%.0f):", price, s.Ledger.Money)
+		for _, c := range churned {
+			sat := "?"
+			if c.Satisfaction != nil {
+				sat = fmt.Sprintf("%.0f", *c.Satisfaction)
+			}
+			fmt.Fprintf(&b, " %s %q (satisfaction %s, no orders until tick %d)", c.ID, c.Name, sat, c.ChurnedUntil)
+		}
+		b.WriteString("\n")
 	}
 	return b.String()
 }
@@ -623,4 +729,12 @@ func writeEconomy(b *strings.Builder, e *Economy) {
 	for _, c := range e.CarCosts {
 		fmt.Fprintf(b, "  %s: wage $%.0f/day, maintenance $%.0f/moved day, odometer %d, quoted sale $%d.\n", c.CarID, c.WagePerDay, c.MaintenancePerDay, c.Odometer, c.SaleValue)
 	}
+}
+
+// orNone keeps the prose readable when a section has no live entries.
+func orNone(s string) string {
+	if s == "" {
+		return "none"
+	}
+	return s
 }

@@ -39,8 +39,8 @@ export interface Mutation {
 	deliveryWinBackCustomer: Delivery_Snapshot;
 	/** Buy a vehicle at a depot. Creator-only, as moveCar. */
 	deliveryBuyCar: Delivery_Snapshot;
-	/** Buy a standalone charger and build it on tile (x, y) in one step. The tile must be a revealed open road or ground tile, free of buildings and cars, and reachable from a depot. Price and limit come from the city config (charging.charger_purchase_price, charging.max_purchased_chargers; 0 max disables). Creator-only, as moveCar. */
-	deliveryBuyCharger: Delivery_Snapshot;
+	deliveryBuild: Delivery_Snapshot;
+	deliveryAcceptContract: Delivery_Snapshot;
 	/** Sell a vehicle and bank 70% of what it originally cost. Any open charging bill is settled first. Refused while the car is carrying cargo or has an order assigned, so an order can never be orphaned. Creator-only, as moveCar. */
 	deliverySellCar: Delivery_Snapshot;
 	/** Buy the next tier's licence and apply the tier. Refused unless the tier is eligible (see Delivery_TierView.unmet) and affordable. Creator-only, as moveCar. */
@@ -112,6 +112,8 @@ export interface Subscription {
  */
 export type Delivery_AnalyticsMetric = 'MONEY' | 'BOXES_DELIVERED' | 'REPUTATION' | 'DELIVERIES' | 'LATE_DELIVERIES' | 'EXPIRED_ORDERS' | 'ORDERS_SPOILED' | 'ORDERS_CREATED' | 'DELIVERY_INCOME' | 'ORDER_FINES' | 'OPERATIONS_SPEND' | 'CHARGING_SPEND' | 'TOW_SPEND' | 'ORDERS_OPEN' | 'ORDERS_UNASSIGNED' | 'ORDERS_CARRYING' | 'STREAK';
 
+export type Delivery_BuildKind = 'CHARGER' | 'ROAD' | 'BRIDGE' | 'DEPOT' | 'CHARGING_HUB';
+
 /**
  * What a car is doing right now.
  */
@@ -127,7 +129,7 @@ export type Delivery_CashCategory = 'OPENING' | 'DELIVERY_INCOME' | 'REWARDS' | 
  * Specific reason for a checking-account movement. The category groups these for
  * the monthly report.
  */
-export type Delivery_CashKind = 'OPENING' | 'DELIVERY' | 'TIP' | 'BATCH_BONUS' | 'LATE_DELIVERY' | 'ORDER_FINE' | 'WAGE' | 'MAINTENANCE' | 'RENT' | 'AUTOMATION' | 'INTEREST' | 'CHARGING' | 'TOW' | 'CAR_PURCHASE' | 'CAR_SALE' | 'BUILD' | 'LICENSE' | 'WIN_BACK' | 'GRANT';
+export type Delivery_CashKind = 'OPENING' | 'DELIVERY' | 'TIP' | 'BATCH_BONUS' | 'LATE_DELIVERY' | 'ORDER_FINE' | 'CONTRACT_BONUS' | 'CONTRACT_PENALTY' | 'WAGE' | 'MAINTENANCE' | 'RENT' | 'AUTOMATION' | 'INTEREST' | 'CHARGING' | 'TOW' | 'CAR_PURCHASE' | 'CAR_SALE' | 'BUILD' | 'LICENSE' | 'WIN_BACK' | 'GRANT';
 
 /**
  * Lifecycle of a city: a draft is private to its owner, a published city is
@@ -327,6 +329,26 @@ export interface Delivery_BatchView {
 	bonus: number;
 }
 
+export interface Delivery_Build {
+	kind: Delivery_BuildKind;
+	x: number;
+	y: number;
+	tick: number;
+	id: string;
+	capacity: number;
+	rate: number;
+	pricePerTick: number | null;
+}
+
+/**
+ * The full client view of a session at one tick.
+ */
+export interface Delivery_BuildQuote {
+	price: number;
+	valid: boolean;
+	reason: string;
+}
+
 /**
  * The daily demand cycle, available only while the calendar mechanic is unlocked.
  */
@@ -503,10 +525,6 @@ export interface Delivery_ChargingView {
 	chargerRate: number;
 	/** Default dollars for one full tick at a standalone charger. Zero is free. */
 	chargerPricePerTick: number;
-	/** Dollars buyCharger charges to place one charger. Zero is free. */
-	chargerPurchasePrice: number;
-	/** How many chargers may be bought in this city. Zero disables buying. */
-	maxPurchasedChargers: number;
 }
 
 /**
@@ -607,6 +625,46 @@ export interface Delivery_ClosureView {
 	maxY: number;
 }
 
+export interface Delivery_Contract {
+	id: string;
+	kind: string;
+	month: number;
+	startTick: number;
+	endTick: number;
+	offerUntilTick: number;
+	district: string;
+	kitchenID: string;
+	target: number;
+	minOnTimeRate: number;
+	bonus: number;
+	penalty: number;
+	penaltyEach: number;
+	acceptedTick: number;
+	delivered: number;
+	onTime: number;
+	outcomes: number;
+	failures: number;
+	settled: boolean;
+	succeeded: boolean;
+	settledTick: number;
+}
+
+export interface Delivery_ContractOffer {
+	id: string;
+	kind: string;
+	month: number;
+	startTick: number;
+	endTick: number;
+	offerUntilTick: number;
+	district: string;
+	kitchenID: string;
+	target: number;
+	minOnTimeRate: number;
+	bonus: number;
+	penalty: number;
+	penaltyEach: number;
+}
+
 /**
  * The result of createSession. The ownerToken is returned only here and never by a
  * query, a list or a subscription: it is the credential that lets this browser
@@ -648,6 +706,17 @@ export interface Delivery_DispatchRule {
 	assignedThisMonth: number;
 	/** Successful declines by this rule in the current month. */
 	declinedThisMonth: number;
+}
+
+export interface Delivery_Disruption {
+	id: string;
+	kind: string;
+	announceTick: number;
+	startTick: number;
+	endTick: number;
+	tiles: Delivery_Position[];
+	district: string;
+	kitchenID: string;
 }
 
 /**
@@ -733,6 +802,27 @@ export interface Delivery_Health {
 	status: string;
 }
 
+export interface Delivery_InfrastructureLimits {
+	chargers: number;
+	hubLevels: number;
+}
+
+export interface Delivery_InfrastructurePrices {
+	charger: number;
+	roadGround: number;
+	roadDemolish: number;
+	bridge: number;
+	depot: number;
+	chargingHub: number;
+}
+
+export interface Delivery_InfrastructureView {
+	enabled: boolean;
+	prices: Delivery_InfrastructurePrices;
+	limits: Delivery_InfrastructureLimits;
+	allowedKinds: Delivery_BuildKind[];
+}
+
 /**
  * Delivered orders for one item, counted as orders rather than boxes.
  */
@@ -741,6 +831,33 @@ export interface Delivery_ItemCount {
 	item: string;
 	/** Orders delivered for this item. */
 	count: number;
+}
+
+/**
+ * One saved run in a city/mode competition. Ranks are unique positions ordered by
+ * score descending, then creation time and session id ascending.
+ */
+export interface Delivery_LeaderboardRow {
+	/** One-based position within the requested competition. */
+	rank: number;
+	/** Session to watch or replay. */
+	sessionId: string;
+	/** Player-chosen run name; empty when unnamed. */
+	displayName: string;
+	/** Public account display name; null for guests and private profiles. */
+	accountName: string | null;
+	/** Original uint64 seed as an exact unsigned decimal string. */
+	seed: string;
+	/** Highest reached tier. */
+	tier: number;
+	/** Frozen final score, or current score when unfinished runs are included. */
+	score: number;
+	/** How the run ended; empty while running. */
+	endReason: string;
+	/** End tick, including zero; null while running. */
+	endTick: number | null;
+	/** When this session was created (UTC). */
+	createdAt: string;
 }
 
 /**
@@ -916,11 +1033,17 @@ export interface Delivery_PointView {
 	churnedUntil: number | null;
 }
 
+export interface Delivery_Position {
+	x: number;
+	y: number;
+}
+
 /**
  * Delivery reads: cities, saves, live snapshots, event deltas and money history.
  * Reads are public; mutations are creator-only.
  */
 export interface Delivery_Query {
+	buildQuote: Delivery_BuildQuote;
 	/** Liveness probe. */
 	health: Delivery_Health;
 	/** Published cities plus the signed-in caller's own drafts. Another player's draft is never listed. */
@@ -931,6 +1054,8 @@ export interface Delivery_Query {
 	cityConfig: string | null;
 	/** Saved sessions, ordered by sort. A save's row is described from its stored counters, so a bounded list does not decode the save payloads; saves written before counters existed are decoded only when they survive the filter and the limit. mine = true requires a signed-in viewer and keeps that account's saves. */
 	sessions: Delivery_SessionSummary[];
+	/** Public saved-run standings for one city and mode, ordered by score descending, creation time ascending, then session id ascending. Reads the save projection, which can lag the live run until its next successful save. Private draft cities are visible only to their owner. No owner token is required. */
+	leaderboard: Delivery_LeaderboardRow[];
 	/** One analytics series at each tick, read from the indexed delivery history projection. MONEY and REPUTATION keep the last balance in each tick bucket; BOXES_DELIVERED and the operational counters accumulate a running total. Spending metrics accumulate spend as a positive magnitude. Every metric uses the same window and downsampling contract. */
 	metricHistory: Delivery_ValueSeries[];
 	/** Wall-clock seconds from each selected session's first recorded tick to the sampled tick, for the timing chart. Points come from the per-tick log: a bucket is plotted at its first tick carrying the elapsed time of its last recorded frame, under the same window and downsampling contract as metricHistory. Sessions with no recorded frames are omitted; a missing session id is ignored rather than an error. */
@@ -994,10 +1119,14 @@ export interface Delivery_SessionSummary {
 	cursor: string;
 }
 
-/**
- * The full client view of a session at one tick.
- */
 export interface Delivery_Snapshot {
+	infrastructure: Delivery_InfrastructureView;
+	forecast: Delivery_Disruption[];
+	activeDisruptions: Delivery_Disruption[];
+	contractOffers: Delivery_ContractOffer[];
+	activeContracts: Delivery_Contract[];
+	contractHistory: Delivery_Contract[];
+	builds: Delivery_Build[];
 	/** Session id. */
 	id: string;
 	/** When the save was created (UTC). */
@@ -1074,8 +1203,6 @@ export interface Delivery_Snapshot {
 	events: Delivery_EventView[];
 	/** How many events the retained feed can hold. A poller that asks for events older than the oldest retained row has lost those events, and only the events query can say so. */
 	eventCapacity: number;
-	/** Street works currently closing part of the map. */
-	closures: Delivery_ClosureView[];
 }
 
 /**
@@ -1202,8 +1329,9 @@ export interface Delivery_TickSnapshot {
 	orders: Delivery_TickOrder[];
 	/** The city as it stood at this tick: tier growth, placed chargers, street works and the rendered rows. A map replayed from tick 1 therefore does not show a bridge or charger that was added later. */
 	city: Delivery_CityView;
-	/** Street works active at this tick. */
-	closures: Delivery_ClosureView[];
+	/** Forecast and active disruptions derived for this recorded tick. */
+	forecast: Delivery_Disruption[];
+	activeDisruptions: Delivery_Disruption[];
 }
 
 /**

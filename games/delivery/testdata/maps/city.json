@@ -1,0 +1,726 @@
+{
+  "schema_version": 11,
+  "name": "DrBrain City",
+  "width": 22,
+  "height": 22,
+  "tick_ms": 600,
+  "ground_extra_step_cost": 1,
+  "ticks_per_month": 600,
+  "max_events": 500,
+  "max_reputation": 5.0,
+  "autosave_ticks": 60,
+  "starting_money": 0,
+  "legend": {
+    "W": "water",
+    "B": "building",
+    "R": "road",
+    "G": "ground",
+    "D": "depot",
+    "C": "charger",
+    "K": "kitchen",
+    "H": "house"
+  },
+  "layout": [
+    "RRRRRRRRRRRRRWWRRRHRRR",
+    "RBBRBBRBBRBBRWWRBBRBBR",
+    "RBBRBBRBBRBBRWWRBBRBBR",
+    "RRRDRRKRRRRRRWWRRRRRRH",
+    "RBBRBBRBBRBBRWWRBBRBBR",
+    "RBBRBBRBBRBBRWWRBBRBBR",
+    "RRRHRRRRRHRRHWWRRRKRRC",
+    "RBBRBBRBBRBBRWWRBBRBBR",
+    "RBBRBBRBBRBBRWWRBBRBBR",
+    "RRRRRRRRRCRRRWWRRRRRRR",
+    "RBBRBBRBBRBBRWWRBBRBBR",
+    "RBBRBBRBBRBBRWWRBBRBBR",
+    "RRRRRRRRRRRRRWWRRRRRRR",
+    "RBBGBBGBBRBBRWWWWWWWWW",
+    "RBBGBBGBBRBBRWWWWWWWWW",
+    "RRRRRRRRRRRRRWWWWWWWWW",
+    "RBBRBBRBBRBBRWWWWWWWWW",
+    "RBBRBBRBBRBBRWWWWWWWWW",
+    "RRRHRRKRRHRRRWWWWWWWWW",
+    "RBBRBBRBBRBBRWWWWWWWWW",
+    "RBBRBBRBBRBBRWWWWWWWWW",
+    "RRRRRRRRRRRRRWWWWWWWWW"
+  ],
+  "items": {
+    "pizza": "Pizza",
+    "sushi": "Sushi",
+    "meds": "Medicine"
+  },
+  "kitchens": [
+    {
+      "id": "k_pizza",
+      "name": "Pizza Palace",
+      "pos": {
+        "x": 6,
+        "y": 3
+      },
+      "menu": [
+        "pizza"
+      ]
+    },
+    {
+      "id": "k_sushi",
+      "name": "Harbour Fish Market",
+      "pos": {
+        "x": 18,
+        "y": 6
+      },
+      "menu": [
+        "sushi"
+      ]
+    },
+    {
+      "id": "k_pharmacy",
+      "name": "Hilltop Pharmacy",
+      "pos": {
+        "x": 6,
+        "y": 18
+      },
+      "menu": [
+        "meds"
+      ]
+    }
+  ],
+  "customers": [
+    {
+      "id": "c_anna",
+      "name": "Anna's Flat",
+      "pos": {
+        "x": 3,
+        "y": 6
+      },
+      "demands": [
+        "pizza"
+      ],
+      "order_interval_ticks": 40,
+      "jitter_ticks": 10
+    },
+    {
+      "id": "c_ben",
+      "name": "Ben's Workshop",
+      "pos": {
+        "x": 12,
+        "y": 6
+      },
+      "demands": [
+        "pizza"
+      ],
+      "order_interval_ticks": 55,
+      "jitter_ticks": 15
+    },
+    {
+      "id": "c_docks",
+      "name": "Dockside Diner",
+      "pos": {
+        "x": 21,
+        "y": 3
+      },
+      "demands": [
+        "sushi"
+      ],
+      "order_interval_ticks": 60,
+      "jitter_ticks": 15
+    },
+    {
+      "id": "c_lighthouse",
+      "name": "Lighthouse Keep",
+      "pos": {
+        "x": 18,
+        "y": 0
+      },
+      "demands": [
+        "pizza",
+        "sushi"
+      ],
+      "order_interval_ticks": 70,
+      "jitter_ticks": 20
+    },
+    {
+      "id": "c_villa",
+      "name": "Hill Villa",
+      "pos": {
+        "x": 3,
+        "y": 18
+      },
+      "demands": [
+        "meds"
+      ],
+      "order_interval_ticks": 65,
+      "jitter_ticks": 15
+    },
+    {
+      "id": "c_observatory",
+      "name": "The Observatory",
+      "pos": {
+        "x": 9,
+        "y": 18
+      },
+      "demands": [
+        "meds",
+        "pizza"
+      ],
+      "order_interval_ticks": 75,
+      "jitter_ticks": 20
+    }
+  ],
+  "depots": [
+    {
+      "id": "d_main",
+      "pos": {
+        "x": 3,
+        "y": 3
+      },
+      "charge_slots": 4
+    }
+  ],
+  "chargers": [
+    {
+      "id": "ch_downtown",
+      "pos": {
+        "x": 9,
+        "y": 9
+      },
+      "capacity": 1
+    },
+    {
+      "id": "ch_harbour",
+      "pos": {
+        "x": 21,
+        "y": 6
+      },
+      "capacity": 1
+    }
+  ],
+  "initial_cars": [
+    {
+      "class": "scooter",
+      "name": "Scooter One",
+      "pos": {
+        "x": 3,
+        "y": 3
+      }
+    }
+  ],
+  "car_classes": {
+    "scooter": {
+      "capacity": 4,
+      "max_battery": 24,
+      "step_cost": 1,
+      "price": 250,
+      "wage_per_day": 1,
+      "maintenance_per_day": 1,
+      "aging_steps": 5000
+    },
+    "van": {
+      "capacity": 24,
+      "max_battery": 36,
+      "step_cost": 1,
+      "price": 600,
+      "wage_per_day": 6,
+      "maintenance_per_day": 1,
+      "aging_steps": 5000
+    },
+    "truck": {
+      "capacity": 40,
+      "max_battery": 48,
+      "step_cost": 1,
+      "price": 2100,
+      "wage_per_day": 10,
+      "maintenance_per_day": 2,
+      "aging_steps": 5000
+    }
+  },
+  "districts": {
+    "downtown": {
+      "description": "Where you start: depot, Pizza Palace and two regulars.",
+      "hidden": false,
+      "rects": [
+        [
+          0,
+          0,
+          12,
+          14
+        ]
+      ]
+    },
+    "harbour": {
+      "description": "Across the canal. Closed until the East Bridge is built.",
+      "hidden": true,
+      "rects": [
+        [
+          15,
+          0,
+          21,
+          12
+        ]
+      ]
+    },
+    "hills": {
+      "description": "The southern rise. Long routes, richer customers.",
+      "hidden": true,
+      "rects": [
+        [
+          0,
+          15,
+          12,
+          21
+        ]
+      ]
+    }
+  },
+  "pressure": {
+    "alpha_per_month": 0.25,
+    "max_spawns_per_tick": 3,
+    "curves": {
+      "target_per_customer": {"base": 0.6, "per_p": 0.04, "min": 0.6, "max": 3},
+      "cooldown_scale": {"base": 1, "per_p": -0.045, "min": 0.01, "max": 1},
+      "deadline_slack": {"base": 3, "per_p": -0.1, "min": 2.6, "max": 3},
+      "reward_multiplier": {"base": 1, "per_p": 0.2, "min": 1, "max": 1.8},
+      "cost_multiplier": {"base": 1, "per_p": 0.06, "min": 1, "max": 5},
+      "disruption_rate": {"base": 1, "per_p": 0, "min": 1, "max": 1}
+    }
+  },
+  "order_kinds": {
+    "standard": {
+      "weight": {"base": 40, "per_p": 0, "min": 40, "max": 40},
+      "min_size": 1, "max_size": 3, "deadline_mult": 1, "pay_mult": 1
+    },
+    "bulk": {
+      "mechanic": "bulk",
+      "weight": {"base": -30, "per_p": 28.57142857142857, "min": 0, "max": 90},
+      "min_size": 5, "max_size": 40,
+      "size_by_p": {"base": 1.851851851851853, "per_p": 7.7601410934744255, "min": 10, "max": 34.44444444444444},
+      "deadline_mult": 1, "pay_mult": 1
+    }
+  },
+  "orders": {
+    "min_spawn_gap_ticks": 12,
+    "reward_base": {
+      "pizza": 40,
+      "sushi": 55,
+      "meds": 70
+    },
+    "reward_bulk_base": 0.6,
+    "reward_bulk_per_box": 0.4,
+    "expire_fine_divisor": 4,
+    "min_route_ticks": 5,
+    "min_deadline_ticks": 10,
+    "unreachable_leg_ticks": 20,
+    "distance_bonus_per_tile": 3,
+    "late_pay_multiplier": 0.6,
+    "force_first_order_at_tick": 0
+  },
+  "charging": {
+    "depot_rate": 6,
+    "charger_rate": 2,
+    "charger_price_per_tick": 1
+  },
+  "infrastructure": {
+    "enabled": false,
+    "prices": {"charger": 150, "road_ground": 30, "road_demolish": 150, "bridge": 250, "depot": 1200, "charging_hub": 400},
+    "limits": {"chargers": 6, "hub_levels": 3}
+  },
+  "economy": {
+    "parked_wage_share": 0.25,
+    "depot_rent_per_month": 10,
+    "charger_rent_per_month": 5,
+    "resale_share": 0.7,
+    "resale_floor": 0.2,
+    "resale_life_factor": 4,
+    "billing_day_ticks": 120
+  },
+  "fleet": {
+    "tow_fee_per_tile": 2,
+    "tow_fee_min": 25
+  },
+  "disruptions": {
+    "announce_lead_ticks": 0,
+    "window_ticks": 900,
+    "closure": {"weight": 1, "duration_min": 260, "duration_max": 260, "from_tier": 1, "segment_tiles": 3, "max_concurrent": 1}
+  },
+  "tiers": [
+    {
+      "id": "t00_start",
+      "title": "Start",
+      "description": "The city as it opens.",
+      "license_price": 0,
+      "requires": {},
+      "council_grace_ticks": 0,
+      "forced_fee_share": 0,
+      "effects": [],
+      "unlocks": [
+        "charging_purchase",
+        "economy",
+        "disruptions"
+      ]
+    },
+    {
+      "id": "g01_corner_charger",
+      "title": "Corner Charger",
+      "description": "The city installs a charger a block north of the depot, and the corner cafe opens.",
+      "license_price": 0,
+      "requires": {
+        "min_tick": 179
+      },
+      "council_grace_ticks": 1,
+      "forced_fee_share": 0,
+      "effects": [
+        {
+          "type": "add_charger",
+          "entities": [
+            {
+              "id": "ch_corner",
+              "pos": {
+                "x": 3,
+                "y": 0
+              },
+              "capacity": 1
+            }
+          ]
+        },
+        {
+          "type": "add_customer",
+          "entities": [
+            {
+              "id": "c_corner",
+              "name": "Corner Cafe",
+              "pos": {
+                "x": 9,
+                "y": 6
+              },
+              "demands": [
+                "pizza"
+              ],
+              "order_interval_ticks": 50,
+              "jitter_ticks": 10
+            }
+          ]
+        }
+      ],
+      "unlocks": ["bulk"]
+    },
+    {
+      "id": "g02_harbour_gate",
+      "title": "Harbour Gate",
+      "description": "The canal is bridged and the harbour opens with its two regulars and a charger.",
+      "license_price": 0,
+      "requires": {
+        "min_tick": 419
+      },
+      "council_grace_ticks": 1,
+      "forced_fee_share": 0,
+      "effects": [
+        {
+          "type": "build_bridge",
+          "tiles": [
+            {
+              "x": 13,
+              "y": 3,
+              "terrain": "road"
+            },
+            {
+              "x": 14,
+              "y": 3,
+              "terrain": "road"
+            }
+          ]
+        },
+        {
+          "type": "reveal_district",
+          "district": "harbour"
+        },
+        {
+          "type": "add_charger",
+          "entities": [
+            {
+              "id": "ch_bridgehead",
+              "pos": {
+                "x": 12,
+                "y": 3
+              },
+              "capacity": 1
+            }
+          ]
+        }
+      ],
+      "unlocks": []
+    },
+    {
+      "id": "g03_market_flats",
+      "title": "Market Flats",
+      "description": "The dirt track is paved, and a new harbour block opens with the Dock Diner.",
+      "license_price": 0,
+      "requires": {
+        "min_tick": 719
+      },
+      "council_grace_ticks": 1,
+      "forced_fee_share": 0,
+      "effects": [
+        {
+          "type": "pave_road",
+          "tiles": [
+            {
+              "x": 3,
+              "y": 13,
+              "terrain": "road"
+            },
+            {
+              "x": 3,
+              "y": 14,
+              "terrain": "road"
+            },
+            {
+              "x": 6,
+              "y": 13,
+              "terrain": "road"
+            },
+            {
+              "x": 6,
+              "y": 14,
+              "terrain": "road"
+            },
+            {
+              "x": 15,
+              "y": 3,
+              "terrain": "house"
+            },
+            {
+              "x": 15,
+              "y": 6,
+              "terrain": "kitchen"
+            }
+          ]
+        },
+        {
+          "type": "add_kitchen",
+          "entities": [
+            {
+              "id": "k_dock",
+              "name": "Dock Diner",
+              "pos": {
+                "x": 15,
+                "y": 6
+              },
+              "menu": [
+                "sushi"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "add_customer",
+          "entities": [
+            {
+              "id": "c_market",
+              "name": "Market Flats",
+              "pos": {
+                "x": 15,
+                "y": 3
+              },
+              "demands": [
+                "sushi"
+              ],
+              "order_interval_ticks": 55,
+              "jitter_ticks": 10
+            }
+          ]
+        }
+      ],
+      "unlocks": []
+    },
+    {
+      "id": "g04_hills_road",
+      "title": "Hills Road",
+      "description": "The hills open: pharmacy, villa, observatory, and the Office Block.",
+      "license_price": 0,
+      "requires": {
+        "min_tick": 1199
+      },
+      "council_grace_ticks": 1,
+      "forced_fee_share": 0,
+      "effects": [
+        {
+          "type": "reveal_district",
+          "district": "hills"
+        },
+        {
+          "type": "add_charger",
+          "entities": [
+            {
+              "id": "ch_hilltop",
+              "pos": {
+                "x": 12,
+                "y": 18
+              },
+              "capacity": 1
+            }
+          ]
+        },
+        {
+          "type": "pave_road",
+          "tiles": [
+            {
+              "x": 0,
+              "y": 18,
+              "terrain": "house"
+            }
+          ]
+        },
+        {
+          "type": "add_customer",
+          "entities": [
+            {
+              "id": "c_office",
+              "name": "Office Block",
+              "pos": {
+                "x": 0,
+                "y": 18
+              },
+              "demands": [
+                "meds"
+              ],
+              "order_interval_ticks": 60,
+              "jitter_ticks": 15
+            }
+          ]
+        }
+      ],
+      "unlocks": []
+    },
+    {
+      "id": "g05_hilltop_kitchen",
+      "title": "Hilltop Kitchen",
+      "description": "The depot adds charging bays; a new kitchen and home open on the ridge.",
+      "license_price": 0,
+      "requires": {
+        "min_tick": 1679
+      },
+      "council_grace_ticks": 1,
+      "forced_fee_share": 0,
+      "effects": [
+        {
+          "type": "upgrade_depot",
+          "depot": "d_main",
+          "charge_slots": 8
+        },
+        {
+          "type": "pave_road",
+          "tiles": [
+            {
+              "x": 12,
+              "y": 15,
+              "terrain": "kitchen"
+            },
+            {
+              "x": 12,
+              "y": 21,
+              "terrain": "house"
+            }
+          ]
+        },
+        {
+          "type": "add_kitchen",
+          "entities": [
+            {
+              "id": "k_ridge",
+              "name": "Ridge Kitchen",
+              "pos": {
+                "x": 12,
+                "y": 15
+              },
+              "menu": [
+                "meds",
+                "pizza"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "add_customer",
+          "entities": [
+            {
+              "id": "c_ridge",
+              "name": "Ridge House",
+              "pos": {
+                "x": 12,
+                "y": 21
+              },
+              "demands": [
+                "meds"
+              ],
+              "order_interval_ticks": 65,
+              "jitter_ticks": 15
+            }
+          ]
+        }
+      ],
+      "unlocks": []
+    },
+    {
+      "id": "g06_night_market",
+      "title": "Night Market",
+      "description": "A second harbour kitchen opens for the late crowd.",
+      "license_price": 0,
+      "requires": {
+        "min_tick": 2399
+      },
+      "council_grace_ticks": 1,
+      "forced_fee_share": 0,
+      "effects": [
+        {
+          "type": "pave_road",
+          "tiles": [
+            {
+              "x": 21,
+              "y": 9,
+              "terrain": "kitchen"
+            },
+            {
+              "x": 21,
+              "y": 10,
+              "terrain": "house"
+            }
+          ]
+        },
+        {
+          "type": "add_kitchen",
+          "entities": [
+            {
+              "id": "k_night",
+              "name": "Night Market",
+              "pos": {
+                "x": 21,
+                "y": 9
+              },
+              "menu": [
+                "sushi"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "add_customer",
+          "entities": [
+            {
+              "id": "c_night",
+              "name": "Night Flat",
+              "pos": {
+                "x": 21,
+                "y": 10
+              },
+              "demands": [
+                "sushi"
+              ],
+              "order_interval_ticks": 70,
+              "jitter_ticks": 20
+            }
+          ]
+        }
+      ],
+      "unlocks": []
+    }
+  ]
+}

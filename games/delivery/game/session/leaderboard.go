@@ -7,23 +7,23 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wricardo/drbrain/games/delivery/game/engine"
 	cityconfig "github.com/wricardo/drbrain/games/delivery/game/config"
+	"github.com/wricardo/drbrain/games/delivery/game/engine"
 )
 
 const (
 	DefaultLeaderboardLimit = 20
-	MaxLeaderboardLimit = 100
+	MaxLeaderboardLimit     = 100
 )
 
 // LeaderboardQuery selects one competition. Seed carries the signed SQL bigint
 // representation of the original uint64; nil compares all seeds.
 type LeaderboardQuery struct {
-	CityID string
-	Mode engine.Mode
-	Seed *int64
+	CityID       string
+	Mode         engine.Mode
+	Seed         *int64
 	FinishedOnly bool
-	Limit int
+	Limit        int
 }
 
 func (q LeaderboardQuery) Validate() error {
@@ -42,16 +42,16 @@ func (q LeaderboardQuery) Validate() error {
 // LeaderboardRow contains no private account identifiers. AccountName is only
 // selected for a public profile, evaluated at read time so privacy changes apply.
 type LeaderboardRow struct {
-	Rank int
-	SessionID string
+	Rank        int
+	SessionID   string
 	DisplayName string
 	AccountName *string
-	Seed string
-	Tier int
-	Score int
-	EndReason string
-	EndTick *int64
-	CreatedAt time.Time
+	Seed        string
+	Tier        int
+	Score       int
+	EndReason   string
+	EndTick     *int64
+	CreatedAt   time.Time
 }
 
 // Leaderboard reads the last successful save projection. Equal scores are

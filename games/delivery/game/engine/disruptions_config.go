@@ -9,22 +9,22 @@ import (
 // window draws its expected event count from pressure.curves.disruption_rate.
 // Missing kind blocks are disabled; configured kinds compete by weight.
 type DisruptionsConfig struct {
-	AnnounceLeadTicks int `json:"announce_lead_ticks"`
-	WindowTicks int `json:"window_ticks"`
-	Closure *ClosureDisruptionConfig `json:"closure,omitempty"`
-	Storm *StormDisruptionConfig `json:"storm,omitempty"`
-	Outage *OutageDisruptionConfig `json:"outage,omitempty"`
-	Festival *FestivalDisruptionConfig `json:"festival,omitempty"`
-	Strike *StrikeDisruptionConfig `json:"strike,omitempty"`
-	missing []string
+	AnnounceLeadTicks int                       `json:"announce_lead_ticks"`
+	WindowTicks       int                       `json:"window_ticks"`
+	Closure           *ClosureDisruptionConfig  `json:"closure,omitempty"`
+	Storm             *StormDisruptionConfig    `json:"storm,omitempty"`
+	Outage            *OutageDisruptionConfig   `json:"outage,omitempty"`
+	Festival          *FestivalDisruptionConfig `json:"festival,omitempty"`
+	Strike            *StrikeDisruptionConfig   `json:"strike,omitempty"`
+	missing           []string
 }
 
 // DisruptionKindConfig defines selection and the inclusive duration range.
 type DisruptionKindConfig struct {
-	Weight float64 `json:"weight"`
-	DurationMin int `json:"duration_min"`
-	DurationMax int `json:"duration_max"`
-	FromTier int `json:"from_tier"`
+	Weight      float64 `json:"weight"`
+	DurationMin int     `json:"duration_min"`
+	DurationMax int     `json:"duration_max"`
+	FromTier    int     `json:"from_tier"`
 }
 
 type ClosureDisruptionConfig struct {
@@ -36,51 +36,75 @@ type ClosureDisruptionConfig struct {
 
 type StormDisruptionConfig struct {
 	DisruptionKindConfig
-	StormStepAdd int `json:"storm_step_add"`
+	StormStepAdd   int     `json:"storm_step_add"`
 	StormDrainMult float64 `json:"storm_drain_mult"`
-	WholeMap bool `json:"whole_map"`
+	WholeMap       bool    `json:"whole_map"`
 }
 
-type OutageDisruptionConfig struct { DisruptionKindConfig }
+type OutageDisruptionConfig struct{ DisruptionKindConfig }
 
 type FestivalDisruptionConfig struct {
 	DisruptionKindConfig
-	FestivalMult float64 `json:"festival_mult"`
+	FestivalMult       float64 `json:"festival_mult"`
 	FestivalExpressAdd float64 `json:"festival_express_add"`
 }
 
-type StrikeDisruptionConfig struct { DisruptionKindConfig }
+type StrikeDisruptionConfig struct{ DisruptionKindConfig }
 
 func cloneDisruptionsConfig(cfg *DisruptionsConfig) *DisruptionsConfig {
-	if cfg == nil { return nil }
+	if cfg == nil {
+		return nil
+	}
 	copy := *cfg
-	if cfg.Closure != nil { copy.Closure = new(*cfg.Closure) }
-	if cfg.Storm != nil { copy.Storm = new(*cfg.Storm) }
-	if cfg.Outage != nil { copy.Outage = new(*cfg.Outage) }
-	if cfg.Festival != nil { copy.Festival = new(*cfg.Festival) }
-	if cfg.Strike != nil { copy.Strike = new(*cfg.Strike) }
+	if cfg.Closure != nil {
+		copy.Closure = new(*cfg.Closure)
+	}
+	if cfg.Storm != nil {
+		copy.Storm = new(*cfg.Storm)
+	}
+	if cfg.Outage != nil {
+		copy.Outage = new(*cfg.Outage)
+	}
+	if cfg.Festival != nil {
+		copy.Festival = new(*cfg.Festival)
+	}
+	if cfg.Strike != nil {
+		copy.Strike = new(*cfg.Strike)
+	}
 	return &copy
 }
 
 func (cfg *DisruptionsConfig) kind(kind DisruptionKind) *DisruptionKindConfig {
 	switch kind {
 	case DisruptionClosure:
-		if cfg.Closure != nil { return &cfg.Closure.DisruptionKindConfig }
+		if cfg.Closure != nil {
+			return &cfg.Closure.DisruptionKindConfig
+		}
 	case DisruptionStorm:
-		if cfg.Storm != nil { return &cfg.Storm.DisruptionKindConfig }
+		if cfg.Storm != nil {
+			return &cfg.Storm.DisruptionKindConfig
+		}
 	case DisruptionOutage:
-		if cfg.Outage != nil { return &cfg.Outage.DisruptionKindConfig }
+		if cfg.Outage != nil {
+			return &cfg.Outage.DisruptionKindConfig
+		}
 	case DisruptionFestival:
-		if cfg.Festival != nil { return &cfg.Festival.DisruptionKindConfig }
+		if cfg.Festival != nil {
+			return &cfg.Festival.DisruptionKindConfig
+		}
 	case DisruptionStrike:
-		if cfg.Strike != nil { return &cfg.Strike.DisruptionKindConfig }
+		if cfg.Strike != nil {
+			return &cfg.Strike.DisruptionKindConfig
+		}
 	}
 	return nil
 }
 
 func validateDisruptionsConfig(city *CityConfig) []string {
 	cfg := city.Disruptions
-	if cfg == nil { return nil }
+	if cfg == nil {
+		return nil
+	}
 	var problems []string
 	for _, field := range cfg.missing {
 		problems = append(problems, "disruptions."+field+" is required (suggested: specify this knob explicitly)")
@@ -94,7 +118,9 @@ func validateDisruptionsConfig(city *CityConfig) []string {
 	count := 0
 	for _, kind := range disruptionKinds {
 		settings := cfg.kind(kind)
-		if settings == nil { continue }
+		if settings == nil {
+			continue
+		}
 		count++
 		path := "disruptions." + string(kind)
 		if math.IsNaN(settings.Weight) || math.IsInf(settings.Weight, 0) || settings.Weight <= 0 {
@@ -142,23 +168,29 @@ func (cfg *DisruptionsConfig) UnmarshalJSON(raw []byte) error {
 	type plain DisruptionsConfig
 	var value plain
 	missing, err := decodeRequiredConfig(raw, &value, "announce_lead_ticks", "window_ticks")
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	settings := DisruptionsConfig(value)
 	for _, kind := range disruptionKinds {
-		if settings.kind(kind) == nil { continue }
-		prefix := string(kind)+"."
-		required := []string{prefix+"weight",prefix+"duration_min",prefix+"duration_max",prefix+"from_tier"}
+		if settings.kind(kind) == nil {
+			continue
+		}
+		prefix := string(kind) + "."
+		required := []string{prefix + "weight", prefix + "duration_min", prefix + "duration_max", prefix + "from_tier"}
 		switch kind {
 		case DisruptionClosure:
-			required = append(required,prefix+"segment_tiles",prefix+"max_concurrent")
+			required = append(required, prefix+"segment_tiles", prefix+"max_concurrent")
 		case DisruptionStorm:
-			required = append(required,prefix+"storm_step_add",prefix+"storm_drain_mult",prefix+"whole_map")
+			required = append(required, prefix+"storm_step_add", prefix+"storm_drain_mult", prefix+"whole_map")
 		case DisruptionFestival:
-			required = append(required,prefix+"festival_mult",prefix+"festival_express_add")
+			required = append(required, prefix+"festival_mult", prefix+"festival_express_add")
 		}
 		extra, err := decodeRequiredConfig(raw, &value, required...)
-		if err != nil { return err }
-		missing = append(missing,extra...)
+		if err != nil {
+			return err
+		}
+		missing = append(missing, extra...)
 	}
 	*cfg = DisruptionsConfig(value)
 	cfg.missing = missing

@@ -6,35 +6,44 @@ import (
 	"testing"
 )
 
-// repoCityPath returns the path to the shipped city file from the test's cwd.
-func repoCityPath(t *testing.T) string {
+// fixtureMapPath resolves a frozen copy of a builtin map under testdata/maps.
+//
+// Engine tests that only need a realistic city (to mutate, replay or save)
+// use these copies, so rebalancing or re-authoring the shipped maps never
+// breaks unrelated mechanics tests. What the shipped maps must contain is
+// asserted separately in content_test.go.
+func fixtureMapPath(t *testing.T, name string) string {
 	t.Helper()
-	p, err := filepath.Abs(filepath.Join("..", "..", "maps", "city.json"))
+	p, err := filepath.Abs(filepath.Join("..", "..", "testdata", "maps", name))
 	if err != nil {
-		t.Fatalf("resolve city path: %v", err)
+		t.Fatalf("resolve fixture path: %v", err)
 	}
 	if _, err := os.Stat(p); err != nil {
-		t.Fatalf("city file missing at %s: %v", p, err)
+		t.Fatalf("fixture map missing at %s: %v", p, err)
 	}
 	return p
 }
 
-func loadRepoCity(t *testing.T) (*City, *CityConfig) {
+func fixtureCityPath(t *testing.T) string {
 	t.Helper()
-	city, cfg, err := CityFromFile(repoCityPath(t))
+	return fixtureMapPath(t, "city.json")
+}
+
+func loadFixtureCity(t *testing.T) (*City, *CityConfig) {
+	t.Helper()
+	city, cfg, err := CityFromFile(fixtureCityPath(t))
 	if err != nil {
 		t.Fatalf("load city: %v", err)
 	}
 	return city, cfg
 }
 
-func TestLoadShippedCity(t *testing.T) {
-	city, cfg := loadRepoCity(t)
+func TestLoadFixtureCity(t *testing.T) {
+	city, cfg := loadFixtureCity(t)
 
-	// The map is generated (scripts/genmap.py), so its size is not pinned to
-	// a literal here: what matters is that the file, the config and the
-	// loaded city agree, and that the shape is still the one the game is
-	// balanced around (a street grid with building blocks).
+	// The size is not pinned to a literal here: what matters is that the
+	// file, the config and the loaded city agree, and that the shape is still
+	// the one the game is balanced around (a street grid with building blocks).
 	if city.Width != cfg.Width {
 		t.Errorf("grid size = %d, want %d from the config", city.Width, cfg.Width)
 	}
@@ -60,7 +69,7 @@ func TestLoadShippedCity(t *testing.T) {
 // four open neighbours, which is why a road closure there cost a median of zero
 // extra steps. This test fails if the map drifts back to open space.
 func TestShippedCityIsAStreetGrid(t *testing.T) {
-	city, _ := loadRepoCity(t)
+	city, _ := loadFixtureCity(t)
 	city.RevealAll()
 
 	buildings := 0
@@ -113,7 +122,7 @@ func TestShippedCityIsAStreetGrid(t *testing.T) {
 }
 
 func TestShippedCityHidesOuterDistricts(t *testing.T) {
-	city, cfg := loadRepoCity(t)
+	city, cfg := loadFixtureCity(t)
 
 	// The harbour district is authored hidden: its tiles must start
 	// unexplored, and downtown's must not. Both are read from the config
@@ -136,7 +145,7 @@ func TestShippedCityHidesOuterDistricts(t *testing.T) {
 }
 
 func TestShippedCityStrandsNothing(t *testing.T) {
-	city, _ := loadRepoCity(t)
+	city, _ := loadFixtureCity(t)
 
 	// Hidden districts make their entities unreachable by design, so this
 	// assertion runs on the revealed city: the geography itself is coherent.
@@ -147,7 +156,7 @@ func TestShippedCityStrandsNothing(t *testing.T) {
 }
 
 func TestHiddenTilesAreImpassable(t *testing.T) {
-	city, _ := loadRepoCity(t)
+	city, _ := loadFixtureCity(t)
 
 	// Pick any hidden tile rather than a literal: the district geometry is
 	// generated, and what this test is about is the fog rule, not a coordinate.
@@ -178,7 +187,7 @@ func TestHiddenTilesAreImpassable(t *testing.T) {
 }
 
 func TestEastBridgeConnectsHarbour(t *testing.T) {
-	city, cfg := loadRepoCity(t)
+	city, cfg := loadFixtureCity(t)
 
 	// Find the bridge and gate stages from the schedule.
 	bridge, ok := tierByIDFromConfig(cfg, "g02_harbour_gate")
@@ -230,7 +239,7 @@ func tierByIDFromConfig(cfg *CityConfig, id string) (TierConfig, bool) {
 }
 
 func TestTierValidationRejectsOffGridEffects(t *testing.T) {
-	city, cfg := loadRepoCity(t)
+	city, cfg := loadFixtureCity(t)
 
 	// A tier that writes off-grid must be rejected before the session starts,
 	// naming the tier rather than half-applying it twenty minutes in.
@@ -250,7 +259,7 @@ func TestTierValidationRejectsOffGridEffects(t *testing.T) {
 }
 
 func TestTierValidationRejectsStranding(t *testing.T) {
-	city, cfg := loadRepoCity(t)
+	city, cfg := loadFixtureCity(t)
 
 	// Wall a kitchen off completely with water: the only way in is from the
 	// four neighbours of the kitchen tile. Derived from the map so the test
@@ -272,7 +281,7 @@ func TestTierValidationRejectsStranding(t *testing.T) {
 }
 
 func TestWalkCostChargesExtraOnGround(t *testing.T) {
-	city, cfg := loadRepoCity(t)
+	city, cfg := loadFixtureCity(t)
 	class := cfg.CarClasses["scooter"]
 	city.RevealAll()
 
@@ -385,7 +394,7 @@ func TestNeighbourStaysInBoundsByArithmetic(t *testing.T) {
 }
 
 func TestHiddenTilesHideEntities(t *testing.T) {
-	city, _ := loadRepoCity(t)
+	city, _ := loadFixtureCity(t)
 
 	// Fog that leaks entity positions is decorative, not a gate. Find an
 	// entity that starts hidden and assert it renders as '?' until revealed.

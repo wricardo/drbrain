@@ -440,6 +440,89 @@ func Execute(ctx context.Context, c *Client, s *Snapshot, d *Decision, fleet *fl
 		}
 	}
 
+	// Triage: an order no car can serve now is better declined than left to
+	// expire. Declining pays no fine, frees the queue for new demand and costs
+	// less district/goodwill than an expiry. A batch settles once, and a batch
+	// with collected cargo is left alone because the engine refuses that.
+	if len(s.Cars) > 0 {
+		r := newRouter(newGrid(s))
+		seen := map[string]bool{}
+		declined := false
+		for _, o := range s.PendingOrders() {
+			key := o.ID
+			if o.BatchID != nil && *o.BatchID != "" {
+				key = "batch:" + *o.BatchID
+			}
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			a := r.assess(s, o)
+			if a.OK {
+				continue
+			}
+			if o.BatchID != nil {
+				locked := false
+				for _, m := range s.OpenOrders {
+					if m.BatchID != nil && *m.BatchID == *o.BatchID && (m.State == "PICKED_UP" || m.State == "DONE") {
+						locked = true
+						break
+					}
+				}
+				if locked {
+					continue
+				}
+			}
+			if err := c.DeclineOrder(ctx, o.ID); err != nil {
+				res.errorf("decline %s failed: %v", o.ID, err)
+				continue
+			}
+			debugf("decline %s: no car can serve it (%s)", o.ID, a.Reason)
+			declined = true
+		}
+		if declined {
+			s = refresh(ctx, c, s)
+		}
+	}
+
+	if d.AcceptContract != "" {
+		found := false
+		for _, o := range s.Offers {
+			if o.ID == d.AcceptContract && o.OfferUntilTick > s.Tick {
+				found = true
+				break
+			}
+		}
+		switch {
+		case !found:
+			debugf("accept contract %s dropped: offer is gone", d.AcceptContract)
+		default:
+			if err := c.AcceptContract(ctx, d.AcceptContract); err != nil {
+				res.errorf("accept contract %s failed: %v", d.AcceptContract, err)
+			} else {
+				debugf("accept contract %s", d.AcceptContract)
+				s = refresh(ctx, c, s)
+			}
+		}
+	}
+
+	if d.WinBackCustomer != "" {
+		cust := s.CustomerByID(d.WinBackCustomer)
+		switch {
+		case cust == nil || !cust.Churned:
+			debugf("win back %s dropped: not a churned customer", d.WinBackCustomer)
+		case winBackPrice > 0 && s.Ledger.Money < float64(winBackPrice):
+			debugf("win back %s dropped: $%d price exceeds cash $%.0f", d.WinBackCustomer, winBackPrice, s.Ledger.Money)
+		default:
+			if err := c.WinBackCustomer(ctx, d.WinBackCustomer); err != nil {
+				res.errorf("win back %s failed: %v", d.WinBackCustomer, err)
+			} else {
+				debugf("win back %s (%s)", cust.ID, cust.Name)
+				s = refresh(ctx, c, s)
+			}
+		}
+	}
+
 	changed := map[string]bool{}
 
 	// Orders that went late on their car while another car could still make

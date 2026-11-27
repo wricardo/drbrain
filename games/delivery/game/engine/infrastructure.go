@@ -73,8 +73,8 @@ func (w *World) Build(pos Position, kind BuildKind) (Build, error) {
 
 // BuildPreview is a quote and the exact refusal a build command would return.
 type BuildPreview struct {
-	Price int
-	Valid bool
+	Price  int
+	Valid  bool
 	Reason string
 }
 
@@ -394,7 +394,7 @@ func (w *World) futureBuildSite(pos Position, id string) (string, error) {
 			}
 			for _, raw := range effect.Entities {
 				var site struct {
-					ID string `json:"id"`
+					ID  string   `json:"id"`
 					Pos Position `json:"pos"`
 				}
 				if err := json.Unmarshal(raw, &site); err != nil {

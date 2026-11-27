@@ -68,6 +68,11 @@ func (r *delivery_LedgerViewResolver) Cars(ctx context.Context, obj *model.Ledge
 	return r.Delivery.LedgerView().Cars(ctx, obj, month, fromTick, toTick, limit)
 }
 
+// BuildQuote is the resolver for the buildQuote field.
+func (r *delivery_QueryResolver) BuildQuote(ctx context.Context, obj *graph.Resolver, id string, kind model.BuildKind, x int, y int) (*model.BuildQuote, error) {
+	return obj.Query().BuildQuote(ctx, id, kind, x, y)
+}
+
 // Health is the resolver for the health field.
 func (r *delivery_QueryResolver) Health(ctx context.Context, obj *graph.Resolver) (*model.Health, error) {
 	return obj.Query().Health(ctx)
@@ -111,10 +116,6 @@ func (r *delivery_QueryResolver) TickDurations(ctx context.Context, obj *graph.R
 // Session is the resolver for the session field.
 func (r *delivery_QueryResolver) Session(ctx context.Context, obj *graph.Resolver, id string) (*model.Snapshot, error) {
 	return obj.Query().Session(ctx, id)
-}
-
-func (r *delivery_QueryResolver) BuildQuote(ctx context.Context, obj *graph.Resolver, id string, kind string, x int, y int) (*model.BuildQuote, error) {
-	return obj.Query().BuildQuote(ctx, id, kind, x, y)
 }
 
 // TickSnapshots is the resolver for the tickSnapshots field.
@@ -590,7 +591,7 @@ func (r *mutationResolver) DeliveryBuyCar(ctx context.Context, id string, classN
 }
 
 // DeliveryBuild is the resolver for the deliveryBuild field.
-func (r *mutationResolver) DeliveryBuild(ctx context.Context, id string, kind string, x int, y int, ownerToken *string) (*model.Snapshot, error) {
+func (r *mutationResolver) DeliveryBuild(ctx context.Context, id string, kind model.BuildKind, x int, y int, ownerToken *string) (*model.Snapshot, error) {
 	m, err := r.deliveryMutation()
 	if err != nil {
 		return nil, err
@@ -598,9 +599,12 @@ func (r *mutationResolver) DeliveryBuild(ctx context.Context, id string, kind st
 	return m.Build(ctx, id, kind, x, y, ownerToken)
 }
 
+// DeliveryAcceptContract is the resolver for the deliveryAcceptContract field.
 func (r *mutationResolver) DeliveryAcceptContract(ctx context.Context, id string, offerID string, ownerToken *string) (*model.Snapshot, error) {
 	m, err := r.deliveryMutation()
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	return m.AcceptContract(ctx, id, offerID, ownerToken)
 }
 
@@ -1143,21 +1147,3 @@ type tesla_GameMapResolver struct{ *Resolver }
 type tesla_GameStateResolver struct{ *Resolver }
 type tesla_MutationResolver struct{ *Resolver }
 type tesla_QueryResolver struct{ *Resolver }
-
-// !!! WARNING !!!
-// The code below was going to be deleted when updating resolvers. It has been copied here so you have
-// one last chance to move it out of harms way if you want. There are two reasons this happens:
-//  - When renaming or deleting a resolver the old code will be put in here. You can safely delete
-//    it when you're done.
-//  - You have helper methods in this file. Move them out to keep these resolver files clean.
-/*
-	func (r *delivery_LedgerViewResolver) OrdersSpoiled(ctx context.Context, obj *model.LedgerView) (int, error) {
-	panic(fmt.Errorf("not implemented: OrdersSpoiled - ordersSpoiled"))
-}
-func (r *delivery_SnapshotResolver) Batches(ctx context.Context, obj *model.Snapshot) ([]*model.BatchView, error) {
-	panic(fmt.Errorf("not implemented: Batches - batches"))
-}
-func (r *delivery_SnapshotResolver) Modifiers(ctx context.Context, obj *model.Snapshot) ([]*model.ModifierView, error) {
-	panic(fmt.Errorf("not implemented: Modifiers - modifiers"))
-}
-*/

@@ -18,6 +18,8 @@
 		LATE_DELIVERY: 'Late delivery',
 		BATCH_BONUS: 'On-time batch bonus',
 		ORDER_FINE: 'Order fine',
+		CONTRACT_BONUS: 'Contract bonus',
+		CONTRACT_PENALTY: 'Contract penalty',
 		TIP: 'Customer tip',
 		WIN_BACK: 'Customer win-back',
 		WAGE: 'Driver wages',

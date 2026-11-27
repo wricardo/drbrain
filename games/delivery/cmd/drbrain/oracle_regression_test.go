@@ -8,7 +8,7 @@ import (
 
 func oracleRegressionWorld(t *testing.T, battery, prep int) (*oracle, *driver, *engine.Order) {
 	t.Helper()
-	cfg, err := engine.LoadCityConfig(cliCity(t))
+	cfg, err := engine.LoadCityConfig(fixtureCity(t))
 	if err != nil {
 		t.Fatal(err)
 	}

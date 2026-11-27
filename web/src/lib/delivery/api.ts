@@ -213,7 +213,7 @@ export const SNAPSHOT_FIELDS = `
 		wagePerDay maintenancePerDay rentPerMonth automationPerDay daysPerMonth
 		carCosts { carId wagePerDay maintenancePerDay odometer saleValue }
 	}
-	orders { ${ORDER_FIELDS} }
+	openOrders { ${ORDER_FIELDS} }
 	batches { id members delivered onTime bonus }
 	ledger {
 		money moneyEarned reputation

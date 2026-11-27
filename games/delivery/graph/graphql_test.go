@@ -94,7 +94,7 @@ func newTestServer(t *testing.T) *httptest.Server {
 func newTestServerAndManager(t *testing.T) (*httptest.Server, *session.Manager) {
 	t.Helper()
 
-	city, err := filepath.Abs(filepath.Join("..", "maps", "city.json"))
+	city, err := filepath.Abs(filepath.Join("..", "testdata", "maps", "city.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -475,7 +475,7 @@ func TestFullDeliveryThroughGraphQL(t *testing.T) {
 
 	// Read the city once: rows let the test plan a real route, and the entity
 	// lists give the target coordinates. Hardcoding "EAST EAST" would pin this
-	// test to one layout, and the map is generated from scripts/genmap.py.
+	// test to one layout, and the city file is edited by hand.
 	var view struct {
 		Session struct {
 			City struct {

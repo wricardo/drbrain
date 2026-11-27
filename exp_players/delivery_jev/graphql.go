@@ -24,7 +24,11 @@ const sessionFields = `
       depots { id name x y chargeSlots }
       chargers { id name x y }
     }
-    closures { id ticksLeft tiles { x y } }
+    activeDisruptions { id kind startTick endTick tiles { x y } }
+    forecast { id kind startTick endTick tiles { x y } }
+    customers { id name x y satisfaction churned churnedUntil }
+    contractOffers { id kind month startTick endTick offerUntilTick district kitchenID target minOnTimeRate bonus penalty penaltyEach }
+    activeContracts { id kind month startTick endTick offerUntilTick district kitchenID target minOnTimeRate bonus penalty penaltyEach acceptedTick delivered onTime outcomes failures settled succeeded settledTick }
     infrastructure { enabled prices { charger roadGround roadDemolish bridge depot chargingHub } limits { chargers hubLevels } allowedKinds }
     cars { id name className x y capacity load freeBoxes battery maxBattery batteryPct state queuedMove queuedMoves stops { x y } autoRun lastReject resaleValue }
     openOrders { id kind itemName quantity kitchenId kitchenName customerId customerName state assignedCar readyTick spoilTick batchId ticksLeft reward district payMultiplier }

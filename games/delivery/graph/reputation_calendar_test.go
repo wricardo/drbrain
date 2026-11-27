@@ -21,24 +21,24 @@ const reputationCalendarFields = `tick
 	ledger { reputation }`
 
 type reputationCalendarSnapshot struct {
-	Tick int
+	Tick      int
 	Districts []struct {
-		Name string
-		Rate float64
-		Outcomes int
+		Name          string
+		Rate          float64
+		Outcomes      int
 		PayMultiplier float64
-		Customers []string
+		Customers     []string
 	}
 	Calendar *struct {
-		Day int
+		Day                   int
 		TimeOfDay, Multiplier float64
-		IsPeak bool
-		NextPeakTick int
-		Curve [][]float64
+		IsPeak                bool
+		NextPeakTick          int
+		Curve                 [][]float64
 	}
 	OpenOrders []struct {
 		ID, CustomerID, District string
-		PayMultiplier float64
+		PayMultiplier            float64
 	}
 	Ledger struct{ Reputation float64 }
 }

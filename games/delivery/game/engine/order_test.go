@@ -746,7 +746,7 @@ func TestCustomerIsPresentOnlyWhileWaiting(t *testing.T) {
 // reveal rule: a customer inside a hidden district is never eligible to raise an
 // order, and becomes eligible once its district is revealed.
 func TestHiddenCustomersJoinOnlyAfterReveal(t *testing.T) {
-	city, cfg := shippedCity(t)
+	city, cfg := loadFixtureCity(t)
 	w, err := NewWorldSeeded(city, cfg, canarySeed)
 	if err != nil {
 		t.Fatal(err)

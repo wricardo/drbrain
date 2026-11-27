@@ -9,8 +9,9 @@ only), outside the root module's build and test patterns.
 
 | | decided by |
 |---|---|
-| which car serves which order, moving an order to another car, releasing one | the model |
+| which car serves which order, moving an order to another car, releasing or declining one | the model |
 | buying and selling vehicles, building chargers, roads, bridges, depots and charging hubs, buying a tier licence | the model |
+| winning back a churned customer, accepting a monthly contract offer, retiring the run | the model |
 | how long to let the clock run and which events wake it early | the model |
 | what to remember between turns (a notebook it writes) | the model |
 | routes and charging stops for the orders a car holds | code (mechanics) |
@@ -88,14 +89,17 @@ flowchart LR
   per car, resale value, open charging bill, last refused move, tour with ETA
   per order), up to 20 waiting orders with the 4 best car estimates and a new
   car of each class, assigned-not-picked-up orders with their current car and
-  alternatives, charger tiles, street works, vehicle availability and the next
-  tier.
+  alternatives, charger tiles, live disruptions and announced forecasts, vehicle
+  availability and the next tier.
 - **Reply**: a strict `json_schema` plan whose enums are this turn's ids:
   `read`, `assign [{order, car}]` (car may be `new_<class>`, the car this
-  turn's purchase of that class creates), `unassign`, `buy`, `sell`,
-  `charger`, `buy_tier`, `wake_in_ticks` (5–120 from a fixed list),
-  `wake_on` (`new_order`, `delivery`, `expiry`, `car_free`, `low_battery`,
-  `late_risk`, `closure`, `tier`), `notebook` (≤ 800 characters). A field with
+  turn's purchase of that class creates), `unassign`, `decline` (triage: a
+  batch settles once, ID-by-group), `buy`, `sell`, `build [{kind,x,y}]`,
+  `buy_tier`, `win_back` (churned customer ids), `accept_contract` (offer ids
+  inside their window), `retire` (bank the final score), `wake_in_ticks`
+  (5–120 from a fixed list), `wake_on` (`new_order`, `delivery`, `expiry`,
+  `car_free`, `low_battery`, `late_risk`, `closure`, `tier`, `contract`,
+  `churn`, `bankruptcy`), `notebook` (≤ 800 characters). A field with
   nothing to name this turn is left out of the schema. An action naming an id
   that is not valid is dropped and reported; the rest of the plan stands.
 - **Waiting**: the clock runs in `-slice`-tick steps. Between steps it is
@@ -112,10 +116,11 @@ per play session, for routing and prompt caching) and
 
 | read every turn | why |
 |---|---|
-| `session` cars, open orders, classes, tiers, closures, city | the state decisions act on |
+| `session` cars, open orders, classes, tiers, active disruptions and forecast, city | the state decisions act on |
 | `ledger` counters including `operationsPaid`, `reputation`, `onTimeStreak` | money and aggregate reputation (display-only) |
 | `ledger.months(limit: 2)` | where money comes from and goes, by category |
 | `ledger.cars` (lifetime per-car net), car `resaleValue`, `chargeDue` | sell decisions |
+| `customers` (satisfaction, churn), `contractOffers`, `activeContracts` | triage, win-back, contract decisions |
 | `events(sinceTick)` minus moves, pickups and spawns | what happened while asleep; wake triggers |
 | `cityConfig` once | static economy and demand for the cached prefix |
 

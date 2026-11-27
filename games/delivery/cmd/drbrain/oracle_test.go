@@ -85,6 +85,12 @@ func TestOracleDeliveriesArePaidThroughTheLedger(t *testing.T) {
 
 	paid, rows := 0, 0
 	for _, e := range l.Cash {
+		if e.Kind == engine.CashTip || e.Kind == engine.CashBatchBonus {
+			// Customer tips and batch bonuses unlock with the tiers and are
+			// lifetime earnings too, but ride on a delivery rather than being one.
+			paid += e.Amount
+			continue
+		}
 		if e.Kind != engine.CashDelivery && e.Kind != engine.CashLateDelivery {
 			continue
 		}
@@ -130,12 +136,14 @@ func TestOracleSlipsDoNotLoseOrders(t *testing.T) {
 	if w.Ledger.ExpiredOrders > 2 {
 		t.Errorf("%d expiries: a slipped step must be retried, not abandoned", w.Ledger.ExpiredOrders)
 	}
-	// Every spawned order that did not expire was delivered: the oracle does not
-	// leave work stranded in a half-finished state.
+	// Every spawned order ended in a terminal state or is still open: delivered,
+	// expired, or declined (triage is part of the shipped game). The oracle does
+	// not leave work stranded in a half-finished state.
 	done := w.Ledger.Deliveries + w.Ledger.LateDeliveries
-	if open := w.ActiveOrderCount(); w.Ledger.OrdersSpawned != done+w.Ledger.ExpiredOrders+open {
-		t.Errorf("spawned %d, done %d, expired %d, open %d: orders vanished",
-			w.Ledger.OrdersSpawned, done, w.Ledger.ExpiredOrders, open)
+	declined, spoiled := w.Ledger.DeclinedOrders, w.Ledger.OrdersSpoiled
+	if open := w.ActiveOrderCount(); w.Ledger.OrdersSpawned != done+w.Ledger.ExpiredOrders+declined+spoiled+open {
+		t.Errorf("spawned %d, done %d, expired %d, declined %d, spoiled %d, open %d: orders vanished",
+			w.Ledger.OrdersSpawned, done, w.Ledger.ExpiredOrders, declined, spoiled, open)
 	}
 }
 

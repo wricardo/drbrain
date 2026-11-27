@@ -610,7 +610,7 @@
 		<span class="flex items-center gap-1">
 			<span class="h-2 w-2 rounded-full bg-amber-300 ring-1 ring-amber-900" aria-hidden="true"></span>order picked up
 		</span>
-		{#if closures.length > 0}
+		{#if disruptions.some((disruption) => disruption.kind === 'closure')}
 			<span class="flex items-center gap-1 text-[var(--color-warn)]">
 				<span class="inline-flex h-3.5 w-3.5 items-center justify-center rounded-[2px] bg-[var(--color-warn)]/40 text-[11px] font-bold text-ink" aria-hidden="true"
 					>X</span

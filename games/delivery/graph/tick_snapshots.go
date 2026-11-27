@@ -33,20 +33,24 @@ func tickSnapshotFrom(sess *session.Session, row session.TickSnapshot) (*model.T
 		return nil, err
 	}
 	out := &model.TickSnapshot{
-		SessionID:        row.SessionID,
-		Tick:             int(row.Tick),
-		RecordedAt:       row.RecordedAt,
-		DurationSeconds:  row.DurationSeconds,
-		DeliveriesByItem: make([]*model.ItemCount, 0),
-		Cars:             make([]*model.TickCar, 0, len(state.Cars)),
-		Orders:           make([]*model.TickOrder, 0, len(state.Orders)),
-		City:             cityFrom(frame.City),
-		Closures:         make([]*model.ClosureView, 0, len(frame.Closures)),
-		Batches:          batchesFrom(frame.Batches),
-		Modifiers:        modifiersFrom(frame.Modifiers),
+		SessionID:         row.SessionID,
+		Tick:              int(row.Tick),
+		RecordedAt:        row.RecordedAt,
+		DurationSeconds:   row.DurationSeconds,
+		DeliveriesByItem:  make([]*model.ItemCount, 0),
+		Cars:              make([]*model.TickCar, 0, len(state.Cars)),
+		Orders:            make([]*model.TickOrder, 0, len(state.Orders)),
+		City:              cityFrom(frame.City),
+		Forecast:          make([]*model.Disruption, 0, len(frame.Forecast)),
+		ActiveDisruptions: make([]*model.Disruption, 0, len(frame.ActiveDisruptions)),
+		Batches:           batchesFrom(frame.Batches),
+		Modifiers:         modifiersFrom(frame.Modifiers),
 	}
-	for _, c := range frame.Closures {
-		out.Closures = append(out.Closures, closureFrom(c))
+	for _, d := range frame.Forecast {
+		out.Forecast = append(out.Forecast, disruptionFrom(d))
+	}
+	for _, d := range frame.ActiveDisruptions {
+		out.ActiveDisruptions = append(out.ActiveDisruptions, disruptionFrom(d))
 	}
 	if ledger := state.Ledger; ledger != nil {
 		out.Money = ledger.Money

@@ -62,8 +62,8 @@ func validateInfrastructureConfig(cfg *CityConfig) []string {
 		problems = append(problems, fmt.Sprintf("infrastructure.%s is required (suggested %s)", field, suggested))
 	}
 	for _, knob := range []struct {
-		name string
-		value int
+		name      string
+		value     int
 		suggested int
 	}{
 		{"prices.charger", settings.Prices.Charger, 150},

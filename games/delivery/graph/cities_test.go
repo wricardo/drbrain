@@ -138,11 +138,9 @@ type cityViewJSON struct {
 }
 
 type chargingViewJSON struct {
-	DepotRate            int `json:"depotRate"`
-	ChargerRate          int `json:"chargerRate"`
-	ChargerPricePerTick  int `json:"chargerPricePerTick"`
-	ChargerPurchasePrice int `json:"chargerPurchasePrice"`
-	MaxPurchasedChargers int `json:"maxPurchasedChargers"`
+	DepotRate           int `json:"depotRate"`
+	ChargerRate         int `json:"chargerRate"`
+	ChargerPricePerTick int `json:"chargerPricePerTick"`
 }
 
 type cityInfoJSON struct {
@@ -211,7 +209,6 @@ func cityJSON(name string, withDepot bool) string {
 		},
 		Charging: engine.ChargingConfig{DepotRate: 6, ChargerRate: 2},
 		Fleet:    &engine.FleetConfig{},
-		Closures: &engine.ClosureConfig{},
 	}
 	if withDepot {
 		cfg.Depots = []engine.DepotConfig{
@@ -260,12 +257,11 @@ func publishCityAs(t *testing.T, env *testCityEnv, account, id string, headers m
 	return gqlAsHeaders(t, env.ts, account, headers, publishCityMutation, map[string]any{"id": id})
 }
 
-// TestCityViewExposesCharging proves a client can price a top-up and learn the
-// charger-buying cap from the view, without reading the map file. The builtin
-// city is the repo map, which sets $150 and 6.
+// TestCityViewExposesCharging proves clients can price charging top-ups.
+// Infrastructure purchase prices are exposed separately on session snapshots.
 func TestCityViewExposesCharging(t *testing.T) {
 	env := newTestCityEnv(t, "")
-	res := gqlAs(t, env.ts, env.alice, `query { city(id: "city") { charging { depotRate chargerRate chargerPricePerTick chargerPurchasePrice maxPurchasedChargers } } }`, nil)
+	res := gqlAs(t, env.ts, env.alice, `query { city(id: "city") { charging { depotRate chargerRate chargerPricePerTick } } }`, nil)
 	var detail struct {
 		City *struct {
 			Charging chargingViewJSON `json:"charging"`
@@ -277,7 +273,7 @@ func TestCityViewExposesCharging(t *testing.T) {
 	if detail.City == nil {
 		t.Fatalf("no city in %s", errText(res))
 	}
-	want := chargingViewJSON{DepotRate: 6, ChargerRate: 2, ChargerPricePerTick: 1, ChargerPurchasePrice: 150, MaxPurchasedChargers: 6}
+	want := chargingViewJSON{DepotRate: 6, ChargerRate: 2, ChargerPricePerTick: 1}
 	if detail.City.Charging != want {
 		t.Fatalf("charging = %+v, want %+v", detail.City.Charging, want)
 	}

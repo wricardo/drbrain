@@ -113,7 +113,7 @@ func TestSpecializedOrderSnapshotConversion(t *testing.T) {
 			{ID: "batch", Kind: "batch", State: "pending", BatchID: "b1"},
 		},
 		Batches: []engine.BatchStatus{{ID: "b1", Members: []string{"batch"}, Delivered: 1, OnTime: 1, Bonus: 30}},
-		Ledger: session.LedgerView{OrdersSpoiled: 2},
+		Ledger:  session.LedgerView{OrdersSpoiled: 2},
 	})
 	if got.Orders[0].State != model.OrderStateSpoiled || got.Orders[0].SpoilTick == nil || *got.Orders[0].SpoilTick != 42 {
 		t.Fatalf("cold conversion = %+v", got.Orders[0])

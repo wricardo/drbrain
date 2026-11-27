@@ -12,7 +12,7 @@ const shipped = parseRules(
 
 describe('parseRules', () => {
 	it('reads the shipped city', () => {
-		expect(shipped.cars.map((c) => c.id)).toEqual(['scooter', 'van', 'truck']);
+		expect(shipped.cars.map((c) => c.id)).toEqual(['scooter', 'cargo_bike', 'van', 'truck']);
 		expect(shipped.tiers.length).toBeGreaterThan(1);
 		expect(shipped.tiers[0].licensePrice).toBe(0);
 		expect(shipped.items.every((i) => i.label !== '' && i.reward > 0)).toBe(true);

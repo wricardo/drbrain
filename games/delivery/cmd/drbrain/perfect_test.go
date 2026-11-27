@@ -13,9 +13,9 @@ import (
 // the engine accepts (no blocked moves, so no head-on swap or double booking was
 // ever planned), cars almost never need a tow, and nearly every order lands.
 //
-// The floors sit well under what it does today (343 to 347 delivered, 0 to 2
+// The floors sit well under what it does today (277 to 280 delivered, 0 to 2
 // expired, all of them avoidable, on these seeds) but far above the pacing bot's
-// worst seeds (286 delivered, 28 expired), so they fail on a planner regression,
+// worst seeds (about 200 delivered), so they fail on a planner regression,
 // not on seed noise. Seed 1 is here because it is where the pacing bot's
 // head-on lock showed up. Expiries the fleet could not have prevented are
 // classified and excluded from the avoidable count; the shipped cities no longer
@@ -38,8 +38,10 @@ func TestPerfectPlayerKeepsItsPlans(t *testing.T) {
 				pl.after(w.Advance())
 			}
 			l := w.Ledger
-			if l.Deliveries < 300 {
-				t.Errorf("delivered %d, want >= 300", l.Deliveries)
+			// 343-347 delivered before the balance retune (drbrain-moa.38): triage
+			// now declines about 12% of the orders, which are not deliveries.
+			if l.Deliveries < 250 {
+				t.Errorf("delivered %d, want >= 250", l.Deliveries)
 			}
 			if l.ExpiredOrders > 12 {
 				t.Errorf("expired %d, want <= 12 (%v)", l.ExpiredOrders, pl.expiries)

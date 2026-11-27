@@ -175,7 +175,7 @@ func simNeedsCharge(w *World, c *Car, goal Position) (Position, bool) {
 
 // Preserve the shipped canary workload while the operating-cost model changes.
 func TestEconomyStableCanaryWorkload(t *testing.T) {
-	city, cfg := shippedCity(t)
+	city, cfg := loadFixtureCity(t)
 	if cfg.Economy == nil {
 		t.Fatal("shipped map has no economy configured")
 	}

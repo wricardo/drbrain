@@ -43,9 +43,9 @@ func tierCityConfig(tiers []TierConfig) *CityConfig {
 			RewardBase:        map[string]int{"pizza": 50},
 			LatePayMultiplier: 0.5,
 		},
-		Charging: ChargingConfig{DepotRate: 5, ChargerRate: 2},
+		Charging:       ChargingConfig{DepotRate: 5, ChargerRate: 2},
 		Infrastructure: &InfrastructureConfig{Prices: InfrastructurePrices{Charger: 10}, Limits: InfrastructureLimits{Chargers: 2}},
-		Tiers: tiers,
+		Tiers:          tiers,
 	})
 	cfg.Pressure.Curves.TargetPerCustomer = Curve{Base: 1, Min: 1, Max: 1}
 	cfg.Pressure.Curves.DeadlineSlack = Curve{Base: 3, Min: 3, Max: 3}

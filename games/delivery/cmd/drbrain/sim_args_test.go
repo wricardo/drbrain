@@ -21,6 +21,22 @@ func cliCity(t *testing.T) string {
 	return path
 }
 
+// fixtureCity is a frozen copy of the legacy city for tests that rewrite the
+// config (drop tiers, swap blocks, shrink batteries). They need a stable base,
+// not whatever the shipped map is balanced to today; cliCity covers the real
+// content.
+func fixtureCity(t *testing.T) string {
+	t.Helper()
+	path, err := filepath.Abs(filepath.Join("..", "..", "testdata", "maps", "city.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("fixture city not readable: %v", err)
+	}
+	return path
+}
+
 // TestSimRejectsBadArguments is the regression test for three invocations that
 // used to crash or, worse, quietly produce no work at all:
 //

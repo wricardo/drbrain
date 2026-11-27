@@ -262,28 +262,47 @@ One saved run in a city/mode competition. Ranks are unique positions ordered by
 score descending, then creation time and session id ascending.
 """
 type Delivery_LeaderboardRow {
-	"""One-based position within the requested competition."""
+	"""
+	One-based position within the requested competition.
+	"""
 	rank: Int!
-	"""Session to watch or replay."""
+	"""
+	Session to watch or replay.
+	"""
 	sessionId: ID!
-	"""Player-chosen run name; empty when unnamed."""
+	"""
+	Player-chosen run name; empty when unnamed.
+	"""
 	displayName: String!
-	"""Public account display name; null for guests and private profiles."""
+	"""
+	Public account display name; null for guests and private profiles.
+	"""
 	accountName: String
-	"""Original uint64 seed as an exact unsigned decimal string."""
+	"""
+	Original uint64 seed as an exact unsigned decimal string.
+	"""
 	seed: String!
-	"""Highest reached tier."""
+	"""
+	Highest reached tier.
+	"""
 	tier: Int!
-	"""Frozen final score, or current score when unfinished runs are included."""
+	"""
+	Frozen final score, or current score when unfinished runs are included.
+	"""
 	score: Int!
-	"""How the run ended; empty while running."""
+	"""
+	How the run ended; empty while running.
+	"""
 	endReason: String!
-	"""End tick, including zero; null while running."""
+	"""
+	End tick, including zero; null while running.
+	"""
 	endTick: Int
-	"""When this session was created (UTC)."""
+	"""
+	When this session was created (UTC).
+	"""
 	createdAt: Time!
 }
-
 """
 One row in a save picker. Counters come from the stored metadata, so listing
 does not decode every session payload.
@@ -538,20 +557,17 @@ type Delivery_BuildQuote {
 	valid: Boolean!
 	reason: String!
 }
-
 type Delivery_Position {
 	x: Int!
 	y: Int!
 }
-
 enum Delivery_BuildKind {
- CHARGER
- ROAD
- BRIDGE
- DEPOT
- CHARGING_HUB
+	CHARGER
+	ROAD
+	BRIDGE
+	DEPOT
+	CHARGING_HUB
 }
-
 type Delivery_Build {
 	kind: Delivery_BuildKind!
 	x: Int!
@@ -562,7 +578,6 @@ type Delivery_Build {
 	rate: Int!
 	pricePerTick: Int
 }
-
 type Delivery_Disruption {
 	id: String!
 	kind: String!
@@ -573,7 +588,6 @@ type Delivery_Disruption {
 	district: String!
 	kitchenID: String!
 }
-
 type Delivery_ContractOffer {
 	id: String!
 	kind: String!
@@ -589,7 +603,6 @@ type Delivery_ContractOffer {
 	penalty: Int!
 	penaltyEach: Int!
 }
-
 type Delivery_Contract {
 	id: String!
 	kind: String!
@@ -613,8 +626,26 @@ type Delivery_Contract {
 	succeeded: Boolean!
 	settledTick: Int!
 }
-
+type Delivery_InfrastructureView {
+	enabled: Boolean!
+	prices: Delivery_InfrastructurePrices!
+	limits: Delivery_InfrastructureLimits!
+	allowedKinds: [Delivery_BuildKind!]!
+}
+type Delivery_InfrastructurePrices {
+	charger: Int!
+	roadGround: Int!
+	roadDemolish: Int!
+	bridge: Int!
+	depot: Int!
+	chargingHub: Int!
+}
+type Delivery_InfrastructureLimits {
+	chargers: Int!
+	hubLevels: Int!
+}
 type Delivery_Snapshot {
+	infrastructure: Delivery_InfrastructureView!
 	forecast: [Delivery_Disruption!]!
 	activeDisruptions: [Delivery_Disruption!]!
 	contractOffers: [Delivery_ContractOffer!]!
@@ -796,10 +827,6 @@ type Delivery_Snapshot {
 	events query can say so.
 	"""
 	eventCapacity: Int!
-	"""
-	Street works currently closing part of the map.
-	"""
-	closures: [Delivery_ClosureView!]!
 }
 """
 Rolling service quality for one district; pay is independent of global reputation.
@@ -1079,14 +1106,6 @@ type Delivery_ChargingView {
 	Default dollars for one full tick at a standalone charger. Zero is free.
 	"""
 	chargerPricePerTick: Int!
-	"""
-	Dollars buyCharger charges to place one charger. Zero is free.
-	"""
-	chargerPurchasePrice: Int!
-	"""
-	How many chargers may be bought in this city. Zero disables buying.
-	"""
-	maxPurchasedChargers: Int!
 }
 """
 The outcome of validateCity: valid means the JSON parses into a city; publishable means the
@@ -1775,6 +1794,14 @@ enum Delivery_CashKind {
 	"""
 	ORDER_FINE
 	"""
+	Bonus paid when a monthly contract is met.
+	"""
+	CONTRACT_BONUS
+	"""
+	Penalty charged when a monthly contract fails.
+	"""
+	CONTRACT_PENALTY
+	"""
 	Daily driver wages.
 	"""
 	WAGE
@@ -2040,9 +2067,10 @@ type Delivery_TickSnapshot {
 	"""
 	city: Delivery_CityView!
 	"""
-	Street works active at this tick.
+	Forecast and active disruptions derived for this recorded tick.
 	"""
-	closures: [Delivery_ClosureView!]!
+	forecast: [Delivery_Disruption!]!
+	activeDisruptions: [Delivery_Disruption!]!
 }
 """
 One car inside a recorded frame.
@@ -2480,7 +2508,7 @@ Delivery reads: cities, saves, live snapshots, event deltas and money history.
 Reads are public; mutations are creator-only.
 """
 type Delivery_Query {
-kind: Delivery_BuildKind!, x: Int!, y: Int!
+	buildQuote(id: ID!, kind: Delivery_BuildKind!, x: Int!, y: Int!): Delivery_BuildQuote!
 	"""
 	Liveness probe.
 	"""
@@ -2541,15 +2569,29 @@ kind: Delivery_BuildKind!, x: Int!, y: Int!
 	are visible only to their owner. No owner token is required.
 	"""
 	leaderboard(
-		"""City catalogue id."""
+		"""
+		City catalogue id.
+		"""
 		cityId: ID!
-		"""Competition mode; defaults to STANDARD."""
+
+		"""
+		Competition mode; defaults to STANDARD.
+		"""
 		mode: Delivery_Mode = STANDARD
-		"""Optional exact seed, transported as a signed 64-bit bit pattern."""
+
+		"""
+		Optional exact seed, transported as a signed 64-bit bit pattern.
+		"""
 		seed: Int
-		"""Include only retired or bankrupt runs; defaults to true."""
+
+		"""
+		Include only retired or bankrupt runs; defaults to true.
+		"""
 		finishedOnly: Boolean = true
-		"""Positive row count, default 20, capped at 100."""
+
+		"""
+		Positive row count, default 20, capped at 100.
+		"""
 		limit: Int = 20
 	): [Delivery_LeaderboardRow!]!
 	"""
@@ -5532,14 +5574,7 @@ type Mutation {
 	Buy a vehicle at a depot. Creator-only, as moveCar.
 	"""
 	deliveryBuyCar(id: ID!, className: String!, depotId: String! = "d_main", ownerToken: String): Delivery_Snapshot!
-	"""
-	Buy a standalone charger and build it on tile (x, y) in one step. The tile
-	must be a revealed open road or ground tile, free of buildings and cars, and
-	reachable from a depot. Price and limit come from the city config
-	(charging.charger_purchase_price, charging.max_purchased_chargers; 0 max disables). Creator-only, as
-	moveCar.
-	"""
-kind: Delivery_BuildKind!, x: Int!, y: Int!
+	deliveryBuild(id: ID!, kind: Delivery_BuildKind!, x: Int!, y: Int!, ownerToken: String): Delivery_Snapshot!
 	deliveryAcceptContract(id: ID!, offerID: ID!, ownerToken: String): Delivery_Snapshot!
 	"""
 	Sell a vehicle and bank 70% of what it originally cost. Any open charging

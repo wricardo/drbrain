@@ -16,7 +16,7 @@ type ContractsConfig struct {
 	DistrictVolume   DistrictVolumeConfig   `json:"district_volume"`
 	KitchenExclusive KitchenExclusiveConfig `json:"kitchen_exclusive"`
 	ZeroExpiry       ZeroExpiryConfig       `json:"zero_expiry"`
-	missing []string
+	missing          []string
 }
 
 func (c *ContractsConfig) UnmarshalJSON(raw []byte) error {
@@ -119,8 +119,8 @@ func validateContractsConfig(cfg *CityConfig) []string {
 		problems = append(problems, "contracts.district_volume.min_on_time_rate must be finite and in [0, 1] (suggested 0.9)")
 	}
 	for _, entry := range []struct {
-		name string
-		curve Curve
+		name    string
+		curve   Curve
 		minimum float64
 	}{
 		{"district_volume.orders", c.DistrictVolume.Orders, 1},
@@ -133,7 +133,7 @@ func validateContractsConfig(cfg *CityConfig) []string {
 	} {
 		prefix := "contracts." + entry.name
 		for _, field := range []struct {
-			name string
+			name  string
 			value float64
 		}{{"base", entry.curve.Base}, {"per_p", entry.curve.PerP}, {"min", entry.curve.Min}, {"max", entry.curve.Max}} {
 			if math.IsNaN(field.value) || math.IsInf(field.value, 0) {
@@ -230,8 +230,8 @@ func (w *World) monthlyContractOffers() []ContractOffer {
 	rotation := Roll(w.Seed, month, "contracts:template", 3)
 	for i := range c.OffersPerMonth {
 		offer := ContractOffer{
-			ID: fmt.Sprintf("contract_%d_%d", month+1, i+1), Month: int(month)+1,
-			StartTick: start, EndTick: start+w.ticksPerMonth, OfferUntilTick: start+c.OfferWindowTicks,
+			ID: fmt.Sprintf("contract_%d_%d", month+1, i+1), Month: int(month) + 1,
+			StartTick: start, EndTick: start + w.ticksPerMonth, OfferUntilTick: start + c.OfferWindowTicks,
 		}
 		switch (i + rotation) % 3 {
 		case 0:
@@ -264,7 +264,7 @@ func (w *World) monthlyContractOffers() []ContractOffer {
 
 func (w *World) contractAccepted(id string) bool {
 	month := monthForTick(w.Tick, w.ticksPerMonth)
-	for i := len(w.Contracts)-1; i >= 0; i-- {
+	for i := len(w.Contracts) - 1; i >= 0; i-- {
 		if w.Contracts[i].Month < month {
 			break
 		}
@@ -317,7 +317,7 @@ func (w *World) AcceptContract(id string) error {
 		return fmt.Errorf("contract %q is already accepted", id)
 	}
 	active := 0
-	for i := len(w.Contracts)-1; i >= 0; i-- {
+	for i := len(w.Contracts) - 1; i >= 0; i-- {
 		c := &w.Contracts[i]
 		if c.Month < selected.Month {
 			break
@@ -346,7 +346,7 @@ func (w *World) exclusiveKitchen(kitchenID string) bool {
 		return false
 	}
 	month := monthForTick(w.Tick, w.ticksPerMonth)
-	for i := len(w.Contracts)-1; i >= 0; i-- {
+	for i := len(w.Contracts) - 1; i >= 0; i-- {
 		c := &w.Contracts[i]
 		if c.Month < month {
 			break
@@ -363,7 +363,7 @@ func (w *World) recordContractOutcome(o *Order, out Outcome) {
 		return
 	}
 	month := monthForTick(w.Tick, w.ticksPerMonth)
-	for i := len(w.Contracts)-1; i >= 0; i-- {
+	for i := len(w.Contracts) - 1; i >= 0; i-- {
 		c := &w.Contracts[i]
 		if c.Month < month {
 			break
@@ -401,7 +401,7 @@ func (w *World) stepContracts() {
 		return
 	}
 	month := monthForTick(w.Tick, w.ticksPerMonth)
-	for i := len(w.Contracts)-1; i >= 0; i-- {
+	for i := len(w.Contracts) - 1; i >= 0; i-- {
 		c := &w.Contracts[i]
 		if c.Month < month-1 {
 			break

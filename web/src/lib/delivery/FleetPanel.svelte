@@ -17,7 +17,7 @@
 		disabled?: boolean;
 		onAutoRun?: (id: string, enabled: boolean) => void;
 		onAutoRunAll?: (enabled: boolean) => void;
-		orders?: Snapshot['orders'];
+		orders?: Snapshot['openOrders'];
 		depots?: Snapshot['city']['depots'];
 		onTransfer?: (orderId: string, toCarId: string) => Promise<void>;
 		buyable?: {

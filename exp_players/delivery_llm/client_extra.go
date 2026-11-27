@@ -44,6 +44,36 @@ func (c *Client) BuyTier(ctx context.Context) error {
 		map[string]any{"id": c.ID, "t": c.Token})
 }
 
+// DeclineOrder settles a PENDING or ASSIGNED order. A batch member declines
+// its whole uncollected group in the engine.
+func (c *Client) DeclineOrder(ctx context.Context, orderID string) error {
+	return c.mutate(ctx,
+		`mutation($id: ID!, $order: ID!, $t: String) { deliveryDeclineOrder(id: $id, orderId: $order, ownerToken: $t) { tick } }`,
+		map[string]any{"id": c.ID, "order": orderID, "t": c.Token})
+}
+
+// WinBackCustomer pays the configured price to recover one churned customer.
+func (c *Client) WinBackCustomer(ctx context.Context, customerID string) error {
+	return c.mutate(ctx,
+		`mutation($id: ID!, $customer: ID!, $t: String) { deliveryWinBackCustomer(id: $id, customerId: $customer, ownerToken: $t) { tick } }`,
+		map[string]any{"id": c.ID, "customer": customerID, "t": c.Token})
+}
+
+// AcceptContract takes one monthly contract offer.
+func (c *Client) AcceptContract(ctx context.Context, offerID string) error {
+	return c.mutate(ctx,
+		`mutation($id: ID!, $offer: ID!, $t: String) { deliveryAcceptContract(id: $id, offerID: $offer, ownerToken: $t) { tick } }`,
+		map[string]any{"id": c.ID, "offer": offerID, "t": c.Token})
+}
+
+// Retire ends the run and banks the final score. Every mutation after it fails
+// with GAME_OVER, reads keep working.
+func (c *Client) Retire(ctx context.Context) error {
+	return c.mutate(ctx,
+		`mutation($id: ID!, $t: String) { deliveryRetire(id: $id, ownerToken: $t) { tick runOver endReason finalScore } }`,
+		map[string]any{"id": c.ID, "t": c.Token})
+}
+
 // Event is one row of the session's activity feed.
 type Event struct {
 	Tick    int     `json:"tick"`
@@ -114,6 +144,15 @@ type CityRules struct {
 		ResaleLifeFactor    float64 `json:"resale_life_factor"`
 		BillingDayTicks     int     `json:"billing_day_ticks"`
 	} `json:"economy"`
+	Satisfaction *struct {
+		ChurnBelow      float64 `json:"churn_below"`
+		ChurnTicks      int     `json:"churn_ticks"`
+		ReturnSatisfy   int     `json:"return_satisfaction"`
+		WinBackPrice    int     `json:"win_back_price"`
+		TipMax          float64 `json:"tip_max"`
+		FrequencyAtZero float64 `json:"frequency_at_zero"`
+		FrequencyAt100  float64 `json:"frequency_at_100"`
+	} `json:"satisfaction"`
 	Items  map[string]string `json:"items"`
 	Orders struct {
 		RewardBase           map[string]int `json:"reward_base"`

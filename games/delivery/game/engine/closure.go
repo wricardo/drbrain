@@ -50,7 +50,6 @@ func (c Closure) Contains(p Position) bool {
 	return false
 }
 
-
 // closureCandidates enumerates every straight run of span walkable tiles along
 // a street, in a deterministic order.
 //
@@ -311,7 +310,6 @@ func (w *World) blockReasonForCar(p Position, t CellType, car *Car) string {
 	return "unreachable"
 }
 
-
 // routeDistance is the class-agnostic distance over currently open streets.
 // A deadline is a promise to the customer, not a per-vehicle quote: lane access,
 // terrain restrictions, closure exemptions and peak bans do not alter it.
@@ -438,4 +436,3 @@ func (w *World) StepToward(from, to Position) Direction {
 func (w *World) NearestChargers(start Position, limit int) []Position {
 	return w.cachedNearestChargers(start, limit)
 }
-

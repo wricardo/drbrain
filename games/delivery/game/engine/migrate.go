@@ -128,12 +128,17 @@ func migrateClosuresToDisruptions(doc map[string]any) error {
 		pressure = map[string]any{}
 		doc["pressure"] = pressure
 	}
-	curves, _ := pressure["curves"].(map[string]any)
-	if curves == nil {
-		curves = map[string]any{}
+	// An earlier step in this same migration run stores typed curves; a
+	// stored document carries a plain map. Both must keep their other curves.
+	switch curves := pressure["curves"].(type) {
+	case CurvesConfig:
+		curves.DisruptionRate = Curve{Base: 1, Min: 1, Max: 1}
 		pressure["curves"] = curves
+	case map[string]any:
+		curves["disruption_rate"] = Curve{Base: 1, Min: 1, Max: 1}
+	default:
+		pressure["curves"] = map[string]any{"disruption_rate": Curve{Base: 1, Min: 1, Max: 1}}
 	}
-	curves["disruption_rate"] = Curve{Base: 1, Min: 1, Max: 1}
 	tiers, _ := doc["tiers"].([]any)
 	if len(tiers) > 0 {
 		tier, _ := tiers[0].(map[string]any)

@@ -36,9 +36,18 @@ type Snapshot struct {
 	CarClasses     []Class        `json:"carClasses"`
 	Ledger         Ledger         `json:"ledger"`
 	Economy        *Economy       `json:"economy"`
-	Closures       []Closure      `json:"closures"`
-	Batches        []Batch        `json:"batches"`
-	Modifiers      []Modifier     `json:"modifiers"`
+	// Disruptions are the shocks live right now; Forecast are the announced
+	// ones that have not begun. Only kind "closure" blocks tiles (the map draws
+	// them as 'X'); storm/outage/strike/festival change costs and demand only.
+	Disruptions []Disruption `json:"activeDisruptions"`
+	Forecast    []Disruption `json:"forecast"`
+	Batches     []Batch      `json:"batches"`
+	Modifiers   []Modifier   `json:"modifiers"`
+	// Customers is every revealed customer relationship with its satisfaction
+	// and churn window; city.customers only lists sites with live orders.
+	Customers       []Point    `json:"customers"`
+	ContractOffers  []Contract `json:"contractOffers"`
+	ActiveContracts []Contract `json:"activeContracts"`
 	// RunOver is true once the run has ended (bankruptcy or retirement). The
 	// clock is stopped for good and every mutation fails with GAME_OVER.
 	RunOver             bool     `json:"runOver"`
@@ -140,6 +149,69 @@ type Point struct {
 	// ChargeSlots is a depot's simultaneous-charging bays; 0 elsewhere means no
 	// separate slot limit.
 	ChargeSlots int `json:"chargeSlots"`
+	// Satisfaction and churn are set on customer points only. A churned
+	// customer raises no orders until its window expires or a win-back buys it
+	// back early.
+	Satisfaction *float64 `json:"satisfaction"`
+	Churned      bool     `json:"churned"`
+	ChurnedUntil int      `json:"churnedUntil"`
+}
+
+// Contract is one monthly commitment offered to or held by the player.
+type Contract struct {
+	ID             string  `json:"id"`
+	Kind           string  `json:"kind"`
+	Month          int     `json:"month"`
+	StartTick      int     `json:"startTick"`
+	EndTick        int     `json:"endTick"`
+	OfferUntilTick int     `json:"offerUntilTick"`
+	District       string  `json:"district"`
+	KitchenID      string  `json:"kitchenID"`
+	Target         int     `json:"target"`
+	MinOnTimeRate  float64 `json:"minOnTimeRate"`
+	Bonus          int     `json:"bonus"`
+	Penalty        int     `json:"penalty"`
+	PenaltyEach    int     `json:"penaltyEach"`
+	// Progress fields are zero on offers.
+	AcceptedTick int  `json:"acceptedTick"`
+	Delivered    int  `json:"delivered"`
+	OnTime       int  `json:"onTime"`
+	Outcomes     int  `json:"outcomes"`
+	Failures     int  `json:"failures"`
+	Settled      bool `json:"settled"`
+	Succeeded    bool `json:"succeeded"`
+	SettledTick  int  `json:"settledTick"`
+}
+
+// OfferByID returns the offer with this id, or nil.
+func (s *Snapshot) OfferByID(id string) *Contract {
+	for i := range s.ContractOffers {
+		if s.ContractOffers[i].ID == id {
+			return &s.ContractOffers[i]
+		}
+	}
+	return nil
+}
+
+// ChurnedCustomers returns the revealed customers a win-back could recover.
+func (s *Snapshot) ChurnedCustomers() []Point {
+	var out []Point
+	for _, c := range s.Customers {
+		if c.Churned {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// CustomerByID returns the revealed customer with this id, or nil.
+func (s *Snapshot) CustomerByID(id string) *Point {
+	for i := range s.Customers {
+		if s.Customers[i].ID == id {
+			return &s.Customers[i]
+		}
+	}
+	return nil
 }
 
 type Car struct {
@@ -287,10 +359,18 @@ type CarPL struct {
 	Net      int    `json:"net"`
 }
 
-type Closure struct {
-	ID        string  `json:"id"`
-	TicksLeft int     `json:"ticksLeft"`
-	Tiles     []Point `json:"tiles"`
+// Disruption is a scheduled or live shock. Kind "closure" closes tiles for its
+// window (a car already inside may always leave); storm, outage, strike and
+// festival only change costs, battery drain and demand.
+type Disruption struct {
+	ID           string  `json:"id"`
+	Kind         string  `json:"kind"`
+	AnnounceTick int     `json:"announceTick"`
+	StartTick    int     `json:"startTick"`
+	EndTick      int     `json:"endTick"`
+	District     string  `json:"district"`
+	KitchenID    string  `json:"kitchenID"`
+	Tiles        []Point `json:"tiles"`
 }
 
 func (s *Snapshot) CarByID(id string) *Car {

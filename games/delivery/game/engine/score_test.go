@@ -8,7 +8,7 @@ import (
 // The cash term is a delta from the starting balance, so a map that hands out
 // a large opening balance does not hand out score with it.
 func TestScoreCashIsADeltaFromStartMoney(t *testing.T) {
-	city, cfg := shippedCity(t)
+	city, cfg := loadFixtureCity(t)
 	w, err := NewWorldSeeded(city, cfg, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -31,7 +31,7 @@ func TestScoreCashIsADeltaFromStartMoney(t *testing.T) {
 // term barely moves. Without this, buying the truck the game wants you to buy
 // would read as a loss.
 func TestScoreCountsTheFleetAtResaleValue(t *testing.T) {
-	city, cfg := shippedCity(t)
+	city, cfg := loadFixtureCity(t)
 	w, err := NewWorldSeeded(city, cfg, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +69,7 @@ func TestScoreCountsTheFleetAtResaleValue(t *testing.T) {
 // The reliability term is on-time deliveries over every terminal outcome,
 // rounded to whole percent, times ten.
 func TestScoreRateRoundsToWholePercent(t *testing.T) {
-	city, cfg := shippedCity(t)
+	city, cfg := loadFixtureCity(t)
 	w, err := NewWorldSeeded(city, cfg, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +104,7 @@ func TestScoreRateRoundsToWholePercent(t *testing.T) {
 // Score is monotone in each term, which is the only thing a player can rely on
 // when choosing between them.
 func TestScoreIsMonotoneInTierCashAndRate(t *testing.T) {
-	city, cfg := shippedCity(t)
+	city, cfg := loadFixtureCity(t)
 	base := func() *World {
 		w, err := NewWorldSeeded(city, cfg, 1)
 		if err != nil {
@@ -142,7 +142,7 @@ func TestScoreIsMonotoneInTierCashAndRate(t *testing.T) {
 // EndRun freezes the score: the run reports the number it ended with, and a
 // later change to the ledger does not move it.
 func TestEndRunFreezesTheFinalScore(t *testing.T) {
-	city, cfg := shippedCity(t)
+	city, cfg := loadFixtureCity(t)
 	w, err := NewWorldSeeded(city, cfg, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -171,7 +171,7 @@ func TestEndRunFreezesTheFinalScore(t *testing.T) {
 // A finished save round-trips its FinalScore, and one written before the field
 // existed is backfilled from the restored fleet and ledger.
 func TestFinalScoreRoundTripsAndBackfills(t *testing.T) {
-	city, cfg := shippedCity(t)
+	city, cfg := loadFixtureCity(t)
 	w, err := NewWorldSeeded(city, cfg, 1)
 	if err != nil {
 		t.Fatal(err)

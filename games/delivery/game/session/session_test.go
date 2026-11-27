@@ -15,7 +15,7 @@ import (
 
 func testCity(t *testing.T) (*engine.City, *engine.CityConfig) {
 	t.Helper()
-	path, err := filepath.Abs(filepath.Join("..", "..", "maps", "city.json"))
+	path, err := filepath.Abs(filepath.Join("..", "..", "testdata", "maps", "city.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

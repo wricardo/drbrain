@@ -119,6 +119,9 @@ const (
 	// legSlack is the ticks added to every leg in tour estimates, for the
 	// traffic the estimate does not see.
 	legSlack = 2
+	// hopelessTicks is how close to its deadline an unplaced pending order is
+	// declined without waiting to age.
+	hopelessTicks = 12
 	// battMargin is the battery units kept beyond the route's own cost: the
 	// shortest-time path is not always the cheapest in battery.
 	battMargin = 2
@@ -184,7 +187,7 @@ type driver struct {
 	// the charger said "enough", the step off it cost the unit back and said
 	// "charge", and the car shuttled between two tiles forever.
 	lastWork int64
-	commit *stop
+	commit   *stop
 }
 
 type spawnInfo struct {
@@ -212,15 +215,25 @@ type pilot struct {
 	byCar   map[string]*driver
 	dmCache map[dmKey]*dmap
 
+	// live is every order not yet terminal when track last ran, in creation
+	// order. The world's order list only ever grows, so scanning it (or looking
+	// an id up in it) made each tick cost proportional to the whole run so far
+	// and long runs quadratic. registered is how much of that list live has
+	// already ingested.
+	live       []*engine.Order
+	liveByID   map[string]*engine.Order
+	registered int
+
 	// tune is the searchable policy. It carries legSlack, which the oracle sets
 	// to zero: the oracle removes contention from the model, so charging for it
 	// would make its ceiling pessimistically low instead of optimistically high.
 	tune tuning
 
-	kitchens  map[string]P
-	customers map[string]P
-	economy *engine.EconomyStatus
-	shocks []engine.Disruption
+	kitchens      map[string]P
+	customers     map[string]P
+	economy       *engine.EconomyStatus
+	shocks        []engine.Disruption
+	contractMonth int
 
 	blocked  int
 	replans  int
@@ -241,6 +254,7 @@ func newPilotWith(w *engine.World, cfg *engine.CityConfig, verbose bool, t tunin
 		seen:     map[string]*spawnInfo{},
 		expiries: map[string]int{},
 		counted:  map[string]bool{},
+		liveByID: map[string]*engine.Order{},
 	}
 }
 
@@ -262,9 +276,9 @@ func (pl *pilot) logf(format string, args ...any) {
 // --- distances ---------------------------------------------------------------
 
 type dmKey struct {
-	target P
-	step int
-	lane, ignoresClosures bool
+	target                 P
+	step                   int
+	lane, ignoresClosures  bool
 	terrain, peakDistricts string
 }
 
@@ -366,7 +380,9 @@ func (pl *pilot) chargeTiles() []P {
 }
 
 func (pl *pilot) rateAt(p P) int {
-	if rate := pl.w.ChargingRateAt(p); rate > 0 { return rate }
+	if rate := pl.w.ChargingRateAt(p); rate > 0 {
+		return rate
+	}
 	for _, d := range pl.w.City.Depots {
 		if d.Pos == p {
 			return max(pl.w.City.Charging.DepotRate, 1)
@@ -390,18 +406,24 @@ func (pl *pilot) pickupReady(o *engine.Order, arrival int64) int64 {
 				next = max(next, d.EndTick)
 			}
 		}
-		if next == ready { return ready }
+		if next == ready {
+			return ready
+		}
 		ready = next
 	}
 }
 
 func (pl *pilot) chargeDelay(p P, arrival int64, ticks int) int {
-	if ticks == 0 { return 0 }
+	if ticks == 0 {
+		return 0
+	}
 	start := arrival
 	for {
 		next := start
 		for _, d := range pl.shocks {
-			if d.Kind != engine.DisruptionOutage || start+int64(ticks) < d.StartTick || start >= d.EndTick { continue }
+			if d.Kind != engine.DisruptionOutage || start+int64(ticks) < d.StartTick || start >= d.EndTick {
+				continue
+			}
 			for _, tile := range d.Tiles {
 				if tile == p {
 					next = max(next, d.EndTick)
@@ -409,7 +431,9 @@ func (pl *pilot) chargeDelay(p P, arrival int64, ticks int) int {
 				}
 			}
 		}
-		if next == start { return int(start-arrival) }
+		if next == start {
+			return int(start - arrival)
+		}
 		start = next
 	}
 }
@@ -493,7 +517,9 @@ func (pl *pilot) expandTimed(st simStart, base []stop, strict bool) (out []stop,
 			probe := &engine.Car{Class: st.class}
 			for _, dir := range engine.AllDirections {
 				nb, valid := cur.Neighbour(dir)
-				if !valid { continue }
+				if !valid {
+					continue
+				}
 				a, outOK := pl.w.RouteStepCost(probe, nb)
 				b, inOK := pl.w.RouteStepCost(probe, cur)
 				if outOK && inOK {
@@ -566,7 +592,7 @@ func (pl *pilot) expandTimed(st simStart, base []stop, strict bool) (out []stop,
 		}
 		t += int64(steps) + pl.tune.legSlack
 		if s.kind == skPickup {
-			if o, found := pl.w.Order(s.order); found {
+			if o, found := pl.order(s.order); found {
 				t = pl.pickupReady(o, t)
 			}
 		}
@@ -597,10 +623,12 @@ func (pl *pilot) tourOK(car *engine.Car, base []stop, extra map[string]int64) (s
 	load := car.Load()
 	cold := ""
 	for _, id := range car.Cargo {
-		if o, found := pl.w.Order(id); found && o.EffectiveKind() == engine.KindCold { cold = id }
+		if o, found := pl.order(id); found && o.EffectiveKind() == engine.KindCold {
+			cold = id
+		}
 	}
 	for _, s := range base {
-		o, found := pl.w.Order(s.order)
+		o, found := pl.order(s.order)
 		if !found {
 			return 0, 0, 0, false
 		}
@@ -610,7 +638,9 @@ func (pl *pilot) tourOK(car *engine.Car, base []stop, extra map[string]int64) (s
 		switch s.kind {
 		case skPickup:
 			if o.EffectiveKind() == engine.KindCold {
-				if load > 0 { return 0, 0, 0, false }
+				if load > 0 {
+					return 0, 0, 0, false
+				}
 				cold = o.ID
 			}
 			load += o.Boxes()
@@ -619,7 +649,9 @@ func (pl *pilot) tourOK(car *engine.Car, base []stop, extra map[string]int64) (s
 			}
 		case skDropoff:
 			load -= o.Boxes()
-			if cold == o.ID { cold = "" }
+			if cold == o.ID {
+				cold = ""
+			}
 		}
 	}
 	_, eta, ok := pl.expand(pl.startOf(car), base, true)
@@ -636,7 +668,7 @@ func (pl *pilot) tourOK(car *engine.Car, base []stop, extra map[string]int64) (s
 		if s.kind != skDropoff {
 			continue
 		}
-		o, _ := pl.w.Order(s.order)
+		o, _ := pl.order(s.order)
 		dl := o.DeadlineTick
 		if v, has := extra[s.order]; has {
 			dl = v
@@ -663,8 +695,9 @@ func (pl *pilot) tourOK(car *engine.Car, base []stop, extra map[string]int64) (s
 // --- assignment --------------------------------------------------------------
 
 func (pl *pilot) reservedBoxes(car *engine.Car) int {
+	pl.ingest()
 	n := 0
-	for _, o := range pl.w.Orders {
+	for _, o := range pl.live {
 		if o.State == engine.OrderAssigned && o.AssignedCar == car.ID {
 			n += o.Boxes()
 		}
@@ -672,10 +705,44 @@ func (pl *pilot) reservedBoxes(car *engine.Car) int {
 	return n
 }
 
+// ingest adds orders raised since the last call to live.
+func (pl *pilot) ingest() {
+	all := pl.w.Orders
+	for _, o := range all[pl.registered:] {
+		pl.live = append(pl.live, o)
+		pl.liveByID[o.ID] = o
+	}
+	pl.registered = len(all)
+}
+
+// order is World.Order without the scan: open orders come from the index, and
+// only a finished one falls back to the full list.
+func (pl *pilot) order(id string) (*engine.Order, bool) {
+	pl.ingest()
+	if o, ok := pl.liveByID[id]; ok {
+		return o, true
+	}
+	return pl.w.Order(id)
+}
+
+// openOrders is World.OpenOrders over live.
+func (pl *pilot) openOrders() []*engine.Order {
+	pl.ingest()
+	var out []*engine.Order
+	for _, o := range pl.live {
+		if !o.State.Terminal() {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
 // insertion finds the cheapest valid position for o's pickup and dropoff in d's
 // work list.
 func (pl *pilot) insertion(d *driver, o *engine.Order, deadline int64) (base []stop, score, eta, slack int64, ok bool) {
-	if o.BatchID != "" { return pl.batchInsertion(d, o) }
+	if o.BatchID != "" {
+		return pl.batchInsertion(d, o)
+	}
 	k, kok := pl.kitchens[o.KitchenID]
 	c, cok := pl.customers[o.CustomerID]
 	// A kitchen or address closed for street works cannot be entered, so the
@@ -692,7 +759,9 @@ func (pl *pilot) insertion(d *driver, o *engine.Order, deadline int64) (base []s
 	best := int64(-1)
 	for i := 0; i <= n; i++ {
 		for j := i; j <= n; j++ {
-			if o.EffectiveKind() == engine.KindCold && i != j { continue }
+			if o.EffectiveKind() == engine.KindCold && i != j {
+				continue
+			}
 			cand := make([]stop, 0, n+2)
 			cand = append(cand, d.base[:i]...)
 			cand = append(cand, pk)
@@ -719,23 +788,29 @@ func (pl *pilot) insertion(d *driver, o *engine.Order, deadline int64) (base []s
 // soonest, when some tour can meet its deadline.
 func (pl *pilot) assignPending() {
 	var pending []*engine.Order
-	for _, o := range pl.w.OpenOrders() {
+	for _, o := range pl.openOrders() {
 		if o.State == engine.OrderPending {
 			pending = append(pending, o)
 		}
 	}
 	sort.Slice(pending, func(i, j int) bool {
 		a, b := pl.orderPriority(pending[i]), pl.orderPriority(pending[j])
-		if a != b { return a < b }
+		if a != b {
+			return a < b
+		}
 		return pending[i].ID < pending[j].ID
 	})
 	for _, o := range pending {
-		if o.State == engine.OrderPending && pl.worthServing(o) { pl.tryAssign(o) }
+		if o.State == engine.OrderPending && pl.worthServing(o) {
+			pl.tryAssign(o)
+		}
 	}
 }
 
 func (pl *pilot) tryAssign(o *engine.Order) bool {
-	if o.State != engine.OrderPending || !pl.worthServing(o) { return false }
+	if o.State != engine.OrderPending || !pl.worthServing(o) {
+		return false
+	}
 	var bestD *driver
 	var bestBase []stop
 	var bestETA, bestScore, bestSlack int64 = -1, 0, 0
@@ -785,6 +860,21 @@ func (pl *pilot) tryAssign(o *engine.Order) bool {
 		s.assigned = true
 		s.assignTick, s.predicted, s.car = pl.w.Tick, bestETA, bestD.car.ID
 	}
+	if o.BatchID != "" {
+		_, arrivals, expanded := pl.expand(pl.startOf(bestD.car), bestBase, true)
+		if expanded {
+			for i, s := range bestBase {
+				member, found := pl.order(s.order)
+				if !found || s.kind != skDropoff || member.BatchID != o.BatchID {
+					continue
+				}
+				if info := pl.seen[member.ID]; info != nil {
+					info.assigned = true
+					info.assignTick, info.predicted, info.car = pl.w.Tick, arrivals[i], bestD.car.ID
+				}
+			}
+		}
+	}
 	pl.logf("assign %s (%d boxes, dl %d) -> %s eta %d", o.ID, o.Boxes(), o.DeadlineTick, bestD.car.ID, bestETA)
 	return true
 }
@@ -798,7 +888,7 @@ func (pl *pilot) maybeBuy() bool {
 		return false
 	}
 	var pending []*engine.Order
-	for _, o := range pl.w.OpenOrders() {
+	for _, o := range pl.openOrders() {
 		if o.State == engine.OrderPending {
 			pending = append(pending, o)
 		}
@@ -838,9 +928,13 @@ func (pl *pilot) buySurplus(depot engine.Depot) bool {
 	if pl.w.Economy() != nil {
 		busy := 0
 		for _, d := range pl.drivers {
-			if len(d.base) > 0 { busy++ }
+			if len(d.base) > 0 {
+				busy++
+			}
 		}
-		if busy < len(pl.drivers) { return false }
+		if busy < len(pl.drivers) {
+			return false
+		}
 	}
 	if pl.w.Ledger.Money < pl.tune.surplusCash || len(pl.w.Cars) >= pl.w.TargetActive()+pl.tune.fleetSlack {
 		return false
@@ -895,7 +989,7 @@ func (pl *pilot) sync() {
 func (pl *pilot) prune(d *driver) {
 	kept := d.base[:0]
 	for _, s := range d.base {
-		o, ok := pl.w.Order(s.order)
+		o, ok := pl.order(s.order)
 		if !ok || o.State.Terminal() || o.AssignedCar != d.car.ID {
 			continue
 		}
@@ -992,7 +1086,7 @@ func (pl *pilot) step() {
 func (pl *pilot) urgency(d *driver) int64 {
 	best := int64(1 << 40)
 	for _, s := range d.base {
-		if o, ok := pl.w.Order(s.order); ok {
+		if o, ok := pl.order(s.order); ok {
 			best = min(best, pl.orderPriority(o))
 		}
 	}
@@ -1350,18 +1444,20 @@ func (h *stHeap) Pop() any {
 // fits inside the horizon and the battery budget.
 func (pl *pilot) search(d *driver, goal P, budget int, mustMove bool, settled map[*driver]bool) []P {
 	dmGoal := pl.dm(goal, d.car.Class)
-	earliest := pl.w.Tick+1
+	var pickup *engine.Order
 	for _, s := range d.base {
-		if s.pos != goal { continue }
+		if s.pos != goal {
+			continue
+		}
 		if s.kind == skPickup {
-			if o, found := pl.w.Order(s.order); found {
-				earliest = pl.pickupReady(o, earliest)
-			}
+			pickup, _ = pl.order(s.order)
 		}
 		break
 	}
 	return pl.astar(d, budget, settled, func(p P, t int, byMove bool) bool {
-		return p == goal && t >= 1 && pl.w.Tick+int64(t) >= earliest && (byMove || !mustMove)
+		arrival := pl.w.Tick + int64(t)
+		ready := pickup == nil || pl.pickupReady(pickup, arrival) == arrival
+		return p == goal && t >= 1 && ready && (byMove || !mustMove)
 	}, func(p P) int { return dmGoal.steps[pl.idx(p)] }, func(p P) int { return dmGoal.batt[pl.idx(p)] })
 }
 
@@ -1433,7 +1529,9 @@ func (pl *pilot) astar(d *driver, budget int, settled map[*driver]bool, isGoal f
 			if move {
 				var open bool
 				cost, open = pl.w.RouteStepCost(car, nb)
-				if !open { continue }
+				if !open {
+					continue
+				}
 			}
 			if len(occ[occKey{ni, nt}]) >= pl.w.City.CarCapacity(nb) {
 				continue
@@ -1496,7 +1594,9 @@ func (pl *pilot) track() {
 			bestCap = cc.Capacity
 		}
 	}
-	for _, o := range pl.w.Orders {
+	pl.ingest()
+	kept := pl.live[:0]
+	for _, o := range pl.live {
 		s := pl.seen[o.ID]
 		if s == nil {
 			s = &spawnInfo{tick: pl.w.Tick, boxes: o.Boxes(), bestCap: bestCap}
@@ -1512,7 +1612,15 @@ func (pl *pilot) track() {
 			}
 			pl.counted[o.ID] = true
 		}
+		// Terminal orders were just classified; they never matter again.
+		if o.State.Terminal() {
+			delete(pl.liveByID, o.ID)
+			continue
+		}
+		kept = append(kept, o)
 	}
+	clear(pl.live[len(kept):])
+	pl.live = kept
 }
 
 // unavoidable prefixes the causes no driver could have prevented.
@@ -1603,7 +1711,9 @@ func (pl *pilot) maybeBuyCharger() {
 	if pl.cfg.Economy != nil && w.Economy() != nil {
 		extraRent = int(math.Ceil(float64(pl.cfg.Economy.ChargerRentPerMonth) * w.CostMultiplier()))
 	}
-	if w.Ledger.Money-price < pl.reserveCash(extraRent) { return }
+	if w.Ledger.Money-price < pl.reserveCash(extraRent) {
+		return
+	}
 	limit := pl.cfg.Infrastructure.Limits.Chargers
 	count := 0
 	for _, build := range w.Builds {
@@ -1704,7 +1814,7 @@ func (pl *pilot) rebalance() {
 			if s.kind != skDropoff {
 				continue
 			}
-			o, found := pl.w.Order(s.order)
+			o, found := pl.order(s.order)
 			if found && o.State == engine.OrderAssigned && eta[i]+handBackMargin > o.DeadlineTick {
 				late = append(late, o.ID)
 			}
@@ -1756,10 +1866,15 @@ func (pl *pilot) unstick(order []*driver, settled map[*driver]bool) {
 }
 
 func (pl *pilot) groupBoxes(o *engine.Order) int {
-	if o.BatchID == "" { return o.Boxes() }
+	if o.BatchID == "" {
+		return o.Boxes()
+	}
 	total := 0
-	for _, member := range pl.w.Orders {
-		if member.BatchID == o.BatchID && !member.State.Terminal() { total += member.Boxes() }
+	pl.ingest()
+	for _, member := range pl.live {
+		if member.BatchID == o.BatchID && !member.State.Terminal() {
+			total += member.Boxes()
+		}
 	}
 	return total
 }
@@ -1768,12 +1883,15 @@ func (pl *pilot) groupBoxes(o *engine.Order) int {
 // member before making that single API call.
 func (pl *pilot) batchInsertion(d *driver, o *engine.Order) (base []stop, score, eta, slack int64, ok bool) {
 	var members []*engine.Order
-	for _, member := range pl.w.Orders {
+	pl.ingest()
+	for _, member := range pl.live {
 		if member.BatchID == o.BatchID && member.State == engine.OrderPending {
 			members = append(members, member)
 		}
 	}
-	if len(members) == 0 { return }
+	if len(members) == 0 {
+		return
+	}
 	extra := make(map[string]int64, len(members))
 	var pickups []stop
 	for _, member := range members {
@@ -1781,7 +1899,9 @@ func (pl *pilot) batchInsertion(d *driver, o *engine.Order) (base []stop, score,
 		c, cok := pl.customers[member.CustomerID]
 		_, kopen := pl.w.RouteStepCost(d.car, k)
 		_, copen := pl.w.RouteStepCost(d.car, c)
-		if !kok || !cok || !kopen || !copen { return }
+		if !kok || !cok || !kopen || !copen {
+			return
+		}
 		extra[member.ID] = pl.deadlineAfterAssign(member, d.car.Pos)
 		pickups = append(pickups, stop{kind: skPickup, pos: k, order: member.ID})
 	}
@@ -1798,7 +1918,9 @@ func (pl *pilot) batchInsertion(d *driver, o *engine.Order) (base []stop, score,
 				for i := range left {
 					a := pl.dm(pl.customers[left[i].CustomerID], d.car.Class).steps[pl.idx(at)]
 					b := pl.dm(pl.customers[left[best].CustomerID], d.car.Class).steps[pl.idx(at)]
-					if a >= 0 && (b < 0 || a < b) { best = i }
+					if a >= 0 && (b < 0 || a < b) {
+						best = i
+					}
 				}
 			}
 			member := left[best]
@@ -1806,7 +1928,7 @@ func (pl *pilot) batchInsertion(d *driver, o *engine.Order) (base []stop, score,
 			work = append(work, stop{kind: skDropoff, pos: at, order: member.ID})
 			left = append(left[:best], left[best+1:]...)
 		}
-		for gap := range len(d.base)+1 {
+		for gap := range len(d.base) + 1 {
 			cand := make([]stop, 0, len(d.base)+len(work))
 			cand = append(cand, d.base[:gap]...)
 			cand = append(cand, work...)
@@ -1830,18 +1952,28 @@ func (pl *pilot) orderPriority(o *engine.Order) int64 {
 
 func (pl *pilot) worthServing(o *engine.Order) bool {
 	e := pl.economy
-	if e == nil || e.MonthlyCostEstimate == 0 { return true }
+	if e == nil || e.MonthlyCostEstimate == 0 {
+		return true
+	}
 	k, kok := pl.kitchens[o.KitchenID]
 	c, cok := pl.customers[o.CustomerID]
-	if !kok || !cok { return false }
+	if !kok || !cok {
+		return false
+	}
 	best := -1
 	for _, d := range pl.drivers {
-		if d.car.Class.Capacity < pl.groupBoxes(o) { continue }
+		if d.car.Class.Capacity < pl.groupBoxes(o) {
+			continue
+		}
 		steps := pl.dm(c, d.car.Class).steps[pl.idx(k)]
-		if steps >= 0 && (best < 0 || steps < best) { best = steps }
+		if steps >= 0 && (best < 0 || steps < best) {
+			best = steps
+		}
 	}
 	// Missing capacity is a purchasing decision, not evidence of low pay.
-	if best < 0 { return true }
+	if best < 0 {
+		return true
+	}
 	cost := ceilDiv(e.MonthlyCostEstimate*max(1, best), max(1, len(pl.drivers)*pl.w.TicksPerMonth()))
 	return o.Reward+o.Penalty >= cost
 }
@@ -1852,14 +1984,18 @@ func (pl *pilot) reserveCash(extraMonthly int) int {
 		reserve = max(reserve, int(math.Ceil(1.5*float64(e.MonthlyCostEstimate+extraMonthly))))
 	}
 	for _, contract := range pl.w.Contracts {
-		if !contract.Settled { reserve += contract.Penalty }
+		if !contract.Settled {
+			reserve += contract.Penalty
+		}
 	}
 	return reserve
 }
 
 func (pl *pilot) affordCar(class string, price int) bool {
 	extra, valid := pl.w.NewCarMonthlyCost(class)
-	if !valid { return false }
+	if !valid {
+		return false
+	}
 	return pl.w.Ledger.Money-price >= pl.reserveCash(extra)
 }
 
@@ -1868,19 +2004,29 @@ func (pl *pilot) affordCar(class string, price int) bool {
 // before the next bill can turn a temporary demand dip into bankruptcy.
 func (pl *pilot) manageEconomy() {
 	for _, d := range pl.drivers {
-		if len(d.base) > 0 || d.car.Load() > 0 { d.lastWork = pl.w.Tick }
+		if len(d.base) > 0 || d.car.Load() > 0 {
+			d.lastWork = pl.w.Tick
+		}
 	}
 	if e := pl.economy; e != nil && e.MonthlyCostEstimate > 0 {
 		for _, d := range append([]*driver(nil), pl.drivers...) {
-			if len(pl.w.Cars) <= 1 || len(d.base) > 0 || d.car.Load() > 0 { continue }
+			if len(pl.w.Cars) <= 1 || len(d.base) > 0 || d.car.Load() > 0 {
+				continue
+			}
 			excess := len(pl.w.Cars) > pl.w.TargetActive()+pl.tune.fleetSlack &&
 				pl.w.Tick-d.lastWork >= int64(max(1, pl.w.TicksPerMonth()/4))
-			if !excess && pl.w.Ledger.Money >= pl.reserveCash(0) { continue }
-			if _, _, err := pl.w.SellCar(d.car.ID); err == nil { pl.sync() }
+			if !excess && pl.w.Ledger.Money >= pl.reserveCash(0) {
+				continue
+			}
+			if _, _, err := pl.w.SellCar(d.car.ID); err == nil {
+				pl.sync()
+			}
 		}
 	}
 	for _, tier := range pl.w.Tiers() {
-		if tier.Applied { continue }
+		if tier.Applied {
+			continue
+		}
 		if tier.Eligible && pl.w.Ledger.Money-tier.LicensePrice >= pl.reserveCash(0) {
 			if pl.w.BuyTier() == nil {
 				pl.dmCache = map[dmKey]*dmap{}
@@ -1892,18 +2038,29 @@ func (pl *pilot) manageEconomy() {
 }
 
 func (pl *pilot) declinePending() {
-	if !pl.w.Unlocked(engine.MechDecline) { return }
-	pending := 0
-	for _, o := range pl.w.OpenOrders() {
-		if o.State == engine.OrderPending { pending++ }
+	if !pl.w.Unlocked(engine.MechDecline) {
+		return
 	}
-	for _, o := range pl.w.OpenOrders() {
-		if o.State != engine.OrderPending { continue }
+	pending := 0
+	for _, o := range pl.openOrders() {
+		if o.State == engine.OrderPending {
+			pending++
+		}
+	}
+	for _, o := range pl.openOrders() {
+		if o.State != engine.OrderPending {
+			continue
+		}
 		// Preserve room for orders a currently charging/busy fleet can still
 		// serve. Capacity pressure is a reason to decline only after the buy
 		// and insertion passes have both failed.
 		old := pl.w.Tick-o.CreatedTick >= int64(max(2, horizon/4))
-		if !pl.worthServing(o) || o.Expired(pl.w.Tick) ||
+		// An order the assignment pass just failed to place and that is a dozen
+		// ticks from its deadline cannot be saved by waiting. Declining it now keeps
+		// the outcome in the window (rush hour or not) that raised it, instead of
+		// whenever the old-order rule happens to notice.
+		hopeless := o.DeadlineTick-pl.w.Tick <= hopelessTicks
+		if !pl.worthServing(o) || pl.infeasible(o) || o.Expired(pl.w.Tick) || hopeless ||
 			(old && (pending > max(1, len(pl.drivers)) || o.DeadlineTick-pl.w.Tick <= int64(legSlack+2))) {
 			_ = pl.w.DeclineOrder(o.ID)
 		}
@@ -1912,48 +2069,94 @@ func (pl *pilot) declinePending() {
 
 func (pl *pilot) acceptContracts() {
 	month := int64(pl.w.TicksPerMonth())
-	if month <= 0 || pl.w.Tick < month { return }
+	if month <= 0 || pl.w.Tick < month {
+		return
+	}
+	currentMonth := pl.w.MonthForTick(pl.w.Tick)
+	if pl.contractMonth == currentMonth {
+		return
+	}
+	pl.contractMonth = currentMonth
 	for _, offer := range pl.w.ContractOffers() {
 		accepted := false
 		for _, c := range pl.w.Contracts {
-			if c.ID == offer.ID || (!c.Settled && c.EndTick > pl.w.Tick) { accepted = true; break }
+			if c.ID == offer.ID || (!c.Settled && c.EndTick > pl.w.Tick) {
+				accepted = true
+				break
+			}
 		}
-		if accepted || pl.w.Ledger.Money-offer.Penalty < pl.reserveCash(0) { continue }
+		if accepted || pl.w.Ledger.Money-offer.Penalty < pl.reserveCash(0) {
+			continue
+		}
 		observed, delivered, onTime, failures := 0, 0, 0, 0
 		for _, o := range pl.w.Orders {
-			if o.CreatedTick < pl.w.Tick-month || !o.State.Terminal() { continue }
-			if offer.Kind == engine.ContractDistrictVolume && pl.w.CustomerDistrict(o.CustomerID) != offer.District { continue }
-			if offer.Kind == engine.ContractKitchenExclusive && o.KitchenID != offer.KitchenID { continue }
+			if o.CreatedTick < pl.w.Tick-month || !o.State.Terminal() {
+				continue
+			}
+			if offer.Kind == engine.ContractDistrictVolume && pl.w.CustomerDistrict(o.CustomerID) != offer.District {
+				continue
+			}
+			if offer.Kind == engine.ContractKitchenExclusive && o.KitchenID != offer.KitchenID {
+				continue
+			}
 			observed++
 			if o.State == engine.OrderDone {
 				delivered++
-				if !o.Late { onTime++ }
+				if !o.Late {
+					onTime++
+				}
 			} else if o.State != engine.OrderDeclined || offer.Kind == engine.ContractKitchenExclusive {
 				failures++
 			}
 		}
-		if observed < 3 { continue }
+		if observed < 3 {
+			continue
+		}
 		feasible := false
 		switch offer.Kind {
 		case engine.ContractDistrictVolume:
-			estimate := int64(delivered)*(offer.EndTick-pl.w.Tick)*3/(month*4)
+			estimate := int64(delivered) * (offer.EndTick - pl.w.Tick) * 3 / (month * 4)
 			feasible = estimate >= int64(offer.Target)
 		case engine.ContractKitchenExclusive:
-			feasible = failures == 0 && float64(onTime)/float64(observed) >= offer.MinOnTimeRate+0.05
+			feasible = failures == 0 && float64(onTime)/float64(observed) >= min(1.0, offer.MinOnTimeRate+0.05)
 		case engine.ContractZeroExpiry:
 			feasible = failures == 0 && onTime == delivered && offer.Target <= int(month/2)
 		}
-		if !feasible { continue }
+		if !feasible {
+			continue
+		}
 		// Do not sign through a known interruption or an already infeasible
 		// promise, even when the trailing service record looks excellent.
 		for _, d := range pl.drivers {
-			if _, _, _, good := pl.tourOK(d.car, d.base, nil); !good { feasible = false }
+			if _, _, _, good := pl.tourOK(d.car, d.base, nil); !good {
+				feasible = false
+			}
+		}
+		for _, o := range pl.openOrders() {
+			if o.State != engine.OrderPending {
+				continue
+			}
+			servable := false
+			for _, d := range pl.drivers {
+				if _, _, _, _, good := pl.insertion(d, o, pl.deadlineAfterAssign(o, d.car.Pos)); good {
+					servable = true
+					break
+				}
+			}
+			if !servable {
+				feasible = false
+				break
+			}
 		}
 		for _, shock := range pl.shocks {
 			if shock.StartTick < offer.EndTick && shock.EndTick > pl.w.Tick &&
-				(shock.Kind == engine.DisruptionStrike || shock.Kind == engine.DisruptionOutage) { feasible = false }
+				(shock.Kind == engine.DisruptionStrike || shock.Kind == engine.DisruptionOutage) {
+				feasible = false
+			}
 		}
-		if feasible { _ = pl.w.AcceptContract(offer.ID) }
+		if feasible {
+			_ = pl.w.AcceptContract(offer.ID)
+		}
 	}
 }
 
@@ -1967,16 +2170,39 @@ func (pl *pilot) precharge(d *driver) {
 		return
 	}
 	ticks := ceilDiv(car.Class.MaxBattery-car.Battery, pl.rateAt(car.Pos))
-	if pl.chargeDelay(car.Pos, pl.w.Tick, ticks) > 0 { return }
+	if pl.chargeDelay(car.Pos, pl.w.Tick, ticks) > 0 {
+		return
+	}
 	st := pl.startOf(car)
 	st.t += int64(ticks)
 	st.batt = st.maxBatt
 	_, eta, ok := pl.expand(st, d.base, true)
-	if !ok { return }
+	if !ok {
+		return
+	}
 	for i, s := range d.base {
 		if s.kind == skDropoff {
-			if o, found := pl.w.Order(s.order); found && eta[i] > o.DeadlineTick { return }
+			if o, found := pl.order(s.order); found && eta[i] > o.DeadlineTick {
+				return
+			}
 		}
 	}
 	d.commit = &stop{kind: skCharge, pos: car.Pos, chargeTo: car.Class.MaxBattery}
+}
+
+func (pl *pilot) infeasible(o *engine.Order) bool {
+	boxes := pl.groupBoxes(o)
+	for _, d := range pl.drivers {
+		if d.car.Class.Capacity >= boxes {
+			// A road closure or peak ban can clear before the promise, so
+			// insufficient current routing is handled by the deadline guard.
+			return false
+		}
+	}
+	for _, class := range pl.w.CarClassCatalog() {
+		if class.Unlocked && class.Capacity >= boxes && pl.affordCar(class.Class, class.Price) {
+			return false
+		}
+	}
+	return true
 }

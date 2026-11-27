@@ -30,8 +30,10 @@ import (
 // snapshotFrom converts a full session snapshot.
 func disruptionFrom(d engine.Disruption) *model.Disruption {
 	tiles := make([]*model.Position, 0, len(d.Tiles))
-	for _, p := range d.Tiles { tiles = append(tiles, &model.Position{X:p.X,Y:p.Y}) }
-	return &model.Disruption{ID:d.ID,Kind:string(d.Kind),AnnounceTick:int(d.AnnounceTick),StartTick:int(d.StartTick),EndTick:int(d.EndTick),Tiles:tiles,District:d.District,KitchenID:d.KitchenID}
+	for _, p := range d.Tiles {
+		tiles = append(tiles, &model.Position{X: p.X, Y: p.Y})
+	}
+	return &model.Disruption{ID: d.ID, Kind: string(d.Kind), AnnounceTick: int(d.AnnounceTick), StartTick: int(d.StartTick), EndTick: int(d.EndTick), Tiles: tiles, District: d.District, KitchenID: d.KitchenID}
 }
 
 func snapshotFrom(s session.Snapshot) *model.Snapshot {
@@ -72,7 +74,6 @@ func snapshotFrom(s session.Snapshot) *model.Snapshot {
 		Pressure:            s.Pressure,
 		Tiers:               make([]*model.TierView, 0, len(s.Tiers)),
 		Events:              make([]*model.EventView, 0, len(s.Events)),
-		Closures:            make([]*model.ClosureView, 0, len(s.Closures)),
 	}
 	for _, license := range s.Licenses {
 		out.Licenses = append(out.Licenses, model.License(strings.ToUpper(license)))
@@ -155,22 +156,55 @@ func snapshotFrom(s session.Snapshot) *model.Snapshot {
 	for _, e := range s.Events {
 		out.Events = append(out.Events, eventFrom(e))
 	}
-	for _, cl := range s.Closures {
-		out.Closures = append(out.Closures, closureFrom(cl))
-	}
 
- out.Forecast = make([]*model.Disruption, 0, len(s.Forecast))
- out.ActiveDisruptions = make([]*model.Disruption, 0, len(s.ActiveDisruptions))
- for _, d := range s.Forecast { out.Forecast = append(out.Forecast, disruptionFrom(d)) }
- for _, d := range s.ActiveDisruptions { out.ActiveDisruptions = append(out.ActiveDisruptions, disruptionFrom(d)) }
- out.ContractOffers = make([]*model.ContractOffer, 0, len(s.ContractOffers))
- for _, c := range s.ContractOffers { out.ContractOffers = append(out.ContractOffers, &model.ContractOffer{ID: c.ID, Kind: string(c.Kind), Month: c.Month, StartTick: int(c.StartTick), EndTick: int(c.EndTick), OfferUntilTick: int(c.OfferUntilTick), District: c.District, KitchenID: c.KitchenID, Target: c.Target, MinOnTimeRate: c.MinOnTimeRate, Bonus: c.Bonus, Penalty: c.Penalty, PenaltyEach: c.PenaltyEach}) }
- out.ActiveContracts = make([]*model.Contract, 0, len(s.ActiveContracts))
- for _, c := range s.ActiveContracts { out.ActiveContracts = append(out.ActiveContracts, &model.Contract{ID: c.ID, Kind: string(c.Kind), Month: c.Month, StartTick: int(c.StartTick), EndTick: int(c.EndTick), OfferUntilTick: int(c.OfferUntilTick), District: c.District, KitchenID: c.KitchenID, Target: c.Target, MinOnTimeRate: c.MinOnTimeRate, Bonus: c.Bonus, Penalty: c.Penalty, PenaltyEach: c.PenaltyEach, AcceptedTick: int(c.AcceptedTick), Delivered: c.Delivered, OnTime: c.OnTime, Outcomes: c.Outcomes, Failures: c.Failures, Settled: c.Settled, Succeeded: c.Succeeded, SettledTick: int(c.SettledTick)}) }
- out.ContractHistory = make([]*model.Contract, 0, len(s.ContractHistory))
- for _, c := range s.ContractHistory { out.ContractHistory = append(out.ContractHistory, &model.Contract{ID: c.ID, Kind: string(c.Kind), Month: c.Month, StartTick: int(c.StartTick), EndTick: int(c.EndTick), OfferUntilTick: int(c.OfferUntilTick), District: c.District, KitchenID: c.KitchenID, Target: c.Target, MinOnTimeRate: c.MinOnTimeRate, Bonus: c.Bonus, Penalty: c.Penalty, PenaltyEach: c.PenaltyEach, AcceptedTick: int(c.AcceptedTick), Delivered: c.Delivered, OnTime: c.OnTime, Outcomes: c.Outcomes, Failures: c.Failures, Settled: c.Settled, Succeeded: c.Succeeded, SettledTick: int(c.SettledTick)}) }
- out.Builds = make([]*model.Build, 0, len(s.Builds))
- for _, b := range s.Builds { out.Builds = append(out.Builds, &model.Build{Kind:string(b.Kind), X:b.Pos.X, Y:b.Pos.Y, Tick:int(b.Tick), ID:b.ID, Capacity:b.Capacity, Rate:b.Rate, PricePerTick:b.PricePerTick}) }
+	out.Infrastructure = &model.InfrastructureView{Prices: &model.InfrastructurePrices{}, Limits: &model.InfrastructureLimits{}, AllowedKinds: []model.BuildKind{}}
+	for _, v := range s.Infrastructure {
+		if v.Kind == engine.BuildRoad {
+			out.Infrastructure.Enabled = v.Enabled
+		}
+		if v.Enabled && v.Unlocked {
+			out.Infrastructure.AllowedKinds = append(out.Infrastructure.AllowedKinds, model.BuildKind(strings.ToUpper(string(v.Kind))))
+		}
+		switch v.Kind {
+		case engine.BuildCharger:
+			out.Infrastructure.Prices.Charger = v.Price
+			out.Infrastructure.Limits.Chargers = v.Limit
+		case engine.BuildRoad:
+			out.Infrastructure.Prices.RoadGround = v.Price
+			out.Infrastructure.Prices.RoadDemolish = v.DemolishPrice
+		case engine.BuildBridge:
+			out.Infrastructure.Prices.Bridge = v.Price
+		case engine.BuildDepot:
+			out.Infrastructure.Prices.Depot = v.Price
+		case engine.BuildChargingHub:
+			out.Infrastructure.Prices.ChargingHub = v.Price
+			out.Infrastructure.Limits.HubLevels = v.Limit
+		}
+	}
+	out.Forecast = make([]*model.Disruption, 0, len(s.Forecast))
+	out.ActiveDisruptions = make([]*model.Disruption, 0, len(s.ActiveDisruptions))
+	for _, d := range s.Forecast {
+		out.Forecast = append(out.Forecast, disruptionFrom(d))
+	}
+	for _, d := range s.ActiveDisruptions {
+		out.ActiveDisruptions = append(out.ActiveDisruptions, disruptionFrom(d))
+	}
+	out.ContractOffers = make([]*model.ContractOffer, 0, len(s.ContractOffers))
+	for _, c := range s.ContractOffers {
+		out.ContractOffers = append(out.ContractOffers, &model.ContractOffer{ID: c.ID, Kind: string(c.Kind), Month: c.Month, StartTick: int(c.StartTick), EndTick: int(c.EndTick), OfferUntilTick: int(c.OfferUntilTick), District: c.District, KitchenID: c.KitchenID, Target: c.Target, MinOnTimeRate: c.MinOnTimeRate, Bonus: c.Bonus, Penalty: c.Penalty, PenaltyEach: c.PenaltyEach})
+	}
+	out.ActiveContracts = make([]*model.Contract, 0, len(s.ActiveContracts))
+	for _, c := range s.ActiveContracts {
+		out.ActiveContracts = append(out.ActiveContracts, &model.Contract{ID: c.ID, Kind: string(c.Kind), Month: c.Month, StartTick: int(c.StartTick), EndTick: int(c.EndTick), OfferUntilTick: int(c.OfferUntilTick), District: c.District, KitchenID: c.KitchenID, Target: c.Target, MinOnTimeRate: c.MinOnTimeRate, Bonus: c.Bonus, Penalty: c.Penalty, PenaltyEach: c.PenaltyEach, AcceptedTick: int(c.AcceptedTick), Delivered: c.Delivered, OnTime: c.OnTime, Outcomes: c.Outcomes, Failures: c.Failures, Settled: c.Settled, Succeeded: c.Succeeded, SettledTick: int(c.SettledTick)})
+	}
+	out.ContractHistory = make([]*model.Contract, 0, len(s.ContractHistory))
+	for _, c := range s.ContractHistory {
+		out.ContractHistory = append(out.ContractHistory, &model.Contract{ID: c.ID, Kind: string(c.Kind), Month: c.Month, StartTick: int(c.StartTick), EndTick: int(c.EndTick), OfferUntilTick: int(c.OfferUntilTick), District: c.District, KitchenID: c.KitchenID, Target: c.Target, MinOnTimeRate: c.MinOnTimeRate, Bonus: c.Bonus, Penalty: c.Penalty, PenaltyEach: c.PenaltyEach, AcceptedTick: int(c.AcceptedTick), Delivered: c.Delivered, OnTime: c.OnTime, Outcomes: c.Outcomes, Failures: c.Failures, Settled: c.Settled, Succeeded: c.Succeeded, SettledTick: int(c.SettledTick)})
+	}
+	out.Builds = make([]*model.Build, 0, len(s.Builds))
+	for _, b := range s.Builds {
+		out.Builds = append(out.Builds, &model.Build{Kind: model.BuildKind(strings.ToUpper(string(b.Kind))), X: b.Pos.X, Y: b.Pos.Y, Tick: int(b.Tick), ID: b.ID, Capacity: b.Capacity, Rate: b.Rate, PricePerTick: b.PricePerTick})
+	}
 	return out
 }
 
@@ -216,11 +250,9 @@ func cityFrom(c session.CityView) *model.CityView {
 		Depots:      pointsFrom(c.Depots),
 		Chargers:    pointsFrom(c.Chargers),
 		Charging: &model.ChargingView{
-			DepotRate:            c.Charging.DepotRate,
-			ChargerRate:          c.Charging.ChargerRate,
-			ChargerPricePerTick:  c.Charging.ChargerPricePerTick,
-			ChargerPurchasePrice: c.Charging.ChargerPurchasePrice,
-			MaxPurchasedChargers: c.Charging.MaxPurchasedChargers,
+			DepotRate:           c.Charging.DepotRate,
+			ChargerRate:         c.Charging.ChargerRate,
+			ChargerPricePerTick: c.Charging.ChargerPricePerTick,
 		},
 	}
 }

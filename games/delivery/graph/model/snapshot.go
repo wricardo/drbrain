@@ -2,79 +2,6 @@ package model
 
 import "time"
 
-type BuildQuote struct {
-	Price int
-	Valid bool
-	Reason string
-}
-
-type Position struct {
-	X int
-	Y int
-}
-
-type Build struct {
-	Kind string
-	X int
-	Y int
-	Tick int
-	ID string
-	Capacity int
-	Rate int
-	PricePerTick *int
-}
-
-type Disruption struct {
-	ID string
-	Kind string
-	AnnounceTick int
-	StartTick int
-	EndTick int
-	Tiles []*Position
-	District string
-	KitchenID string
-}
-
-type ContractOffer struct {
-	ID string
-	Kind string
-	Month int
-	StartTick int
-	EndTick int
-	OfferUntilTick int
-	District string
-	KitchenID string
-	Target int
-	MinOnTimeRate float64
-	Bonus int
-	Penalty int
-	PenaltyEach int
-}
-
-type Contract struct {
-	ID string
-	Kind string
-	Month int
-	StartTick int
-	EndTick int
-	OfferUntilTick int
-	District string
-	KitchenID string
-	Target int
-	MinOnTimeRate float64
-	Bonus int
-	Penalty int
-	PenaltyEach int
-	AcceptedTick int
-	Delivered int
-	OnTime int
-	Outcomes int
-	Failures int
-	Settled bool
-	Succeeded bool
-	SettledTick int
-}
-
 // Snapshot is one session's full client view at a tick.
 //
 // Hand-written rather than generated because orders and openOrders carry
@@ -85,14 +12,15 @@ type Contract struct {
 // Keep the exported fields in sync with schema.graphqls: gqlgen binds them by
 // name, so a schema field without a matching field here fails generation.
 type Snapshot struct {
-	Forecast []*Disruption
+	Infrastructure    *InfrastructureView
+	Forecast          []*Disruption
 	ActiveDisruptions []*Disruption
-	ContractOffers []*ContractOffer
-	ActiveContracts []*Contract
-	ContractHistory []*Contract
-	Builds []*Build
-	ID        string
-	CreatedAt time.Time
+	ContractOffers    []*ContractOffer
+	ActiveContracts   []*Contract
+	ContractHistory   []*Contract
+	Builds            []*Build
+	ID                string
+	CreatedAt         time.Time
 	// DisplayName is the player's name for this save; empty falls back to the
 	// city name.
 	DisplayName   string
@@ -151,7 +79,4 @@ type Snapshot struct {
 	Events []*EventView
 	// EventCapacity is how many events the feed can retain.
 	EventCapacity int
-
-	// Closures are the street works live right now.
-	Closures []*ClosureView
 }

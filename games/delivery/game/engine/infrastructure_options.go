@@ -63,7 +63,7 @@ func (w *World) InfrastructureOptions() []InfrastructureOption {
 	options := []InfrastructureOption{
 		{Kind: BuildCharger, BasePrice: cfg.Prices.Charger, Enabled: cfg.Limits.Chargers > 0,
 			Unlocked: w.Unlocked(MechChargingPurchase) || cfg.Enabled && unlocked,
-			Limited: true, Limit: cfg.Limits.Chargers},
+			Limited:  true, Limit: cfg.Limits.Chargers},
 		{Kind: BuildRoad, BasePrice: cfg.Prices.RoadGround, BaseDemolishPrice: cfg.Prices.RoadDemolish, Enabled: cfg.Enabled, Unlocked: unlocked},
 		{Kind: BuildBridge, BasePrice: cfg.Prices.Bridge, Enabled: cfg.Enabled, Unlocked: unlocked},
 		{Kind: BuildDepot, BasePrice: cfg.Prices.Depot, Enabled: cfg.Enabled, Unlocked: unlocked},

@@ -68,7 +68,7 @@ func TestShippedOrderLadderKeepsVehiclesRelevant(t *testing.T) {
 }
 
 // TestShippedCityDemandFollowsPopulation guards queue depth on the shipped map:
-// it follows the scheduled city population, not the player's fleet. A constant
+// it follows the city's visible population, not the player's fleet. A constant
 // pressure curve isolates the population anchor from tier and time growth.
 func TestShippedCityDemandFollowsPopulation(t *testing.T) {
 	city, cfg := shippedCity(t)
@@ -77,36 +77,29 @@ func TestShippedCityDemandFollowsPopulation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The downtown starts with two sites; the early tiers add three
-	// more, the harbour adds two, and the hills add two.
-	if got := w.TargetActive(); got != 1 {
-		t.Fatalf("initial target = %d, want 1 from two downtown customers at 0.6", got)
-	}
-	wantCustomers := []struct {
-		tick int64
-		next int
-	}{
-		{180, 3},   // Corner Cafe
-		{420, 5},   // harbour reveal: Dockside + Lighthouse
-		{720, 6},   // Market Flats in the harbour
-		{1200, 9},  // hills reveal + Office Block
-		{1680, 10}, // Ridge House
-		{2400, 11}, // Night Flat
-	}
-	for _, step := range wantCustomers {
-		w.Tick = step.tick
-		applyDueTiers(w)
-		visible := 0
+	visible := func() int {
+		n := 0
 		for _, cu := range w.City.Customers {
 			if !w.City.IsHidden(cu.Pos) {
-				visible++
+				n++
 			}
 		}
-		if visible != step.next {
-			t.Fatalf("visible customers after tick %d = %d, want %d", step.tick, visible, step.next)
-		}
+		return n
 	}
-	if got := w.TargetActive(); got != 7 {
-		t.Fatalf("late-game target = %d, want 7 from eleven customers at 0.6", got)
+	if got := w.TargetActive(); got != 1 {
+		t.Fatalf("initial target = %d, want 1 from two old-town customers at 0.6", got)
+	}
+	// Customers visible once tier i has applied: the tutorial's two, then each
+	// district's regulars. Tier 10 reveals nothing new.
+	want := []int{2, 4, 7, 10, 12, 15, 18, 20, 22, 25, 25}
+	for i, n := range want {
+		if i > 0 {
+			if err := w.applyTier(i, tierApplyOpts{forced: true, quiet: true}); err != nil {
+				t.Fatalf("tier %d: %v", i, err)
+			}
+		}
+		if got := visible(); got != n {
+			t.Fatalf("visible customers after tier %d = %d, want %d", i, got, n)
+		}
 	}
 }

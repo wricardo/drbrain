@@ -91,8 +91,8 @@ it('uses server-allowed kinds, including charger-only cities with network buildi
 	const infrastructure = { ...snap.infrastructure, enabled: false, allowedKinds: [] };
 	const view = render(BuildToolbar, { snap: { ...snap, infrastructure }, onBuild });
 	expect(screen.getByText('Infrastructure building is not unlocked in this city.')).toBeTruthy();
-	expect(screen.queryByRole('button', { name: 'Road', exact: true })).toBeNull();
+	expect(screen.queryByRole('button', { name: /^Road$/ })).toBeNull();
 	await view.rerender({ snap: { ...snap, infrastructure: { ...infrastructure, allowedKinds: ['CHARGER'] } }, onBuild });
-	expect(screen.getByRole('button', { name: 'Charger', exact: true })).toBeTruthy();
-	expect(screen.queryByRole('button', { name: 'Road', exact: true })).toBeNull();
+	expect(screen.getByRole('button', { name: /^Charger$/ })).toBeTruthy();
+	expect(screen.queryByRole('button', { name: /^Road$/ })).toBeNull();
 });

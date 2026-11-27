@@ -52,7 +52,7 @@ func newOwnershipServer(t *testing.T) (*httptest.Server, *session.Manager, *acco
 
 func deliveryCityPath(t *testing.T) string {
 	t.Helper()
-	city, err := filepath.Abs(filepath.Join("..", "maps", "city.json"))
+	city, err := filepath.Abs(filepath.Join("..", "testdata", "maps", "city.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

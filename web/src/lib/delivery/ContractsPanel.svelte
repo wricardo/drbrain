@@ -9,8 +9,10 @@
 	} = $props();
 	let pending = $state<string | null>(null);
 	let error = $state<string | null>(null);
-	async function accept(id: string) {
-		if (!onAccept || disabled || pending) return;
+	async function accept(offer: ContractOffer) {
+		// The offer window is half-open: [startTick, offerUntilTick), matching the engine's `Tick >= OfferUntilTick` rejection.
+		if (!onAccept || disabled || pending || tick >= offer.offerUntilTick) return;
+		const id = offer.id;
 		pending = id;
 		error = null;
 		try { await onAccept(id); }
@@ -31,7 +33,7 @@
 						<h4 class="font-semibold text-body">{contractTitle(offer)}</h4>
 						<p class="text-muted">{contractTerms(offer)}</p>
 						<p class="text-muted">Window t{offer.startTick}–{offer.endTick} · {tick < offer.offerUntilTick ? `Accept within ${offer.offerUntilTick - tick} ticks` : 'Offer expired'}</p>
-						{#if onAccept}<Button disabled={disabled || pending !== null || tick >= offer.offerUntilTick} onclick={() => accept(offer.id)}>{pending === offer.id ? 'Accepting…' : 'Accept contract'}</Button>{/if}
+						{#if onAccept}<Button disabled={disabled || pending !== null || tick >= offer.offerUntilTick} onclick={() => accept(offer)}>{pending === offer.id ? 'Accepting…' : 'Accept contract'}</Button>{/if}
 					</li>
 				{/each}
 			</ul>

@@ -146,6 +146,7 @@
 			<EmptyState title="No matching runs yet" description="Try another city, mode or seed, or include unfinished runs."><Button href="/delivery" variant="secondary">Start a run</Button></EmptyState>
 		{:else}
 			<p class="text-sm text-[var(--db-muted)]" role="status">{rows.length} {rows.length === 1 ? 'run' : 'runs'} · Highest score first. Ties are ordered by creation time, then session ID. Saved results can lag behind a live run.</p>
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex (A labelled scroll region must be keyboard-focusable.) -->
 			<div class="db-panel overflow-x-auto" role="region" aria-label="Leaderboard results, scroll for all columns" tabindex="0">
 				<table class="w-full text-left text-sm">
 					<caption class="sr-only">Delivery runs ranked by score for the selected city, mode and seed</caption>

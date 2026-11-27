@@ -119,6 +119,43 @@ func Execute(ctx context.Context, c *Client, s *Snapshot, p Plan, spots []BuildO
 		}
 	}
 
+	// Declines precede releases and assignments: a declined order is terminal,
+	// so its car is free for this turn's work. One call settles a batch's whole
+	// uncollected group, so siblings are collapsed like unassign below.
+	declined := map[string]bool{}
+	for _, id := range p.Decline {
+		o := s.OrderByID(id)
+		key := id
+		owner := ""
+		if o != nil {
+			owner = o.AssignedCar
+			if o.BatchID != nil {
+				key = "batch:" + *o.BatchID
+			}
+		}
+		if declined[key] {
+			continue
+		}
+		declined[key] = true
+		action := "decline " + id
+		if o == nil {
+			out = append(out, Result{Action: action, Detail: "the order is no longer open"})
+			continue
+		}
+		if o.State == "PICKED_UP" {
+			out = append(out, Result{Action: action, Detail: "boxes are already in " + o.AssignedCar + "'s hold"})
+			continue
+		}
+		detail := "no fine, satisfaction penalty, releases its car"
+		if owner != "" {
+			detail = fmt.Sprintf("%s, releases %s", detail, owner)
+		}
+		if do(action, c.DeclineOrder(ctx, id), detail) {
+			changed[owner] = true
+			s = refresh(ctx, c, s)
+		}
+	}
+
 	released := map[string]bool{}
 	for _, id := range p.Unassign {
 		o := s.OrderByID(id)
@@ -219,6 +256,32 @@ func Execute(ctx context.Context, c *Client, s *Snapshot, p Plan, spots []BuildO
 			changed[carID] = true
 		}
 		s = refresh(ctx, c, s)
+	}
+
+	for _, id := range p.WinBack {
+		name := id
+		if c := s.CustomerByID(id); c != nil {
+			name = c.Name
+		}
+		if do("win back "+name, c.WinBackCustomer(ctx, id), "") {
+			s = refresh(ctx, c, s)
+		}
+	}
+
+	for _, id := range p.AcceptContract {
+		label := id
+		if o := s.OfferByID(id); o != nil {
+			label = fmt.Sprintf("%s %s %q target %d", o.Kind, o.ID, o.District, o.Target)
+		}
+		if do("accept contract "+label, c.AcceptContract(ctx, id), "") {
+			s = refresh(ctx, c, s)
+		}
+	}
+
+	if p.Retire {
+		if do("retire", c.Retire(ctx), "the run ends and the final score is banked") {
+			s = refresh(ctx, c, s)
+		}
 	}
 	return out, s, changed
 }

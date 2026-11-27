@@ -9,7 +9,6 @@ const (
 	placedChargerPrefix = "ch_p"
 )
 
-
 // installCharger writes the charger tile and entity, the same two steps the
 // add_charger growth effect performs.
 func (w *World) installCharger(cfg ChargerConfig) (Charger, error) {

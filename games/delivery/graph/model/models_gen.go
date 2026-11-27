@@ -29,6 +29,24 @@ type BatchView struct {
 	Bonus int `json:"bonus"`
 }
 
+type Build struct {
+	Kind         BuildKind `json:"kind"`
+	X            int       `json:"x"`
+	Y            int       `json:"y"`
+	Tick         int       `json:"tick"`
+	ID           string    `json:"id"`
+	Capacity     int       `json:"capacity"`
+	Rate         int       `json:"rate"`
+	PricePerTick *int      `json:"pricePerTick,omitempty"`
+}
+
+// The full client view of a session at one tick.
+type BuildQuote struct {
+	Price  int    `json:"price"`
+	Valid  bool   `json:"valid"`
+	Reason string `json:"reason"`
+}
+
 // The daily demand cycle, available only while the calendar mechanic is unlocked.
 type CalendarView struct {
 	// Zero-based day index, derived from the current tick and calendar.day_ticks.
@@ -203,10 +221,6 @@ type ChargingView struct {
 	ChargerRate int `json:"chargerRate"`
 	// Default dollars for one full tick at a standalone charger. Zero is free.
 	ChargerPricePerTick int `json:"chargerPricePerTick"`
-	// Dollars buyCharger charges to place one charger. Zero is free.
-	ChargerPurchasePrice int `json:"chargerPurchasePrice"`
-	// How many chargers may be bought in this city. Zero disables buying.
-	MaxPurchasedChargers int `json:"maxPurchasedChargers"`
 }
 
 // One entry in the city catalogue: a published city or the caller's own draft.
@@ -309,6 +323,46 @@ type ClosureView struct {
 	MaxY int `json:"maxY"`
 }
 
+type Contract struct {
+	ID             string  `json:"id"`
+	Kind           string  `json:"kind"`
+	Month          int     `json:"month"`
+	StartTick      int     `json:"startTick"`
+	EndTick        int     `json:"endTick"`
+	OfferUntilTick int     `json:"offerUntilTick"`
+	District       string  `json:"district"`
+	KitchenID      string  `json:"kitchenID"`
+	Target         int     `json:"target"`
+	MinOnTimeRate  float64 `json:"minOnTimeRate"`
+	Bonus          int     `json:"bonus"`
+	Penalty        int     `json:"penalty"`
+	PenaltyEach    int     `json:"penaltyEach"`
+	AcceptedTick   int     `json:"acceptedTick"`
+	Delivered      int     `json:"delivered"`
+	OnTime         int     `json:"onTime"`
+	Outcomes       int     `json:"outcomes"`
+	Failures       int     `json:"failures"`
+	Settled        bool    `json:"settled"`
+	Succeeded      bool    `json:"succeeded"`
+	SettledTick    int     `json:"settledTick"`
+}
+
+type ContractOffer struct {
+	ID             string  `json:"id"`
+	Kind           string  `json:"kind"`
+	Month          int     `json:"month"`
+	StartTick      int     `json:"startTick"`
+	EndTick        int     `json:"endTick"`
+	OfferUntilTick int     `json:"offerUntilTick"`
+	District       string  `json:"district"`
+	KitchenID      string  `json:"kitchenID"`
+	Target         int     `json:"target"`
+	MinOnTimeRate  float64 `json:"minOnTimeRate"`
+	Bonus          int     `json:"bonus"`
+	Penalty        int     `json:"penalty"`
+	PenaltyEach    int     `json:"penaltyEach"`
+}
+
 // The result of createSession. The ownerToken is returned only here and never by a
 // query, a list or a subscription: it is the credential that lets this browser
 // change the session (and attach it to an account later), while the session id
@@ -346,6 +400,17 @@ type DispatchRule struct {
 	AssignedThisMonth int `json:"assignedThisMonth"`
 	// Successful declines by this rule in the current month.
 	DeclinedThisMonth int `json:"declinedThisMonth"`
+}
+
+type Disruption struct {
+	ID           string      `json:"id"`
+	Kind         string      `json:"kind"`
+	AnnounceTick int         `json:"announceTick"`
+	StartTick    int         `json:"startTick"`
+	EndTick      int         `json:"endTick"`
+	Tiles        []*Position `json:"tiles"`
+	District     string      `json:"district"`
+	KitchenID    string      `json:"kitchenID"`
 }
 
 // Rolling service quality for one district; pay is independent of global reputation.
@@ -425,12 +490,58 @@ type Health struct {
 	Status string `json:"status"`
 }
 
+type InfrastructureLimits struct {
+	Chargers  int `json:"chargers"`
+	HubLevels int `json:"hubLevels"`
+}
+
+type InfrastructurePrices struct {
+	Charger      int `json:"charger"`
+	RoadGround   int `json:"roadGround"`
+	RoadDemolish int `json:"roadDemolish"`
+	Bridge       int `json:"bridge"`
+	Depot        int `json:"depot"`
+	ChargingHub  int `json:"chargingHub"`
+}
+
+type InfrastructureView struct {
+	Enabled      bool                  `json:"enabled"`
+	Prices       *InfrastructurePrices `json:"prices"`
+	Limits       *InfrastructureLimits `json:"limits"`
+	AllowedKinds []BuildKind           `json:"allowedKinds"`
+}
+
 // Delivered orders for one item, counted as orders rather than boxes.
 type ItemCount struct {
 	// Item code.
 	Item string `json:"item"`
 	// Orders delivered for this item.
 	Count int `json:"count"`
+}
+
+// One saved run in a city/mode competition. Ranks are unique positions ordered by
+// score descending, then creation time and session id ascending.
+type LeaderboardRow struct {
+	// One-based position within the requested competition.
+	Rank int `json:"rank"`
+	// Session to watch or replay.
+	SessionID string `json:"sessionId"`
+	// Player-chosen run name; empty when unnamed.
+	DisplayName string `json:"displayName"`
+	// Public account display name; null for guests and private profiles.
+	AccountName *string `json:"accountName,omitempty"`
+	// Original uint64 seed as an exact unsigned decimal string.
+	Seed string `json:"seed"`
+	// Highest reached tier.
+	Tier int `json:"tier"`
+	// Frozen final score, or current score when unfinished runs are included.
+	Score int `json:"score"`
+	// How the run ended; empty while running.
+	EndReason string `json:"endReason"`
+	// End tick, including zero; null while running.
+	EndTick *int `json:"endTick,omitempty"`
+	// When this session was created (UTC).
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // An active, stackable ascension modifier.
@@ -562,6 +673,11 @@ type PointView struct {
 	Churned bool `json:"churned"`
 	// Automatic return tick while churned; null otherwise. Reads never advance returns.
 	ChurnedUntil *int `json:"churnedUntil,omitempty"`
+}
+
+type Position struct {
+	X int `json:"x"`
+	Y int `json:"y"`
 }
 
 // Delivery reads: cities, saves, live snapshots, event deltas and money history.
@@ -777,8 +893,9 @@ type TickSnapshot struct {
 	// works and the rendered rows. A map replayed from tick 1 therefore does not
 	// show a bridge or charger that was added later.
 	City *CityView `json:"city"`
-	// Street works active at this tick.
-	Closures []*ClosureView `json:"closures"`
+	// Forecast and active disruptions derived for this recorded tick.
+	Forecast          []*Disruption `json:"forecast"`
+	ActiveDisruptions []*Disruption `json:"activeDisruptions"`
 }
 
 // One rung of the city's progression ladder.
@@ -936,6 +1053,67 @@ func (e *AnalyticsMetric) UnmarshalJSON(b []byte) error {
 }
 
 func (e AnalyticsMetric) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type BuildKind string
+
+const (
+	BuildKindCharger     BuildKind = "CHARGER"
+	BuildKindRoad        BuildKind = "ROAD"
+	BuildKindBridge      BuildKind = "BRIDGE"
+	BuildKindDepot       BuildKind = "DEPOT"
+	BuildKindChargingHub BuildKind = "CHARGING_HUB"
+)
+
+var AllBuildKind = []BuildKind{
+	BuildKindCharger,
+	BuildKindRoad,
+	BuildKindBridge,
+	BuildKindDepot,
+	BuildKindChargingHub,
+}
+
+func (e BuildKind) IsValid() bool {
+	switch e {
+	case BuildKindCharger, BuildKindRoad, BuildKindBridge, BuildKindDepot, BuildKindChargingHub:
+		return true
+	}
+	return false
+}
+
+func (e BuildKind) String() string {
+	return string(e)
+}
+
+func (e *BuildKind) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = BuildKind(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid BuildKind", str)
+	}
+	return nil
+}
+
+func (e BuildKind) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *BuildKind) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e BuildKind) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
@@ -1109,6 +1287,10 @@ const (
 	CashKindLateDelivery CashKind = "LATE_DELIVERY"
 	// Fine for an expired order.
 	CashKindOrderFine CashKind = "ORDER_FINE"
+	// Bonus paid when a monthly contract is met.
+	CashKindContractBonus CashKind = "CONTRACT_BONUS"
+	// Penalty charged when a monthly contract fails.
+	CashKindContractPenalty CashKind = "CONTRACT_PENALTY"
 	// Daily driver wages.
 	CashKindWage CashKind = "WAGE"
 	// Daily vehicle maintenance, increasing with mileage.
@@ -1144,6 +1326,8 @@ var AllCashKind = []CashKind{
 	CashKindBatchBonus,
 	CashKindLateDelivery,
 	CashKindOrderFine,
+	CashKindContractBonus,
+	CashKindContractPenalty,
 	CashKindWage,
 	CashKindMaintenance,
 	CashKindRent,
@@ -1161,7 +1345,7 @@ var AllCashKind = []CashKind{
 
 func (e CashKind) IsValid() bool {
 	switch e {
-	case CashKindOpening, CashKindDelivery, CashKindTip, CashKindBatchBonus, CashKindLateDelivery, CashKindOrderFine, CashKindWage, CashKindMaintenance, CashKindRent, CashKindAutomation, CashKindInterest, CashKindCharging, CashKindTow, CashKindCarPurchase, CashKindCarSale, CashKindBuild, CashKindLicense, CashKindWinBack, CashKindGrant:
+	case CashKindOpening, CashKindDelivery, CashKindTip, CashKindBatchBonus, CashKindLateDelivery, CashKindOrderFine, CashKindContractBonus, CashKindContractPenalty, CashKindWage, CashKindMaintenance, CashKindRent, CashKindAutomation, CashKindInterest, CashKindCharging, CashKindTow, CashKindCarPurchase, CashKindCarSale, CashKindBuild, CashKindLicense, CashKindWinBack, CashKindGrant:
 		return true
 	}
 	return false

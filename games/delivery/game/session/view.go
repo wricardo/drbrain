@@ -112,14 +112,15 @@ func (s *Session) Summary() Summary {
 // a deliberate contract rather than an accident of struct tags. Every field a
 // client needs to render the city or to decide a move is here.
 type Snapshot struct {
-	Forecast []engine.Disruption `json:"forecast"`
-	ActiveDisruptions []engine.Disruption `json:"active_disruptions"`
-	ContractOffers []engine.ContractOffer `json:"contract_offers"`
-	ActiveContracts []engine.Contract `json:"active_contracts"`
-	ContractHistory []engine.Contract `json:"contract_history"`
-	Builds []engine.Build `json:"builds"`
-	ID        string    `json:"id"`
-	CreatedAt time.Time `json:"created_at"`
+	Infrastructure    []engine.InfrastructureOption `json:"infrastructure"`
+	Forecast          []engine.Disruption           `json:"forecast"`
+	ActiveDisruptions []engine.Disruption           `json:"active_disruptions"`
+	ContractOffers    []engine.ContractOffer        `json:"contract_offers"`
+	ActiveContracts   []engine.Contract             `json:"active_contracts"`
+	ContractHistory   []engine.Contract             `json:"contract_history"`
+	Builds            []engine.Build                `json:"builds"`
+	ID                string                        `json:"id"`
+	CreatedAt         time.Time                     `json:"created_at"`
 	// DisplayName is the player's name for this save; "" means unnamed, which
 	// every view renders as the city name.
 	DisplayName   string `json:"display_name,omitempty"`
@@ -272,10 +273,6 @@ type ChargingView struct {
 	ChargerRate int `json:"charger_rate"`
 	// ChargerPricePerTick is the default dollar price of one full charger tick.
 	ChargerPricePerTick int `json:"charger_price_per_tick"`
-	// ChargerPurchasePrice is what buyCharger charges for one placement.
-	ChargerPurchasePrice int `json:"charger_purchase_price"`
-	// MaxPurchasedChargers caps charger purchases in this city; 0 disables.
-	MaxPurchasedChargers int `json:"max_purchased_chargers"`
 }
 
 // PointView is a named entity at a coordinate.
@@ -526,11 +523,9 @@ type EventView struct {
 // chargingView flattens the city's charging config for the client.
 func chargingView(c engine.ChargingConfig) ChargingView {
 	return ChargingView{
-		DepotRate:            c.DepotRate,
-		ChargerRate:          c.ChargerRate,
-		ChargerPricePerTick:  c.ChargerPricePerTick,
-		ChargerPurchasePrice: c.ChargerPurchasePrice,
-		MaxPurchasedChargers: c.MaxPurchasedChargers,
+		DepotRate:           c.DepotRate,
+		ChargerRate:         c.ChargerRate,
+		ChargerPricePerTick: c.ChargerPricePerTick,
 	}
 }
 
@@ -574,15 +569,20 @@ func BuildSnapshot(w *engine.World) Snapshot {
 	activeContracts := []engine.Contract{}
 	contractHistory := []engine.Contract{}
 	for _, contract := range w.Contracts {
-		if contract.Settled { contractHistory = append(contractHistory, contract) } else { activeContracts = append(activeContracts, contract) }
+		if contract.Settled {
+			contractHistory = append(contractHistory, contract)
+		} else {
+			activeContracts = append(activeContracts, contract)
+		}
 	}
 	snap := Snapshot{
-		Forecast: w.Forecast(),
-		ActiveDisruptions: w.ActiveDisruptions(),
-		ContractOffers: w.ContractOffers(),
-		ActiveContracts: activeContracts,
-		ContractHistory: contractHistory,
-		Builds: append([]engine.Build{}, w.Builds...),
+		Infrastructure:      w.InfrastructureOptions(),
+		Forecast:            w.Forecast(),
+		ActiveDisruptions:   w.ActiveDisruptions(),
+		ContractOffers:      w.ContractOffers(),
+		ActiveContracts:     activeContracts,
+		ContractHistory:     contractHistory,
+		Builds:              append([]engine.Build{}, w.Builds...),
 		Seed:                strconv.FormatUint(w.Seed, 10),
 		StartingMoney:       w.StartingMoney(),
 		Rules:               []DispatchRuleView{},

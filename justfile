@@ -174,6 +174,10 @@ escalation driver="perfect" map="games/delivery/maps/city.json" ticks="24000" se
     mkdir -p tmp
     go run ./games/delivery/cmd/drbrain escalation -driver {{driver}} -f {{map}} -ticks {{ticks}} -seeds {{seeds}} -parallel 8 -out tmp/escalation.json
 
+# Delivery balance gates: perfect driver, seeds 1..48, until bankruptcy (minutes; DELIVERY_FAST=1 = 8 seeds)
+balance:
+    DRBRAIN_BALANCE=1 go test -run TestEscalationGates -count=1 -v -timeout 60m ./games/delivery/cmd/drbrain
+
 # Everything CI gates on: format, vet, lint, Go tests, schema drift, web checks
 verify: fmt-check vet lint test schema-check check-web
 

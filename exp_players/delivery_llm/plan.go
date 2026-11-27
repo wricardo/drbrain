@@ -28,16 +28,20 @@ type BuildAction struct {
 var buildKinds = []string{"CHARGER", "ROAD", "BRIDGE", "DEPOT", "CHARGING_HUB"}
 
 type Plan struct {
-	Read     string        `json:"read"`
-	Assign   []Assign      `json:"assign"`
-	Unassign []string      `json:"unassign"`
-	Buy      []string      `json:"buy"`
-	Sell     []string      `json:"sell"`
-	Build    []BuildAction `json:"build"`
-	BuyTier  bool          `json:"buy_tier"`
-	WakeIn   int           `json:"wake_in_ticks"`
-	WakeOn   []string      `json:"wake_on"`
-	Notebook string        `json:"notebook"`
+	Read           string        `json:"read"`
+	Assign         []Assign      `json:"assign"`
+	Unassign       []string      `json:"unassign"`
+	Decline        []string      `json:"decline"`
+	Buy            []string      `json:"buy"`
+	Sell           []string      `json:"sell"`
+	Build          []BuildAction `json:"build"`
+	BuyTier        bool          `json:"buy_tier"`
+	WinBack        []string      `json:"win_back"`
+	AcceptContract []string      `json:"accept_contract"`
+	Retire         bool          `json:"retire"`
+	WakeIn         int           `json:"wake_in_ticks"`
+	WakeOn         []string      `json:"wake_on"`
+	Notebook       string        `json:"notebook"`
 }
 
 // wakeChoices are the sleep lengths the LLM may pick. A short list keeps the
@@ -52,12 +56,15 @@ const (
 	evCarFree    = "car_free"    // a car finished its last order
 	evLowBattery = "low_battery" // a car fell below 25% battery
 	evLateRisk   = "late_risk"   // an assigned order is now estimated late
-	evClosure    = "closure"     // street works started
+	evClosure    = "closure"     // a disruption was announced, started or ended
 	evTier       = "tier"        // a tier became eligible, was warned, forced or applied
+	evContract   = "contract"    // a contract was offered, accepted or settled
+	evChurn      = "churn"       // a customer churned or came back
+	evBankruptcy = "bankruptcy"  // the run is heading for bankruptcy at a month boundary
 	evStranded   = "stranded"    // always on: a car ran out of battery and was towed
 )
 
-var wakeEvents = []string{evNewOrder, evDelivery, evExpiry, evCarFree, evLowBattery, evLateRisk, evClosure, evTier}
+var wakeEvents = []string{evNewOrder, evDelivery, evExpiry, evCarFree, evLowBattery, evLateRisk, evClosure, evTier, evContract, evChurn, evBankruptcy}
 
 // maxNotebook caps the notebook the LLM carries between turns.
 const maxNotebook = 800
@@ -65,14 +72,17 @@ const maxNotebook = 800
 // planSpec holds the ids a plan may name this turn, shared by the schema and
 // the parser so they cannot disagree.
 type planSpec struct {
-	orders   []string // pending + assigned-not-picked-up
-	assigned []string // assigned, not picked up: may be unassigned
-	cars     []string // existing cars + new_<class>
-	classes  []string // unlocked classes
-	fleet    []string // existing car ids
-	build    bool     // infrastructure or charger builds are available
-	kinds    []string // canonical server-allowed kinds
-	tier     bool     // a next tier exists
+	orders     []string // pending + assigned-not-picked-up
+	assigned   []string // assigned, not picked up: may be unassigned
+	declinable []string // PENDING or ASSIGNED, not collected: may be declined
+	cars       []string // existing cars + new_<class>
+	classes    []string // unlocked classes
+	fleet      []string // existing car ids
+	build      bool     // infrastructure or charger builds are available
+	kinds      []string // canonical server-allowed kinds
+	tier       bool     // a next tier exists
+	churned    []string // churned customers a win-back can recover
+	offers     []string // contract offers inside their window
 }
 
 func newPlanSpec(s *Snapshot, m *Menu) planSpec {
@@ -103,7 +113,21 @@ func newPlanSpec(s *Snapshot, m *Menu) planSpec {
 	sp.kinds = s.Infrastructure.AllowedKinds
 	sp.build = len(sp.kinds) > 0
 	sp.tier = s.NextTier() != nil
-	for _, l := range [][]string{sp.orders, sp.assigned, sp.cars, sp.classes, sp.fleet} {
+	sp.declinable = append(sp.declinable, sp.orders...)
+	for _, id := range sp.assigned {
+		if !slices.Contains(sp.declinable, id) {
+			sp.declinable = append(sp.declinable, id)
+		}
+	}
+	for _, c := range s.ChurnedCustomers() {
+		sp.churned = append(sp.churned, c.ID)
+	}
+	for _, o := range s.ContractOffers {
+		if o.OfferUntilTick > s.Tick {
+			sp.offers = append(sp.offers, o.ID)
+		}
+	}
+	for _, l := range [][]string{sp.orders, sp.assigned, sp.declinable, sp.cars, sp.classes, sp.fleet, sp.churned, sp.offers} {
 		slices.Sort(l)
 	}
 	return sp
@@ -133,6 +157,10 @@ func (sp planSpec) schema() (map[string]any, []string) {
 		order = append(order, "unassign")
 		props["unassign"] = arr(enum(sp.assigned))
 	}
+	if len(sp.declinable) > 0 {
+		order = append(order, "decline")
+		props["decline"] = arr(enum(sp.declinable))
+	}
 	if len(sp.classes) > 0 {
 		order = append(order, "buy")
 		props["buy"] = arr(enum(sp.classes))
@@ -153,6 +181,16 @@ func (sp planSpec) schema() (map[string]any, []string) {
 		order = append(order, "buy_tier")
 		props["buy_tier"] = map[string]any{"type": "boolean"}
 	}
+	if len(sp.churned) > 0 {
+		order = append(order, "win_back")
+		props["win_back"] = arr(enum(sp.churned))
+	}
+	if len(sp.offers) > 0 {
+		order = append(order, "accept_contract")
+		props["accept_contract"] = arr(enum(sp.offers))
+	}
+	order = append(order, "retire")
+	props["retire"] = map[string]any{"type": "boolean"}
 	order = append(order, "wake_in_ticks", "wake_on", "notebook")
 	props["wake_in_ticks"] = map[string]any{"type": "integer", "enum": wakeChoices}
 	props["wake_on"] = arr(enum(wakeEvents))
@@ -198,6 +236,9 @@ func parsePlan(content string, sp planSpec) (Plan, []string, error) {
 	}
 	p.Assign = assign
 	p.Unassign = slices.DeleteFunc(p.Unassign, func(v string) bool { return !keep("unassign", v, sp.assigned) })
+	p.Decline = slices.DeleteFunc(p.Decline, func(v string) bool { return !keep("decline", v, sp.declinable) })
+	p.WinBack = slices.DeleteFunc(p.WinBack, func(v string) bool { return !keep("win_back", v, sp.churned) })
+	p.AcceptContract = slices.DeleteFunc(p.AcceptContract, func(v string) bool { return !keep("accept_contract", v, sp.offers) })
 	p.Buy = slices.DeleteFunc(p.Buy, func(v string) bool { return !keep("buy", v, sp.classes) })
 	p.Sell = slices.DeleteFunc(p.Sell, func(v string) bool { return !keep("sell", v, sp.fleet) })
 	p.Build = slices.DeleteFunc(p.Build, func(v BuildAction) bool {
@@ -243,6 +284,9 @@ func (p Plan) summary() string {
 	if len(p.Unassign) > 0 {
 		parts = append(parts, "unassign "+strings.Join(p.Unassign, ","))
 	}
+	if len(p.Decline) > 0 {
+		parts = append(parts, "decline "+strings.Join(p.Decline, ","))
+	}
 	if len(p.Buy) > 0 {
 		parts = append(parts, "buy "+strings.Join(p.Buy, ","))
 	}
@@ -254,6 +298,15 @@ func (p Plan) summary() string {
 	}
 	if p.BuyTier {
 		parts = append(parts, "buy tier")
+	}
+	if len(p.WinBack) > 0 {
+		parts = append(parts, "win back "+strings.Join(p.WinBack, ","))
+	}
+	if len(p.AcceptContract) > 0 {
+		parts = append(parts, "accept contract "+strings.Join(p.AcceptContract, ","))
+	}
+	if p.Retire {
+		parts = append(parts, "retire")
 	}
 	if len(parts) == 0 {
 		parts = append(parts, "no actions")
