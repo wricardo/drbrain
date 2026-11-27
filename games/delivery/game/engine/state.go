@@ -105,9 +105,9 @@ type SavedState struct {
 	DistrictWindows map[string]OutcomeWindow `json:"district_windows,omitempty"`
 	// Licenses records one-time automation purchases (route planner). Unknown
 	// entries are dropped on import rather than reaching a snapshot enum.
-	Licenses map[string]bool `json:"licenses,omitempty"`
-	Rules           []DispatchRule           `json:"rules,omitempty"`
-	NextRuleSeq     int                      `json:"next_rule_seq,omitempty"`
+	Licenses    map[string]bool `json:"licenses,omitempty"`
+	Rules       []DispatchRule  `json:"rules,omitempty"`
+	NextRuleSeq int             `json:"next_rule_seq,omitempty"`
 
 	// Order spawner memory. Without it a reload looks like a fresh city and
 	// re-raises the forced first order.
