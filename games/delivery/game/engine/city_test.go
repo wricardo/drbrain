@@ -443,3 +443,73 @@ func TestHiddenTilesHideEntities(t *testing.T) {
 		t.Fatalf("revealed entity rendered %q, want %q", string(got), string(wantGlyph))
 	}
 }
+
+// TestRevealAndHideRectCountChangedTiles pins the count semantics both
+// rectangles document: the return value is "tiles that changed" (not "tiles in
+// the rectangle"), out-of-bounds coordinates are clipped rather than rejected,
+// and repeating either operation is a no-op. The inverse property is checked on
+// the fog state, not on the counts: hiding a rect then revealing it restores the
+// exact hidden set, even though the two calls report different counts.
+func TestRevealAndHideRectCountChangedTiles(t *testing.T) {
+	city, _ := loadFixtureCity(t)
+	total := city.Width * city.Height
+	startHidden := city.HiddenCount()
+
+	// Hiding the whole grid changes exactly the tiles that were visible.
+	if got, want := city.HideRect(0, 0, city.Width-1, city.Height-1), total-startHidden; got != want {
+		t.Fatalf("HideRect over the grid changed %d tiles, want the %d visible ones", got, want)
+	}
+	if got := city.HiddenCount(); got != total {
+		t.Fatalf("hidden count after hiding everything = %d, want %d", got, total)
+	}
+
+	// Revealing it back changes every tile, because every tile is hidden now.
+	// The two calls therefore report different numbers; what round-trips is the
+	// resulting fog, restored to empty.
+	if got := city.RevealRect(0, 0, city.Width-1, city.Height-1); got != total {
+		t.Fatalf("RevealRect over the fully hidden grid changed %d tiles, want %d", got, total)
+	}
+	if got := city.HiddenCount(); got != 0 {
+		t.Fatalf("hidden count after revealing everything = %d, want 0", got)
+	}
+
+	// Repeating a reveal is a no-op: the count means "changed", not "in rect".
+	if got := city.RevealRect(0, 0, city.Width-1, city.Height-1); got != 0 {
+		t.Fatalf("re-revealing the revealed grid changed %d tiles, want 0", got)
+	}
+
+	// Hide-then-reveal on one rect restores the original fog exactly.
+	roundTrip, _ := loadFixtureCity(t)
+	before := roundTrip.HiddenCount()
+	if roundTrip.HideRect(0, 0, 2, 2) == 0 {
+		t.Fatal("hiding a visible rect changed nothing, so the round-trip proves nothing")
+	}
+	if got := roundTrip.RevealRect(0, 0, 2, 2); got != 9 {
+		t.Fatalf("RevealRect(0,0,2,2) changed %d tiles, want the 9 in the rect", got)
+	}
+	if got := roundTrip.HiddenCount(); got != before {
+		t.Fatalf("hide+reveal left %d hidden tiles, want the original %d", got, before)
+	}
+
+	// A rectangle overhanging the grid is clipped to the part that exists, and
+	// matches the equivalent in-bounds rectangle exactly. Both directions are
+	// covered: clipping is only observable in RevealRect if the tiles start
+	// hidden, so that half hides first.
+	clipped, _ := loadFixtureCity(t)
+	inside, _ := loadFixtureCity(t)
+	if got, want := clipped.HideRect(-5, -5, 2, 2), inside.HideRect(0, 0, 2, 2); got != want || got != 9 {
+		t.Fatalf("HideRect(-5,-5,2,2) changed %d tiles, want 9 (the same as HideRect(0,0,2,2)=%d)", got, want)
+	}
+	if got := clipped.HideRect(-5, -5, 2, 2); got != 0 {
+		t.Fatalf("re-hiding the hidden rect changed %d tiles, want 0", got)
+	}
+
+	revealClipped, _ := loadFixtureCity(t)
+	revealClipped.HideRect(0, 0, 2, 2)
+	revealInside, _ := loadFixtureCity(t)
+	revealInside.HideRect(0, 0, 2, 2)
+	if got, want := revealClipped.RevealRect(-5, -5, 2, 2), revealInside.RevealRect(0, 0, 2, 2); got != want || got != 9 {
+		t.Fatalf("RevealRect(-5,-5,2,2) changed %d tiles, want 9 (the same as RevealRect(0,0,2,2)=%d): "+
+			"off-grid coordinates must not be counted", got, want)
+	}
+}

@@ -123,3 +123,61 @@ func TestRetiredTickZeroCannotChangeScoringMode(t *testing.T) {
 		t.Fatal("retired run changed mode")
 	}
 }
+
+// TestTowChargesInFullUnderCredit pins the documented asymmetry: recordCash
+// clamps incidental expenses only while credit is disabled. With credit
+// unlocked a tow is charged in full, so it can take the balance past the credit
+// line and it is bankruptcy at the next month boundary — not the tow refusing
+// or clamping — that stops the run. The clamp list is load-bearing: adding
+// CashTow to its exemptions would make towing the one expense debt cannot cover.
+func TestTowChargesInFullUnderCredit(t *testing.T) {
+	w := economyWorld(t, 10)
+	// Unlock credit directly rather than through a tier: this test is about
+	// recordCash's clamp, not the ladder. Set the map defensively because a
+	// fixture world may have been built before any tier ran.
+	if w.unlocked == nil {
+		w.unlocked = map[Mechanic]bool{}
+	}
+	w.unlocked[MechCredit] = true
+	w.creditCfg = &CreditConfig{CreditBase: 100, CreditPerTier: 0, InterestRate: 0}
+	if !w.creditEnabled() {
+		t.Fatal("credit is not enabled, so the test would exercise the clamped path")
+	}
+	car := w.Cars[0]
+	car.Pos = Position{5, 5}
+	car.Battery = 0
+	w.Ledger.Money = 10
+
+	fee := w.TowFee(car, Position{1, 1})
+	if fee < 25 {
+		t.Fatalf("tow fee = %d, want at least the 25 floor", fee)
+	}
+	// The fee must exceed the balance for this test to say anything about
+	// clamping: with money to spare both paths charge the same amount.
+	if fee <= 10 {
+		t.Fatalf("tow fee = %d does not exceed the $10 float, so clamping cannot be told apart", fee)
+	}
+
+	if err := w.Tow(car.ID); err != nil {
+		t.Fatalf("tow under credit: %v", err)
+	}
+	// Charged in full: the balance moved by the whole fee, not clamped at zero.
+	if want := 10 - fee; w.Ledger.Money != want {
+		t.Fatalf("money = %d, want %d (full %d fee charged)", w.Ledger.Money, want, fee)
+	}
+	row := w.Ledger.Cash[len(w.Ledger.Cash)-1]
+	if row.Kind != CashTow || row.Amount != -fee {
+		t.Fatalf("tow row = %+v, want CashTow -%d", row, fee)
+	}
+
+	// Bankruptcy is audited at month boundaries, not at the moment of the tow.
+	if w.RunOver {
+		t.Fatal("tow ended the run immediately instead of waiting for the month audit")
+	}
+	w.Tick = w.ticksPerMonth
+	w.Ledger.Money = -w.CreditLimit() - 1
+	w.checkBankruptcy()
+	if !w.RunOver || w.EndReason != EndBankrupt {
+		t.Fatalf("month audit: runOver=%v reason=%q, want bankruptcy", w.RunOver, w.EndReason)
+	}
+}

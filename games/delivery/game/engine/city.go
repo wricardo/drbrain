@@ -576,9 +576,10 @@ func (c *City) RevealTile(p Position) bool {
 // Out-of-bounds coordinates are clipped rather than rejected, so a district rect
 // that overhangs the grid still reveals its legal part. Verified: revealing
 // already-visible tiles returns 0, and hiding then revealing the same rect
-// round-trips exactly, so the count is "tiles that changed" in both directions.
-// Any concrete measurement quoted here dates from a particular map revision —
-// re-measure against the shipped city.json before trusting a number.
+// restores the original fog, so the count is "tiles that changed" in both
+// directions rather than "tiles in the rectangle".
+// TestRevealAndHideRectCountChangedTiles pins those claims against the fixture
+// city, so a map regeneration cannot silently change the meaning.
 func (c *City) RevealRect(x0, y0, x1, y1 int) int {
 	n := 0
 	for y := y0; y <= y1; y++ {

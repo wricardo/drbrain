@@ -89,21 +89,21 @@ type World struct {
 	ordersCfg OrdersConfig
 
 	// pressureCfg drives all intensity curves from tier and time in tier.
-	pressureCfg          PressureConfig
-	reputationCfg        *ReputationConfig
-	calendarCfg          *CalendarConfig
-	economyCfg           *EconomyConfig
-	creditCfg            *CreditConfig
-	automationCfg        *AutomationConfig
-	proceduralCfg        *ProceduralConfig
-	orderKindsCfg        map[OrderKind]OrderKindConfig
-	authoredTierCount    int
-	proceduralWidth      int
-	proceduralHeight     int
-	proceduralBase       *City
-	infrastructureCfg    *InfrastructureConfig
-	contractsCfg         *ContractsConfig
-	contractsBaseCity    *City
+	pressureCfg       PressureConfig
+	reputationCfg     *ReputationConfig
+	calendarCfg       *CalendarConfig
+	economyCfg        *EconomyConfig
+	creditCfg         *CreditConfig
+	automationCfg     *AutomationConfig
+	proceduralCfg     *ProceduralConfig
+	orderKindsCfg     map[OrderKind]OrderKindConfig
+	authoredTierCount int
+	proceduralWidth   int
+	proceduralHeight  int
+	proceduralBase    *City
+	infrastructureCfg *InfrastructureConfig
+	contractsCfg      *ContractsConfig
+	contractsBaseCity *City
 	// Contracts are accepted monthly commitments, newest last. Each row keeps
 	// the quote it was accepted at, so a later tier or reload cannot rewrite
 	// terms; settlement is recorded on the row and is idempotent.
@@ -1155,6 +1155,8 @@ func (w *World) depot(id string) (Depot, bool) {
 // charged in full and may take the balance negative, down to the credit line —
 // from there bankruptcy, not the tow, is what stops the run. With credit off a
 // tow can never make money negative.
+// TestTowChargesInFullUnderCredit pins that split, so adding CashTow to the
+// clamp exemptions cannot pass unnoticed.
 func (w *World) Tow(carID string) error {
 	if err := w.guard(); err != nil {
 		return err
