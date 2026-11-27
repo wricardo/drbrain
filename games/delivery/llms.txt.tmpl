@@ -5,12 +5,12 @@ Demand always exceeds what you can serve, so the skill is triage: assign the
 orders you can deliver on time, decline the rest, and keep the business solvent
 while the city escalates. Authored tiers 0-10 each unlock a new mechanic
 (declining, express orders, kitchen prep, rush hours, contracts, infrastructure,
-disruptions, dispatcher rules...); after them a generated district arrives with
+disruptions, cold chain...); after them a generated district arrives with
 every tier, each with an ascension modifier, forever. A STANDARD run ends in
 bankruptcy or when you retire; a RELAXED run never goes bankrupt and is ranked
 separately. Score = how far you got and how well you ran the business.
-Purchasable route-planner and dispatcher licences automate driving and order
-assignment; they are deliberately imperfect.
+Two purchasable licences automate driving (ROUTE_PLANNER: drive-to; AUTOPILOT: auto-run) of the orders you
+assign; it is deliberately imperfect. Order assignment is always your decision.
 
 Humans: open {{.BaseURL}}/ , pick a city, and drive with `w a s d`, the arrow keys
 or the on-screen D-pad. The game starts paused so orders cannot expire while you
@@ -69,8 +69,9 @@ Always plan while paused (sessions start paused). Repeat:
    it already carries or has reserved.
 4. **Drive.** Without the route planner, queue up to 64 `deliveryMoveCar` steps per
    car along a path you computed on `session.city.rows`. With the `ROUTE_PLANNER`
-   licence, `deliveryDriveTo` plans a path and `deliverySetAutoRun` follows
-   assigned work and charges by itself.
+   licence, `deliveryDriveTo` plans a path to one tile; with the separate
+   `AUTOPILOT` licence, `deliverySetAutoRun` follows assigned work and charges
+   by itself.
 5. **Run the clock**: `deliverySetSpeed` to 1/2/4, then `deliveryWaitUntil(ticks: N)`
    with a small N (10-30 while you drive by hand), then pause again. Re-read; a
    rejected step is spent, so check `lastReject` and `deliveryClearMoves` before
@@ -108,13 +109,14 @@ adds one decision, not just bigger numbers:
 | 7 | contracts | bet on your own capacity |
 | 8 | infrastructure, transfer | network design (hub and spoke) |
 | 9 | disruptions | hedge against announced storms/outages |
-| 10 | dispatcher, cold chain, scheduled, batch, VIP, procedural | policy design |
+| 10 | cold chain, scheduled, batch, VIP, procedural | specialised fleets |
 | 11+ | generated district per tier + ascension modifier | everything, harder |
 
 Your job changes as you climb: you drive one or two cars yourself, then dispatch
-four to twelve, then design policies (rules, hubs, contracts). Automation is what
-lets you keep up, because attention scales worst. The two São Paulo maps
-order their unlocks differently; always read `tiers`.
+four to twelve, then design a network (hubs, contracts). Assignment stays yours at
+every tier; automation only drives the orders you chose, because deciding which
+order goes to which car is the game. The two São Paulo maps order their unlocks
+differently; always read `tiers`.
 
 ### Pace and pressure
 
@@ -129,9 +131,8 @@ Do not try to refresh a deadline by unassigning and reassigning an order: only t
 first assignment re-quotes, and an order past its deadline cannot be assigned.
 
 Read prices once with `delivery { cityConfig(id: "city") }` (JSON text:
-`car_classes`, `automation.route_planner_price`, `automation.dispatcher_price`,
-`infrastructure.prices`); a too-expensive purchase fails CONFLICT and names the
-price.
+`car_classes`, `automation.route_planner_price`/`autopilot_price`, `infrastructure.prices`); a
+too-expensive purchase fails CONFLICT and names the price.
 
 ---
 
@@ -179,8 +180,10 @@ price.
   The clock is the only thing that advances the world; there is no manual tick.
   For deterministic agent play, pause while planning, then resume at 1/2/4× and
   pace yourself with `waitUntil`.
-- `sellCar` sells a vehicle and banks 70% of its original purchase price
-  (`cars[].resaleValue` is the exact payout, `purchasePrice` what was paid).
+- `sellCar` sells a vehicle and banks its current `cars[].resaleValue` quote
+  (`purchasePrice` is what was paid; with operating costs enabled the quote is
+  the paid price × `resale_share` × a mileage factor floored at `resale_floor`,
+  and without them it is a flat 70% of the paid price).
   The last vehicle cannot be sold, and a car carrying cargo or holding an order
   assignment is refused too: deliver or unassign first. Any open charging bill is settled from the proceeds before
   the refund is banked.
@@ -258,7 +261,7 @@ price.
   restricted terrain and peak district bans reject entry as RESTRICTED, and
   `ignores_closures` classes may enter street works. Leaving a newly restricted
   tile remains possible. Customer deadline distances stay class-agnostic:
-  choosing a suitable vehicle is the dispatcher's responsibility.
+  choosing a suitable vehicle is your decision when you assign.
 - Optional ascension adds one modifier at each procedural tier. A seeded
   permutation exhausts the pool before repeating; repeats stack in tier order.
   `modifiers { id title description stacks }` reports active changes to pressure
@@ -273,9 +276,9 @@ price.
   rolling service mean × max_reputation, not a pay ladder.
 - `deliveryDeclineOrder` refuses a `PENDING` or `ASSIGNED` job and releases its
   reservation before pickup. It has no cash fine but contributes a declined service score;
-  `ledger.declinedOrders` counts it separately from expiry. Tiered cities must
-  unlock `decline` first (shipped maps unlock it at tier 2); cities
-  without tiers enable it immediately. Picked-up and terminal jobs cannot be declined.
+  `ledger.declinedOrders` counts it separately from expiry. The `decline`
+  mechanic must be unlocked (shipped maps unlock it at tier 2). Picked-up and
+  terminal jobs cannot be declined.
   Declining starts the customer's normal cooldown and leaves the on-time streak
   unchanged, but counts in the score's terminal-outcome denominator.
 - Customer relationships require the optional root `satisfaction` settings
@@ -337,31 +340,30 @@ price.
   enabled credit, purchases need cash and no credit bankruptcy applies.
   RELAXED mode has no interest/bankruptcy and enabled credit allows unrestricted
   purchases. Inspect mode alongside score; it cannot change mid-run.
-- Optional route planning needs its mechanic unlock AND a purchased ROUTE_PLANNER
-  licence. `licenses` is the sorted owned list. `deliveryDriveTo` replaces a
+- Optional route planning needs its mechanic unlock AND a purchased licence:
+  ROUTE_PLANNER for `deliveryDriveTo`, AUTOPILOT for auto-run (separate prices
+  in `automation`). `licenses` is the sorted owned list. `deliveryDriveTo` replaces a
   car's stops and plans now, but the clock still moves it one step per tick.
-  Planning respects closures, ignores other cars and forecast disruptions,
+  Planning respects closures, ignores other cars (a car refused a tile held by another car replans around it after a few ticks) and forecast disruptions,
   and replans after rejection or an empty queue. Unreachable goals clear and
-  emit autopilot_stuck. `deliverySetAutoRun` drives assigned pickups, dropoffs
-  and charging; it does not assign work. `deliveryCancelDrive` stops it and
-  clears its queue/destinations. Read cars.stops/autoRun/queuedMoves/lastReject.
+  emit autopilot_stuck. `deliverySetAutoRun` (AUTOPILOT) drives assigned pickups, dropoffs
+  and charging; it does not assign work, and you rarely need it because
+  assigning enables auto-run itself (next point). `deliveryCancelDrive` stops it
+  and clears its queue/destinations. Read cars.stops/autoRun/queuedMoves/lastReject.
   Licence purchases are LICENSE/BUILDS; daily fees are AUTOMATION/OPERATIONS.
-- Optional dispatching also needs the dispatcher mechanic AND a purchased
-  DISPATCHER licence. City automation.max_rules = 0 means it is absent;
-  dispatcher_price/dispatcher_per_day set its purchase and daily fees. Both
-  owned licences contribute to automation costs. Create rules with
-  deliveryUpsertRule, edit by including rule.id, delete with deliveryDeleteRule,
-  or pass every rule ID once to deliveryReorderRules.
-  Each tick, pending orders run by deadline then order ID; the first matching
-  enabled rule wins, ordered by ascending priority then rule ID. Empty filters
-  match all; maxBoxes 0 is unlimited. Only autoRun cars of allowed classes with
-  free space after cargo AND reserved assignments can receive work.
-  NEAREST uses routed pickup distance, LEAST_LOADED counts carried/reserved
-  boxes, MOST_BATTERY uses current charge; all ties use car ID. Auto-decline
-  uses the deadline estimator (including prep and a first-assignment re-quote)
-  and actual current reachability. A temporarily full car alone is not reason
-  to decline. Rules do not drive manual cars: also buy ROUTE_PLANNER and turn
-  autoRun on. Counters assignedThisMonth/declinedThisMonth reset by world month.
+- Assignment is always your decision: `deliveryAssignOrder`/`deliveryUnassignOrder`
+  are the only way an order leaves PENDING, and no rule engine or auto-dispatch
+  chooses cars for you. Assignment is also the whole driving instruction: with the
+  AUTOPILOT licence owned, assigning to a car that is not already in `autoRun`
+  enables it and plans the pickup, so you do not need to pair `deliverySetAutoRun`
+  with every assignment. A car already driving its assigned work is not
+  interrupted. Without the licence the car stays manual and you drive it yourself.
+  Once driving, the server handles pickup, then dropoff, charging when the leg
+  would not leave enough battery to reach a charger.
+- After the last assigned order is delivered the car does NOT turn auto-run off:
+  it either drives to the nearest depot and waits (`automation.idle_return_depot`
+  true, the shipped cities) or simply stays where it is. `autoRun` stays true, so
+  the next order you assign to that car starts moving immediately.
 - Snapshot seed is an exact decimal string, not a GraphQL Int; preserve it as
   text for replay. startingMoney is the run's original cash. Economy exposes
   wagePerDay, maintenancePerDay, rentPerMonth, automationPerDay and daysPerMonth;
@@ -503,7 +505,7 @@ query {
       infrastructure {
         enabled
         prices { charger roadGround roadDemolish bridge depot chargingHub }
-        limits { chargers hubLevels }
+        limits { hubLevels }
         allowedKinds
       }
     }
@@ -661,57 +663,52 @@ preloaded route is invalidated, `deliveryClearMoves(id, carId, ownerToken)` empt
 queue before you replan. Repeat until the order is `DONE`.
 
 Once route planning is unlocked, replace manual queueing with purchased
-automation. Replace x/y with a reachable destination from the snapshot:
+automation. Buying the licence is a one-off; the clock must be running for any
+of it to execute.
 
 ```graphql
 mutation {
   buy: deliveryBuyLicense(id: "SESSION_ID", license: ROUTE_PLANNER, ownerToken: "OWNER_TOKEN") {
-    licenses ledger { money }
+    licenses economy { automationPerDay }
   }
+}
+```
+
+From then on, **assigning an order is the whole instruction**. With the licence
+owned and the car not already driving, `deliveryAssignOrder` turns `autoRun` on
+and plans the pickup: the server collects, delivers and charges as needed. A car
+already auto-running is not interrupted, so keep assigning to it. Without the
+licence the car stays manual and you drive it.
+
+To take a car back for your own driving, or to send it somewhere other than an
+assigned order:
+
+```graphql
+mutation {
+  # One explicit destination; cancels auto-run on this car.
   goal: deliveryDriveTo(id: "SESSION_ID", carId: "CAR_ID", x: 0, y: 0, ownerToken: "OWNER_TOKEN") {
     cars { id stops { x y } autoRun queuedMoves }
   }
-  auto: deliverySetAutoRun(id: "SESSION_ID", carId: "CAR_ID", enabled: true, ownerToken: "OWNER_TOKEN") {
-    cars { id autoRun stops { x y } }
-  }
-}
-```
-
-Buy only once. Resume the clock to execute; this does not assign an order or
-guarantee a deadline. To cancel:
-
-```graphql
-mutation {
-  deliveryCancelDrive(id: "SESSION_ID", carId: "CAR_ID", ownerToken: "OWNER_TOKEN") {
+  # Or stop driving entirely and keep the assignments.
+  cancel: deliveryCancelDrive(id: "SESSION_ID", carId: "CAR_ID", ownerToken: "OWNER_TOKEN") {
     cars { id stops { x y } autoRun queuedMoves }
   }
 }
 ```
 
-After unlocking dispatcher, buy it once and create a complete policy:
+`deliverySetAutoRun(enabled: true)` still works and drives every order already
+assigned to that car, but you rarely need it now that assignment enables
+auto-run itself.
 
-```graphql
-mutation {
-  buy: deliveryBuyLicense(id: "SESSION_ID", license: DISPATCHER, ownerToken: "OWNER_TOKEN") {
-    licenses ledger { money }
-  }
-  rule: deliveryUpsertRule(id: "SESSION_ID", ownerToken: "OWNER_TOKEN", rule: {
-    priority: 0, enabled: true, kinds: [STANDARD], districts: [],
-    maxBoxes: 4, minPay: 20, classes: [], pick: NEAREST, autoDecline: false
-  }) {
-    rules {
-      id priority enabled kinds districts maxBoxes minPay classes pick autoDecline
-      assignedThisMonth declinedThisMonth
-    }
-  }
-}
-```
+When a car finishes its last assigned order it stays `autoRun: true`. It either
+drives to the nearest depot and waits there (`automation.idle_return_depot`
+true, as shipped) or simply stops in place, so the next order you assign starts
+moving at once. Auto-run is cleared only by `deliveryCancelDrive`,
+`deliveryDriveTo`, a manual `deliveryMoveCar` or `deliveryClearMoves`, a tow, or
+the planner giving up with an `autopilot_stuck` event.
 
-Use returned rule IDs for editing/reordering; generated IDs are never reused.
-Rule values/filters and incomplete reorderings fail INVALID_ARGUMENT, a full
-rule list LIMIT_REACHED, and missing IDs NOT_FOUND. Rule mutations need owner
-credentials and reject ended runs with GAME_OVER. The clock must run for
-dispatch and auto-driving to execute; the policy is intentionally imperfect.
+The planner is intentionally imperfect: it respects current closures only, with
+no traffic or forecast modelling, and it never assigns work or tows.
 
 ### 5. Other mutations
 
@@ -744,8 +741,6 @@ mutation Pause { deliverySetSpeed(id: "SESSION_ID", speed: 0, ownerToken: "OWNER
 mutation Unassign { deliveryUnassignOrder(id: "SESSION_ID", orderId: "ORDER_ID", ownerToken: "OWNER_TOKEN") { tick orders { id state assignedCar } } }
 mutation BuyTier { deliveryBuyTier(id: "SESSION_ID", ownerToken: "OWNER_TOKEN") { tick tier pressure ledger { money } tiers { index applied eligible unmet councilDueTick } } }
 mutation Rename { deliveryRenameSession(id: "SESSION_ID", displayName: "my run", ownerToken: "OWNER_TOKEN") { id displayName } }
-mutation Reorder { deliveryReorderRules(id: "SESSION_ID", ids: ["RULE_ID"], ownerToken: "OWNER_TOKEN") { rules { id priority } } }
-mutation DeleteRule { deliveryDeleteRule(id: "SESSION_ID", ruleId: "RULE_ID", ownerToken: "OWNER_TOKEN") { rules { id priority } } }
 mutation Claim { deliveryClaimSessions(claims: [{ sessionID: "SESSION_ID", ownerToken: "OWNER_TOKEN" }]) { sessionID status } }
 mutation Evict { deliveryEvictSession(id: "SESSION_ID", ownerToken: "OWNER_TOKEN") }
 mutation Delete { deliveryDeleteSession(id: "SESSION_ID", ownerToken: "OWNER_TOKEN") }
@@ -851,7 +846,7 @@ prefix and `extensions.code` carries the machine-readable code; branch on the co
 | `NOT_FOUND` | `not_found:` | unknown session, car, order, customer, depot, rule or offer: re-read ids from a fresh snapshot |
 | `INVALID_ARGUMENT` | `bad_request:` | malformed or out-of-range argument (unknown car class, `ticks` > 1000, waiting while paused, bad rule): fix the request |
 | `CONFLICT` | `conflict:` | a legal request in the wrong state: unaffordable, order does not fit, tier not eligible, **a mechanic that is still locked** (`... is not unlocked yet`, buy the tier that unlocks it first, see `tiers[].unlocks`), already done. Replan, do not retry unchanged |
-| `LIMIT_REACHED` | `limit_reached:` | more than 64 queued steps for one car, or a full dispatcher rule list |
+| `LIMIT_REACHED` | `limit_reached:` | more than 64 queued steps for one car |
 | `FORBIDDEN` | `forbidden:` | missing or wrong `ownerToken` and not the owning account |
 | `UNAUTHENTICATED` | — | the operation needs a signed-in account (city authoring, `mine: true`, claiming) |
 | `GAME_OVER` | `game_over:` | the run has ended (bankrupt or retired). Every mutation except reads fails with it; never retry, start a new session |

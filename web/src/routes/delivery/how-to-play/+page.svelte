@@ -97,8 +97,9 @@
 	const biggest = $derived(rules ? Math.max(0, ...rules.cars.map((c) => c.capacity)) : 0);
 	const sizes = $derived.by(() => {
 		if (!rules) return [];
-		const fromBands = rules.bands.map((b) => b.maxSize).filter((n) => n > 0);
-		return fromBands.length > 0 ? fromBands : [1, 10, 40];
+		const fromKinds = rules.orderSizes.map((s) => s.maxSize).filter((n) => n > 0);
+		const unique = [...new Set(fromKinds)].sort((a, b) => a - b).slice(0, 4);
+		return unique.length > 0 ? unique : [1, 10, 40];
 	});
 
 	const apiExample = $derived(`# 1. Start a city. Save the id and the ownerToken: only the token can drive it.
@@ -166,9 +167,9 @@ mutation {
 		<p>Watch cash, credit and runway in the run header. Green runway is at least two months; amber is one to two; red is under one. Economy estimates list wages, maintenance, automation, rent and interest, excluding future income. Sell idle vehicles from Fleet to reduce costs.</p>
 		<p>Standard runs can go bankrupt at month end; relaxed runs have no interest or bankruptcy. A warning appears when projected bills would breach credit. The results screen freezes the final score and offers another run with the exact same seed. Score combines tier × 1,000, positive net capital in hundreds of dollars (including fleet resale), and the on-time percentage × 10. Declined orders count against service.</p>
 		<p>The <a class="db-text-link" href="/delivery/leaderboard">leaderboard</a> compares saved runs by city and mode, with an optional exact seed. Finished runs are shown by default; include unfinished runs to compare live scores. “See where you rank” in the run results opens the same-city, same-mode, same-seed board and highlights your run if it is in the top 100. Only public account names are displayed, and recent results can lag until autosave.</p>
-		<p>When unlocked, buy the route-planner licence in Automation. Select a car and click a map tile to drive there. Press <kbd>g</kbd> or use Click-to-drive to toggle that mode; numbered circles are stops and the line is the queued route. Cancel route also disables auto-run. Manual driving remains available.</p>
-		<p>Fleet has per-car and all-vehicle auto-run toggles; <kbd>r</kbd> toggles the selected car. Auto-run drives assigned pickups, dropoffs and charging; it does not assign orders. The planner considers current closures, not traffic or future disruptions.</p>
-		<p>The separately purchased dispatcher licence enables ordered rules. First matching rules filter kind, district, maximum boxes and minimum pay, then choose eligible vehicle classes and a nearest, least-loaded or most-battery policy. Blank filters match any; zero maximum boxes means any size. Auto-decline deliberately rejects matching work. Use up/down to change priority, and inspect each rule's monthly assignment and decline counters. Licence purchase prices and recurring daily fees come from the selected city's configuration.</p>
+		<p>When unlocked, buy the route-planner licence in Automation. Select a car and click a map tile to drive there. Press <kbd>g</kbd> or use Click-to-drive to toggle that mode; numbered circles are stops and the line is the queued route. Cancel route also stops auto-run. Manual driving remains available.</p>
+		<p>Assignment is yours: which order goes to which car, and whether a car charges before driving, is the decision the game is about. The autopilot licence, bought after the route planner, makes assigning the whole instruction — the car is switched to auto-run and drives the pickup, then the delivery, diverting to a charger when the next leg would not leave enough battery to reach one afterwards. An order shown with a car that cannot make the deadline is worth refusing.</p>
+		<p>A car that finishes its last order keeps auto-run on and waits at the nearest depot, so the next order you give it starts moving at once. Fleet has per-car and all-vehicle auto-run toggles and <kbd>r</kbd> toggles the selected car; switching a car off hands it back to you for manual driving, which is also what tow, Cancel route and any manual step do. The planner considers current closures, not traffic or future disruptions. Licence purchase prices and recurring daily fees come from the selected city's configuration.</p>
 	</section>
 
 	<div class="grid gap-8 lg:grid-cols-[14rem_minmax(0,1fr)]">
@@ -255,7 +256,7 @@ mutation {
 							</tr>
 						</thead>
 						<tbody class="divide-y divide-[var(--db-line)]">
-							{#each [['Start a city', 'Play button on the start screen', 'deliveryCreateSession', 'Opens a new run, paused. Choose a city and a mode.'], ['Run the clock', '1× 2× 4× / pause (P)', 'deliverySetSpeed', 'Speed 0 pauses; 1, 2 or 4 runs the clock.'], ['Advance exactly N ticks', 'API only', 'deliveryWaitUntil', 'Runs the clock for N ticks, then returns the state. Best for scripts.'], ['Give an order to a car', 'Assign on an order', 'deliveryAssignOrder', 'Reserves the order for that car if its boxes fit.'], ['Take an order back', 'Unassign on an order', 'deliveryUnassignOrder', 'Frees an order that has not been picked up.'], ['Queue a step', 'W A S D, arrows, or the pad', 'deliveryMoveCar', 'Adds one step (north, south, east or west) to the car\'s queue.'], ['Clear the queue', 'clear next to the queue count', 'deliveryClearMoves', 'Drops the car\'s queued steps when the plan went stale.'], ['Buy a car', 'Buy a car in the fleet panel', 'deliveryBuyCar', 'Pays list price and parks the new car at a depot.'], ['Sell a car', 'Sell on an empty car', 'deliverySellCar', 'Returns the current sale quote shown in the fleet panel.'], ['Buy the next tier', 'Buy licence in the tiers panel', 'deliveryBuyTier', 'Pays the licence and grows the city now, if its requirements are met.'], ['Build infrastructure', 'Build toolbar → choose a kind → click a tile → confirm', 'deliveryBuild', 'Road, bridge, depot, charging hub or charger. The preview reads delivery.buildQuote for the current price and exact validity reason.'], ['Accept a contract', 'Accept contract in Contracts', 'deliveryAcceptContract', 'Commits to the displayed target and penalties before the offer countdown ends.'], ['Transfer cargo', 'Transfer cargo in Fleet', 'deliveryTransferOrder', 'Hands picked-up cargo to another vehicle at the same depot. The server enforces reserved space and cold-chain rules; deadlines do not reset.'], ['Rescue a stranded car', 'Tow to depot', 'deliveryTowCar', 'Returns the car to a depot for a fee.'], ['Save', 'Automatic; explicit with deliverySaveSession', 'deliverySaveSession', 'Writes the run to the server now.'], ['End the run', 'Retire', 'deliveryRetire', 'Ends the run for good; the city becomes read-only.']] as [action, app, mutation, what] (mutation)}
+							{#each [['Start a city', 'Play button on the start screen', 'deliveryCreateSession', 'Opens a new run, paused. Choose a city and a mode.'], ['Run the clock', '1× 2× 4× / pause (P)', 'deliverySetSpeed', 'Speed 0 pauses; 1, 2 or 4 runs the clock.'], ['Advance exactly N ticks', 'API only', 'deliveryWaitUntil', 'Runs the clock for N ticks, then returns the state. Best for scripts.'], ['Give an order to a car', 'Assign on an order', 'deliveryAssignOrder', 'Reserves the order for that car if its boxes fit. With the licence owned this also starts auto-run, so the car drives the pickup and delivery.'], ['Take an order back', 'Unassign on an order', 'deliveryUnassignOrder', 'Frees an order that has not been picked up.'], ['Queue a step', 'W A S D, arrows, or the pad', 'deliveryMoveCar', 'Adds one step (north, south, east or west) to the car\'s queue.'], ['Clear the queue', 'clear next to the queue count', 'deliveryClearMoves', 'Drops the car\'s queued steps when the plan went stale.'], ['Buy a car', 'Buy a car in the fleet panel', 'deliveryBuyCar', 'Pays list price and parks the new car at a depot.'], ['Sell a car', 'Sell on an empty car', 'deliverySellCar', 'Returns the current sale quote shown in the fleet panel.'], ['Buy the next tier', 'Buy licence in the tiers panel', 'deliveryBuyTier', 'Pays the licence and grows the city now, if its requirements are met.'], ['Build infrastructure', 'Build toolbar → choose a kind → click a tile → confirm', 'deliveryBuild', 'Road, bridge, depot, charging hub or charger. The preview reads delivery.buildQuote for the current price and exact validity reason.'], ['Accept a contract', 'Accept contract in Contracts', 'deliveryAcceptContract', 'Commits to the displayed target and penalties before the offer countdown ends.'], ['Transfer cargo', 'Transfer cargo in Fleet', 'deliveryTransferOrder', 'Hands picked-up cargo to another vehicle at the same depot. The server enforces reserved space and cold-chain rules; deadlines do not reset.'], ['Rescue a stranded car', 'Tow to depot', 'deliveryTowCar', 'Returns the car to a depot for a fee.'], ['Save', 'Automatic; explicit with deliverySaveSession', 'deliverySaveSession', 'Writes the run to the server now.'], ['End the run', 'Retire', 'deliveryRetire', 'Ends the run for good; the city becomes read-only.']] as [action, app, mutation, what] (mutation)}
 								<tr>
 									<th scope="row" class="py-2 pr-4 font-semibold">{action}</th>
 									<td class="py-2 pr-4 text-muted">{app}</td>
@@ -390,24 +391,23 @@ mutation {
 						Each curve clamps a linear value between its minimum and maximum.
 						Customer cooldowns and jitter are scaled by {curveText(rules.curves.cooldownScale)}, with a 1-tick floor.
 						Deadline slack is {curveText(rules.curves.deadlineSlack)}.
-						Quantity-band progress is clamp(P / {rules.bandsFullP}, 0, 1).
 						Operating wages, maintenance and property rent scale with the cost curve
 						{curveText(rules.curves.costMultiplier)} when the economy mechanic is enabled.
-						The disruption curve {curveText(rules.curves.disruptionRate)} is reserved for future rules.
+						The disruption curve {curveText(rules.curves.disruptionRate)} sets how many
+						disruptions are expected per forecasting window.
 					</p>
-					{#if rules.bands.length > 0}
+					{#if rules.orderSizes.length > 0}
 						<div class="mt-3 overflow-x-auto">
 							<table class="w-full min-w-[22rem] text-left text-sm">
-								<caption class="mb-1 text-left text-xs font-semibold tracking-wide text-muted uppercase">Order sizes and when they appear</caption>
+								<caption class="mb-1 text-left text-xs font-semibold tracking-wide text-muted uppercase">Order sizes by kind</caption>
 								<thead class="text-xs text-muted">
-									<tr><th scope="col" class="py-1 pr-4">Boxes</th><th scope="col" class="py-1 pr-4">Appears from</th><th scope="col" class="py-1">Needs a car holding at least</th></tr>
+									<tr><th scope="col" class="py-1 pr-4">Boxes</th><th scope="col" class="py-1">Needs a car holding at least</th></tr>
 								</thead>
 								<tbody class="divide-y divide-[var(--db-line)]">
-									{#each rules.bands as b (b.minSize)}
+									{#each rules.orderSizes as s (`${s.minSize}-${s.maxSize}`)}
 										<tr>
-											<td class="py-1 pr-4">{b.minSize}–{b.maxSize}</td>
-											<td class="py-1 pr-4">{b.fromProgress === 0 ? 'the start' : `pressure ${(b.fromProgress * rules.bandsFullP).toFixed(2)}`}</td>
-											<td class="py-1">{b.maxSize} boxes</td>
+											<td class="py-1 pr-4">{s.minSize}–{s.maxSize}</td>
+											<td class="py-1">{s.maxSize} boxes</td>
 										</tr>
 									{/each}
 								</tbody>

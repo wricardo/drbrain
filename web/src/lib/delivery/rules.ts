@@ -38,11 +38,11 @@ export interface TierRule {
 	feeShare: number;
 }
 
-export interface BandRule {
+export interface OrderSizeRule {
+	/** Smallest box count a kind of this shape asks for. */
 	minSize: number;
+	/** Largest box count it asks for (before any pressure-driven ceiling). */
 	maxSize: number;
-	/** Share of the demand ramp, 0..1, at which the band starts appearing. */
-	fromProgress: number;
 }
 
 export interface CurveRule {
@@ -75,7 +75,6 @@ export interface CityRules {
 	} | null;
 	calendar: { dayTicks: number; peakThreshold: number; curve: [number, number][] } | null;
 	pressureAlphaPerMonth: number;
-	bandsFullP: number;
 	maxSpawnsPerTick: number;
 	curves: {
 		targetPerCustomer: CurveRule;
@@ -85,7 +84,7 @@ export interface CityRules {
 		costMultiplier: CurveRule;
 		disruptionRate: CurveRule;
 	};
-	bands: BandRule[];
+	orderSizes: OrderSizeRule[];
 	economy: {
 		parkedWageShare: number;
 		depotRentPerMonth: number;
@@ -189,7 +188,6 @@ export function parseRules(raw: string): CityRules {
 			})
 		} : null,
 		pressureAlphaPerMonth: num(pressure.alpha_per_month),
-		bandsFullP: num(pressure.bands_full_p),
 		maxSpawnsPerTick: num(pressure.max_spawns_per_tick),
 		curves: {
 			targetPerCustomer: curve(curves.target_per_customer),
@@ -199,10 +197,13 @@ export function parseRules(raw: string): CityRules {
 			costMultiplier: curve(curves.cost_multiplier),
 			disruptionRate: curve(curves.disruption_rate)
 		},
-		bands: arr(orders.quantity_bands).map((b): BandRule => {
-			const band = obj(b);
-			return { minSize: num(band.min_size), maxSize: num(band.max_size), fromProgress: num(band.from_progress) };
-		}),
+		orderSizes: Object.values(obj(doc.order_kinds))
+			.map((kind): OrderSizeRule => {
+				const k = obj(kind);
+				return { minSize: num(k.min_size), maxSize: num(k.max_size) };
+			})
+			.filter((s) => s.maxSize > 0)
+			.sort((a, b) => a.minSize - b.minSize),
 		economy: economy ? {
 			parkedWageShare: num(economy.parked_wage_share),
 			depotRentPerMonth: num(economy.depot_rent_per_month),

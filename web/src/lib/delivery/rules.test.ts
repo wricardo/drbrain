@@ -28,7 +28,6 @@ describe('parseRules', () => {
 		const r = parseRules(JSON.stringify({
 			pressure: {
 				alpha_per_month: 0.15,
-				bands_full_p: 6,
 				max_spawns_per_tick: 3,
 				curves: Object.fromEntries([
 					'target_per_customer', 'cooldown_scale', 'deadline_slack',
@@ -37,7 +36,6 @@ describe('parseRules', () => {
 			}
 		}));
 		expect(r.pressureAlphaPerMonth).toBe(0.15);
-		expect(r.bandsFullP).toBe(6);
 		expect(r.maxSpawnsPerTick).toBe(3);
 		expect(Object.keys(r.curves)).toEqual([
 			'targetPerCustomer', 'cooldownScale', 'deadlineSlack',
@@ -111,7 +109,6 @@ describe('quotedReward', () => {
 			},
 			pressure: {
 				alpha_per_month: 0.15,
-				bands_full_p: 6,
 				max_spawns_per_tick: 3,
 				curves: {
 					reward_multiplier: { base: 1, per_p: 0.125, min: 1, max: 1.25 }

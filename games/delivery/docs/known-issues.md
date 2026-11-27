@@ -73,8 +73,13 @@ The player-visible consequence was that `estimateFrom` skipped a negative leg, s
 a deadline quoted from a closed tile came out *shorter* while the car could drive
 away freely.
 
-Now fixed in `City.DistanceAvoiding`, which treats the origin as passable and
-returns `-1` only for unwalkable terrain. Verified against the current tree:
+Now fixed on the live route path. Two rules carry it today:
+`floodRoutes` seeds the flood at the origin without ever testing
+`allowed[start]`, so a closed tile still expands its neighbours, and
+`City.DistanceAvoiding` passes `leaveBlockedOrigin=true` for the same reason
+(the strict `DistancesAvoiding`/`ReachAvoiding` forms keep the old behaviour
+deliberately — they answer "what is reachable FROM this seed" for the closure
+guard, not "where can this car drive"). Verified against the current tree:
 `estimateFrom` reports 16 on both sides (no shrinkage) and `RouteDistance` from
 the closed tile returns `3`.
 
@@ -113,28 +118,39 @@ corner near the depot, so the first example understates it. Re-measured after th
 per-candidate guarantee improved but the joint one is unchanged, because nothing
 in the guard ever looks at two candidates at once.
 
-Reproducible only when the pacing also allows overlap. With the shipped table
-(`every_ticks: 900`, `duration_ticks: 260`, `max_concurrent: 1`) a second closure
-can never start while the first is live, so the defect is **latent**: raising
-`max_concurrent` alone changes nothing. Verification over 6000 ticks with
-`max_concurrent` forced to 2: zero ticks had two closures live, and zero tiles
-were lost. The pairing above is therefore a property of the guard — proved by
-calling it directly — not a behaviour the shipped game can currently reach.
+Reproducible only when the pacing also allows overlap. The retired table used
+`closures.every_ticks: 900` and `duration_ticks: 260`; the live config is
+`disruptions.window_ticks: 600` with `closure.duration_min`/`duration_max`
+160/260, so a second closure still cannot start while the first is live and the
+defect is **latent** at the shipped `max_concurrent: 1`. Verification over 6000
+ticks on the old table with `max_concurrent` forced to 2: zero ticks had two
+closures live, and zero tiles were lost. The pairing above is therefore a
+property of the guard — proved by calling it directly — not a behaviour the
+shipped game can currently reach.
 
-Two conditions are needed together: `duration_ticks >= every_ticks` so runs can
-overlap, and `max_concurrent > 1` so the guard is asked about a second candidate.
-Once both hold, validate the union of a live closure plus the candidate before
-starting it, or reject the combination in the loader instead of accepting a knob
-whose value is unsound.
+Where the retired scheduler asked the guard about one candidate at a time, the
+current one validates the union: `rebuildDisruptionCache` collects the tiles of
+every earlier closure whose `EndTick` is still in the future, appends the new
+candidate's tiles, and skips the candidate when `closureIsSafe` rejects that
+union (`game/engine/disruptions.go`). Two conditions still have to hold together
+for an overlapping pair to exist at all — `duration_max >= window_ticks` so runs
+can overlap, and `max_concurrent > 1` so a second closure is considered.
+`max_concurrent: 2` is exercised, but only for cap enforcement and reload
+stability (`TestDisruptionChronologicalCapJSONReload`). No test asserts that a
+cap-2 pair leaves the map connected: `TestClosureNeverDisconnectsAnything` and
+`TestDisruptionClosureSafetyAndRouteInvalidation` both run at the shipped cap of
+1, so a regression in the union branch would only show on a city config that
+raises the cap.
 
 ## 4. The `order_starved` diagnostic is unreachable, so a broken menu is silent
 
 **Ticket:** `drbrain-delivery-swd` (cleanup, part a) · **Severity:** low —
 content bugs are caught by a test, not at runtime.
 
-`spawnOneFor` has a branch that emitted `order_starved: …` when no kitchen can
-supply the chosen item, with a comment saying the harness should surface it.
-It cannot be reached. The mechanism is subtler than "everything is filtered":
+`spawnOneFor` used to emit `order_starved: …` from its `nearestKitchenFor`
+fallback when no kitchen could supply the chosen item. The emission is gone; the
+fallback remains and cannot be reached. The mechanism is subtler than
+"everything is filtered":
 
 - `customerIsServable` returns `false` unless some demand has a reachable
   kitchen, and `spawnOneFor` returns before the branch in that case.
@@ -161,8 +177,9 @@ order and emits nothing to say why, so a player sees a customer that simply neve
 places work. `TestEveryCustomerHasASupplyingKitchen` catches a permanently
 unsupplied item at authoring time, which is why this stays low severity.
 
-The dead branch is gone: the feed no longer carries any `order_spawned` row, so
-there is nowhere to report it. Only the authoring test guards this now.
+Only the authoring test guards this now. The feed carries no `order_spawned` row
+and the fallback keeps its long comment explaining why it is unreachable, so
+whoever reads it does not mistake the silence for a bug to chase.
 
 ## 5. ~~The sim table's `tgt` column is not the governor's target~~ — FIXED
 
@@ -170,8 +187,9 @@ there is nowhere to report it. Only the authoring test guards this now.
 misled tuning.
 
 Was: `cmd/drbrain/sim.go:targetOf` hardcoded ratio `1.0` and cap `8`; the engine
-used a fleet ratio (`0.75` in `city.json`). With four driving cars the harness
-printed `tgt=4` while the governor returned `3`.
+then sized the target from a fleet ratio (`orders.target_orders_per_car` 0.75, a
+knob that no longer exists). With four driving cars the harness printed `tgt=4`
+while the governor returned `3`.
 
 Fixed by exposing `World.TargetActive()` and having the harness print that exact
 number. The target now comes from visible customers, not fleet size, so the

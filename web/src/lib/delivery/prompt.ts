@@ -64,8 +64,9 @@ Main queries:
 Subscription root \`deliverySession(id: ID!): Delivery_Snapshot!\` streams snapshots when the client supports graphql-ws.
 
 Main mutations (root fields, written below without the \`delivery\` prefix: \`assignOrder\` is \`deliveryAssignOrder\`, etc.; all creator-only, all return the updated \`Delivery_Snapshot\` unless noted; \`moveCar\` and \`clearMoves\` return only the \`Delivery_CarView\`). Several mutations in one document run in order when aliased at the root, e.g. \`mutation { m0: deliveryMoveCar(...) { id queuedMoves } m1: deliveryMoveCar(...) { id queuedMoves } }\`:
-- \`assignOrder(id, orderId, carId, ownerToken)\` — point an order at a car and refresh its deadline from that car's position.
+- \`assignOrder(id, orderId, carId, ownerToken)\` — point an order at a car and refresh its deadline from that car's position. With the autopilot licence owned this also turns auto-run on for a car that is not already driving, so the car collects and delivers without a separate \`setAutoRun\`; a car already auto-running is not interrupted. Without the licence the car stays manual.
 - \`unassignOrder(id, orderId, ownerToken)\` — return the order to PENDING.
+- \`declineOrder(id, orderId, ownerToken)\` — refuse a PENDING or ASSIGNED order before pickup. No cash fine, but it counts as a service outcome, so decline rather than let work expire. Needs the \`decline\` mechanic unlocked (tier 2 on the shipped maps).
 - \`moveCar(id, carId, direction: NORTH|SOUTH|EAST|WEST, ownerToken)\` — append one step to the car's queue; does not advance the clock. Returns that car (\`queuedMoves\` shows the plan; position and \`lastReject\` are unchanged until a tick).
 - \`clearMoves(id, carId, ownerToken)\` — drop the whole queued route.
 - \`setSpeed(id, speed: Int, ownerToken)\` — clock multiplier; 0 pauses, 1/2/4 run.
@@ -73,9 +74,13 @@ Main mutations (root fields, written below without the \`delivery\` prefix: \`as
 - \`towCar(id, carId, ownerToken)\` — return a stranded car to its nearest depot for a fee.
 - \`buyCar(id, className, depotId = "d_main", ownerToken)\` — buy a vehicle at a depot.
 - \`buyTier(id, ownerToken)\` — buy the next tier's licence (\`tiers[].licensePrice\`) when it is \`eligible\`; the council applies it for a fee if you stall.
+- \`buyLicense(id, license: ROUTE_PLANNER|AUTOPILOT, ownerToken)\` — buy an automation licence once the \`route_planner\` mechanic is unlocked (\`automation\` block holds both prices). ROUTE_PLANNER enables \`driveTo\`; AUTOPILOT requires it and enables auto-run.
+- \`driveTo(id, carId, x, y, ownerToken)\` — one planned destination; cancels auto-run on that car.
+- \`setAutoRun(id, carId, enabled, ownerToken)\`, \`cancelDrive(id, carId, ownerToken)\` — drive assigned work automatically / stop driving and keep assignments.
 - \`build(id, kind: ROAD|BRIDGE|DEPOT|CHARGING_HUB|CHARGER, x, y, ownerToken)\` — build at the previewed tile; revalidates placement, unlocks, limits and affordability.
 - \`acceptContract(id, offerID, ownerToken)\` — commit to a monthly offer before \`offerUntilTick\`. Read \`contractOffers\`, \`activeContracts\`, and \`contractHistory\` for terms and progress.
 - \`transferOrder(id, orderId, toCarId, ownerToken)\` — transfer picked-up cargo between cars at the same depot. Reserved capacity and cold-chain rules still apply; delivery and spoil deadlines never reset.
+- \`winBackCustomer(id, customerId, ownerToken)\` — pay \`satisfaction.win_back_price\` to end a churned customer's cooldown immediately. Needs the \`satisfaction\` mechanic unlocked.
 - \`sellCar(id, carId, ownerToken)\` — sell a vehicle for the exact current \`cars[].resaleValue\` quote, including mileage depreciation when enabled; refused for the last vehicle or while it carries cargo or has an order assigned.
 - \`retire(id, ownerToken)\` — end the run for good; later mutations fail with GAME_OVER.
 - \`saveSession(id, ownerToken)\`, \`renameSession(id, displayName, ownerToken)\` — save now / name the save.

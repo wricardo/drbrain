@@ -283,10 +283,10 @@ creation; every later tier reveals districts, kitchens or customers and unlocks
 named mechanics, listed in `tiers[].unlocks`: `economy`, `credit`,
 `charging_purchase`, `decline`, `satisfaction`, `district_rep`, `route_planner`,
 `express`, `kitchen_prep`, `bulk`, `vehicle_access`, `calendar`, `contracts`,
-`infrastructure`, `transfer`, `disruptions`, `dispatcher`, `cold_chain`,
-`scheduled`, `batch`, `vip` and `procedural`. A locked mechanic is inert: its
+`infrastructure`, `transfer`, `disruptions`, `cold_chain`, `scheduled`,
+`batch`, `vip` and `procedural`. A locked mechanic is inert: its
 mutations fail with `CONFLICT` (see Errors) and its snapshot views are null, empty
-or neutral. The three shipped maps (`city`, `saopaulo`, `saopaulo2`) unlock every
+or neutral. The four shipped maps (`city`, `saopaulo`, `saopaulo2`, `sandbox`) unlock every
 mechanic across tiers 0-10 and then continue with procedural tiers; the
 tier-by-tier table for `city.json` is in `games/delivery/README.md`, and
 `tiers[].unlocks` in a snapshot is authoritative for any city.
@@ -296,7 +296,7 @@ Two purchases are called licences:
 | purchase | mutation | price | effect |
 |---|---|---|---|
 | tier licence | `deliveryBuyTier` | `tiers[].licensePrice`, cash kind `LICENSE` | applies the next tier and its unlocks |
-| automation licence | `deliveryBuyLicense(license: ROUTE_PLANNER \| DISPATCHER)` | the city's `automation` prices, cash kind `LICENSE` | one-off price plus a daily `AUTOMATION` fee; needs its mechanic unlocked first |
+| automation licence | `deliveryBuyLicense(license: ROUTE_PLANNER | AUTOPILOT)` | the city's `automation` prices, cash kind `LICENSE` | one-off price plus a daily `AUTOMATION` fee; needs its mechanic unlocked first |
 
 ```graphql
 query Ladder {
@@ -389,7 +389,7 @@ advancing time. Kinds are enum values, not strings or alternate action names:
 
 | Kind | Placement |
 |---|---|
-| `CHARGER` | Revealed, empty road or ground; counts toward the city-wide charger limit. |
+| `CHARGER` | Revealed, empty road or ground; the number of chargers is not capped. |
 | `ROAD` | Ground or building; demolition has a distinct price. |
 | `BRIDGE` | Water, with passable opposite neighbors; creates road. |
 | `DEPOT` | Empty road; creates a depot that incurs operating-cost rent. |
@@ -403,17 +403,17 @@ unlock; chargers may instead use the independent `charging_purchase` unlock.
 
 Snapshot `infrastructure` (`Delivery_InfrastructureView`) is non-null and exposes
 `enabled`, `prices { charger roadGround roadDemolish bridge depot chargingHub }`
-(`Delivery_InfrastructurePrices`), `limits { chargers hubLevels }`
+(`Delivery_InfrastructurePrices`), `limits { hubLevels }`
 (`Delivery_InfrastructureLimits`) and `allowedKinds` (a list of
 `Delivery_BuildKind`). Prices here are **already scaled** for current pressure.
 The quote query below is authoritative for the selected tile, including
 ground-versus-demolition road cost.
 
 City authoring keeps base prices in `infrastructure.prices` (`charger`,
-`road_ground`, `road_demolish`, `bridge`, `depot`, `charging_hub`), and caps in
-`infrastructure.limits` (`chargers`, `hub_levels`). Each price is rounded upward
-after applying `cost_multiplier(P)`. Zero price is free; zero charger/hub limits
-disable those purchases. `city.charging` exposes only energy-service rates and
+`road_ground`, `road_demolish`, `bridge`, `depot`, `charging_hub`), and the hub cap in
+`infrastructure.limits` (`hub_levels`). Each price is rounded upward
+after applying `cost_multiplier(P)`. Zero price is free; a zero hub limit
+disables hubs. `city.charging` exposes only energy-service rates and
 usage cost (`depotRate`, `chargerRate`, `chargerPricePerTick`).
 
 The engine's read-only `BuildPreview` shares command validation, including
@@ -437,7 +437,7 @@ query BuildPreview($id: ID!, $kind: Delivery_BuildKind!, $x: Int!, $y: Int!) {
       infrastructure {
         enabled
         prices { charger roadGround roadDemolish bridge depot chargingHub }
-        limits { chargers hubLevels }
+        limits { hubLevels }
         allowedKinds
       }
       builds { kind x y tick }
@@ -604,11 +604,10 @@ The customer's normal cooldown starts on decline; any `assignedCar` remains as
 history. Decline does not reset the on-time streak, but does count in the score's
 terminal-outcome denominator, lowering its on-time rate.
 
-The `decline` mechanic must be unlocked in a tiered city (tier 2 on all shipped
-maps); refusal while locked returns `CONFLICT` (`decline is not unlocked yet`).
-Cities without tiers have decline immediately. Picked-up and terminal orders
-return a conflict, ended runs return `GAME_OVER`, and missing/invalid owner
-credentials return `FORBIDDEN`.
+The `decline` mechanic must be unlocked (tier 2 on all shipped maps); refusal
+while locked returns `CONFLICT` (`decline is not unlocked yet`). Picked-up and
+terminal orders return a conflict, ended runs return `GAME_OVER`, and
+missing/invalid owner credentials return `FORBIDDEN`.
 
 ```graphql
 mutation {
@@ -892,21 +891,44 @@ The board reads the saved projection, so a live run can lag until its next save.
 ### Purchased route planning and auto-run
 
 Automation is optional and remains locked until its mechanic is unlocked.
-`deliveryBuyLicense(id, license: ROUTE_PLANNER, ownerToken)` buys the route
-planner once; `licenses` exposes owned licences in sorted order. `DISPATCHER`
-is the separate assignment licence, not a synonym for route planning.
+`deliveryBuyLicense(id, license, ownerToken)` buys one licence once, each priced
+by the city's `automation` block:
+`ROUTE_PLANNER` (`route_planner_price`, `route_planner_per_day`) unlocks
+`deliveryDriveTo`; `AUTOPILOT` (`autopilot_price`, `autopilot_per_day`) unlocks
+`deliverySetAutoRun` and assignment-enabled auto-run, and requires the route
+planner licence: auto-run has to drive somewhere, so it cannot be bought first.
+`deliveryCancelDrive` needs either. `licenses` exposes owned licences in sorted order.
 Licence purchases have cash kind `LICENSE` (category `BUILDS`); daily operating
 fees have kind `AUTOMATION` (category `OPERATIONS`).
 
 `deliveryDriveTo` replaces destinations with one target and plans immediately,
-without advancing the clock. The planner respects current closures but ignores
-other cars and forecast disruptions. It caps its move queue at 64 and replans
+without advancing the clock. The planner respects current closures but plans as if
+other cars were not there, and ignores forecast disruptions. A car refused a tile
+because another car holds it keeps trying; after 3 consecutive refusals when the blocker has a lower car id, or 6
+otherwise (so a head-on pair opens up instead of both detouring), it replans around that tile for as long as a route exists that its
+battery covers, and otherwise keeps waiting rather than giving up. It caps its move queue at 64 and replans
 after a rejection or when the queue empties. Unreachable goals are cleared and
 emit `autopilot_stuck`. Inspect `cars { stops { x y } autoRun queuedMoves lastReject }`
 rather than assuming planning guarantees delivery.
 
-`deliverySetAutoRun(enabled: true)` drives assigned work: charging when needed,
-then pickups and deliveries. It does not assign orders. `deliveryCancelDrive`
+`deliverySetAutoRun(enabled: true)` (autopilot licence) drives assigned work: charging when needed,
+then pickups and deliveries. It never assigns orders: which order goes to which
+car is always the client's decision, and no engine policy can take it. In
+practice a client rarely needs it, because assigning enables auto-run itself
+(below).
+
+`deliveryAssignOrder` enables auto-run implicitly when the autopilot licence is owned and the
+car is not already in it, so assignment is the whole instruction. The enable is
+skipped when the car is already auto-running, because `setAutoRun` cancels
+automation first and would discard an in-flight plan. Without the licence a car
+stays manual and the assignment is unchanged.
+
+A car that finishes its last assigned order keeps `autoRun: true`. With
+`automation.idle_return_depot` set it drives to the nearest depot and holds there;
+otherwise it stops in place. Either way the next assignment starts moving at once
+without another `setAutoRun` call, and nothing turns auto-run off except
+`deliveryCancelDrive`, a manual move, `deliveryClearMoves`, a tow, or the planner
+giving up (`autopilot_stuck`). `deliveryCancelDrive`
 clears goals, queued movement and auto-run; manual `deliveryMoveCar` and
 `deliveryClearMoves` also disable auto-run and clear goals. All four automation
 mutations return a snapshot, require creator credentials, map locked/missing
@@ -916,6 +938,9 @@ licences to `CONFLICT` and reject ended runs with `GAME_OVER`.
 mutation {
   buy: deliveryBuyLicense(id: "demo", license: ROUTE_PLANNER, ownerToken: "OWNER_TOKEN") {
     licenses ledger { money }
+  }
+  buyAutopilot: deliveryBuyLicense(id: "demo", license: AUTOPILOT, ownerToken: "OWNER_TOKEN") {
+    licenses
   }
   drive: deliveryDriveTo(id: "demo", carId: "car_1", x: 1, y: 1, ownerToken: "OWNER_TOKEN") {
     cars { id stops { x y } autoRun queuedMoves }
@@ -928,60 +953,6 @@ mutation {
   }
 }
 ```
-
-### Dispatcher policies
-
-`deliveryBuyLicense(license: DISPATCHER)` buys assignment separately from route
-planning. The city's optional `automation.max_rules` enables it when positive;
-`dispatcher_price` and `dispatcher_per_day` are then required non-negative
-knobs. Zero `max_rules` keeps existing route-planner-only cities unchanged.
-Both owned, unlocked licences contribute to daily automation fees.
-
-Rules run in phase 1 before auto-driving. Pending orders are sorted by deadline
-then ID. The first matching enabled rule wins, in ascending priority then rule
-ID order; failure to find a car never falls through to another matching rule.
-Empty kind/district/class filters match all, `maxBoxes: 0` is unlimited, and
-`minPay` compares the full on-time reward. District names and vehicle class names
-must exist in the current city. Only cars with `autoRun: true` are candidates.
-Car capacity includes both carried cargo and reservations for assigned pickups.
-
-`NEAREST` selects shortest routed pickup distance, `LEAST_LOADED` selects fewest
-carried/reserved boxes, and `MOST_BATTERY` selects most current battery units.
-Ties always use car ID. Feasibility shares deadline quotation (including kitchen
-preparation, kind multipliers and a possible first-assignment extension), with
-an additional real-route reachability check. Traffic and future disruptions
-are not forecast. `autoDecline` refuses matching work only when no allowed
-automatic car can feasibly serve it; a temporarily full hold does not prove
-infeasibility. Buying the dispatcher alone does not drive cars: purchase the
-route planner and enable auto-run too.
-
-```graphql
-mutation {
-  buy: deliveryBuyLicense(id: "demo", license: DISPATCHER, ownerToken: "OWNER_TOKEN") {
-    licenses
-  }
-  policy: deliveryUpsertRule(id: "demo", ownerToken: "OWNER_TOKEN", rule: {
-    priority: 0, enabled: true, kinds: [STANDARD], districts: [],
-    maxBoxes: 4, minPay: 20, classes: [], pick: LEAST_LOADED, autoDecline: false
-  }) {
-    rules {
-      id priority enabled kinds districts maxBoxes minPay classes pick autoDecline
-      assignedThisMonth declinedThisMonth
-    }
-  }
-}
-```
-
-Omit `rule.id` to create a generated ID; include it to replace an existing
-rule's policy while preserving engine-owned counters. `deliveryDeleteRule(id,
-ruleId, ownerToken)` removes one policy. `deliveryReorderRules(id, ids,
-ownerToken)` requires every existing rule ID exactly once and replaces
-priorities with list indices. Invalid values/filters or reorder permutations
-return `INVALID_ARGUMENT`, unknown edited/deleted IDs `NOT_FOUND`, and exceeding
-`max_rules` `LIMIT_REACHED`. All three require creator credentials, reject a
-missing/locked dispatcher licence with `CONFLICT`, and reject ended runs with
-`GAME_OVER`. `rules` is always a non-null list; assignment/decline counters
-report the current world month without mutating the saved state on reads.
 
 ### Cash statement
 
@@ -1219,7 +1190,6 @@ Event `type` values, all of which the engine emits:
 | `bankruptcy_warning` | projected monthly expenses exceed the credit line |
 | `run_over` | the run ended; the message names the reason |
 | `license_bought` | an automation licence was bought |
-| `dispatcher_rule_changed` | a dispatcher rule was created, updated, deleted or the rules reordered |
 | `autopilot_stuck` | the route planner could not reach a car's goal and cleared it |
 | `infrastructure_built` | a build purchase landed |
 
@@ -1280,7 +1250,7 @@ mutation {
     city { chargers { id x y } }
     ledger { money }
   }
-  # Sell and bank 70% of the original purchase price; keeps the last car and
+  # Sell and bank the current resaleValue quote; keeps the last car and
   # refuses a car that is carrying cargo or has an order assigned.
   deliverySellCar(id: "demo", carId: "car_1", ownerToken: "…") { cars { id } ledger { money } }
   # Costs tow_fee_per_tile x route distance (min tow_fee_min), clamped to the balance.
@@ -1331,7 +1301,6 @@ owning account).
 | `deliveryBuyTier` | snapshot | Tiers, licences and pressure |
 | `deliveryBuyLicense(license)` | snapshot | Purchased route planning and auto-run |
 | `deliveryDriveTo(carId, x, y)`, `deliverySetAutoRun(carId, enabled)`, `deliveryCancelDrive(carId)` | snapshot | Purchased route planning and auto-run |
-| `deliveryUpsertRule(rule)`, `deliveryDeleteRule(ruleId)`, `deliveryReorderRules(ids)` | snapshot | Dispatcher policies |
 | `deliveryRetire` | snapshot | Credit, run end and score |
 | `deliverySaveSession`, `deliveryRenameSession(displayName)`, `deliveryEvictSession`, `deliveryDeleteSession` | snapshot / `Boolean` | Mutation |
 | `deliveryClaimSessions(claims)` | `[Delivery_SessionClaimResult!]!` | Ownership, claiming and the save list |
@@ -1632,7 +1601,7 @@ Errors are GraphQL errors whose message begins with a machine-readable code:
 | `bad_request` | `INVALID_ARGUMENT` | malformed or out-of-range argument (including a month that has not started) |
 | `conflict` | `CONFLICT` | legal request, wrong state (unaffordable, locked, already done) |
 | `game_over` | `GAME_OVER` | the run has ended (`deliveryRetire` or bankruptcy); only reads still work |
-| `limit_reached` | `LIMIT_REACHED` | a quota: more than 64 queued steps per car, more dispatcher rules than `max_rules` |
+| `limit_reached` | `LIMIT_REACHED` | a quota: more than 64 queued steps per car |
 | `forbidden` | `FORBIDDEN` | owner token missing or wrong, and not the owning account |
 
 Both forms are present on every session/statement error, so a client may keep
@@ -1649,7 +1618,6 @@ naming the capability, for example:
 ```
 "conflict: decline is not unlocked yet"
 "conflict: route planner is not unlocked yet"
-"conflict: dispatcher is not unlocked yet"
 "conflict: transfer is not unlocked yet"
 "conflict: contracts is not unlocked yet"
 "conflict: building infrastructure is not unlocked yet"
@@ -1677,10 +1645,9 @@ client gets exhaustiveness checking:
 
 - `Delivery_Mode` — `STANDARD` `RELAXED`
 - `Delivery_Direction` — `NORTH` `SOUTH` `EAST` `WEST`
-- `Delivery_License` — `ROUTE_PLANNER` `DISPATCHER`
+- `Delivery_License` — `ROUTE_PLANNER` `AUTOPILOT`
 - `Delivery_OrderKind` — `STANDARD` `BULK` `EXPRESS` `COLD` `SCHEDULED` `BATCH` `VIP`
 - `Delivery_OrderState` — `PENDING` `ASSIGNED` `PICKED_UP` `DONE` `EXPIRED` `DECLINED` `SPOILED`
-- `Delivery_DispatchPick` — `NEAREST` `LEAST_LOADED` `MOST_BATTERY`
 - `Delivery_BuildKind` — `CHARGER` `ROAD` `BRIDGE` `DEPOT` `CHARGING_HUB`
 - `Delivery_CarState` — `IDLE` `CARRYING` `CHARGING` `STRANDED`
 - `Delivery_CashKind` — `OPENING` `DELIVERY` `TIP` `BATCH_BONUS` `LATE_DELIVERY` `ORDER_FINE` `WAGE` `MAINTENANCE` `RENT` `AUTOMATION` `INTEREST` `CHARGING` `TOW` `CAR_PURCHASE` `CAR_SALE` `BUILD` `LICENSE` `WIN_BACK` `GRANT`
@@ -1821,7 +1788,6 @@ is covered.
 | `Delivery_DistrictView`, `Delivery_CalendarView` | district service rates; daily demand cycle | District service, Calendar |
 | `Delivery_EconomyView` | operating-cost forecast | Operating costs |
 | `Delivery_LedgerView`, `Delivery_CashEntryView`, `Delivery_CarLedgerView`, `Delivery_MonthView`, `Delivery_MonthCategoryView`, `Delivery_ItemCount` | balance, statement, monthly and per-car reports | Ledger counters, Cash statement, Monthly report |
-| `Delivery_DispatchRule` | saved dispatcher policy | Dispatcher policies |
 | `Delivery_Build`, `Delivery_BuildQuote`, `Delivery_InfrastructureView`, `Delivery_InfrastructurePrices`, `Delivery_InfrastructureLimits` | builds and infrastructure pricing | Infrastructure builds |
 | `Delivery_Disruption`, `Delivery_ClosureView` | forecast and active disruptions; legacy street-works type, not returned by any field | Forecast disruptions |
 | `Delivery_ContractOffer`, `Delivery_Contract` | contract market and commitments | Monthly contracts |
@@ -1833,7 +1799,6 @@ is covered.
 | `Delivery_Admin`, `Delivery_AdminDeleteResult` | operator verbs | Admin |
 | `Delivery_Health` | liveness | Query |
 
-**Inputs**: `Delivery_RuleInput` (`deliveryUpsertRule`, see Dispatcher policies)
-and `Delivery_SessionClaimInput` (`deliveryClaimSessions`, see Ownership).
+**Inputs**: `Delivery_SessionClaimInput` (`deliveryClaimSessions`, see Ownership).
 
 **Enums**: all listed under Enums above.

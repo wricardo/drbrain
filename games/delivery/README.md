@@ -10,7 +10,7 @@ authored tiers the city keeps growing procedurally under stacking ascension
 modifiers until even a strong player or agent goes bankrupt. The score is how far
 you got and how well you ran the business.
 
-Three builtin cities ship (`city`, `saopaulo`, `saopaulo2`); players can create,
+Four builtin cities ship (`city`, `saopaulo`, `saopaulo2`, `sandbox`); players can create,
 publish and start sessions on their own cities. You start with one scooter and
 drive it by hand, one tile at a time, through the dashboard or the API; as you
 grow, licensed automation takes over the driving and then the dispatching (see
@@ -39,9 +39,10 @@ What exists today:
 - **Score.** Tier, net capital including fleet resale, and the on-time rate,
   frozen when the run ends and ranked on a public leaderboard
   (§"Progression").
-- **Automation.** A route-planner licence (drive-to, auto-run) and a dispatcher
-  licence with ordered assignment and decline rules, bought with
-  `deliveryBuyLicense` (§"Route planner and dispatcher").
+- **Automation.** Two separately bought licences, via `deliveryBuyLicense`
+  (§"Route planner and auto-run"): `ROUTE_PLANNER` (drive-to) and `AUTOPILOT`
+  (auto-run). Assignment is always manual; once assigned, an autopilot car
+  drives itself.
 - **Content.** Kitchen preparation, express, bulk, cold-chain, scheduled, batch
   and VIP orders, daily rush hours, vehicle access rules, contracts,
   infrastructure builds, depot cargo transfer and forecast disruptions.
@@ -73,7 +74,7 @@ Client types are generated from the schema by `cmd/gentypes`
 from a fresh start by meeting its requirements and paying its licence, and every
 tier opens districts, vehicle classes and mechanics that are actually usable;
 `TestEveryTierIsReachable`, `TestEveryMechanicIsUnlockedByTierTen` and
-`TestRevealedDistrictsBecomeReachable` guard that for all three shipped maps.
+`TestRevealedDistrictsBecomeReachable` guard that for all four shipped maps.
 Not built: MCP tools (deliberately skipped).
 
 ## Progression
@@ -83,16 +84,17 @@ The job changes as the city grows:
 - **Courier.** One scooter and a few customers: you assign orders, queue steps
   and watch the battery yourself. Tier 1 adds paid charging; tier 2 of the
   default city adds decline, customer satisfaction, district reputation and the
-  route-planner licence.
-- **Dispatcher.** Vans, trucks and e-cargo bikes make the fleet bigger than you
-  can drive by hand. The route-planner licence lets a car take a destination or
-  auto-run its assigned work, so your attention goes to which car takes which
-  order and which orders to decline.
-- **Operator.** The dispatcher licence (tier 10 of the default city) runs ordered
-  rules that assign and auto-decline for you. The work becomes policy: contracts,
+  route-planner and autopilot licences.
+- **Fleet.** Vans, trucks and e-cargo bikes make the fleet bigger than you can
+  drive by hand. The route-planner licence lets a car take a destination; the
+  autopilot licence, which builds on it, means assign → drive → deliver happens
+  without steering: your attention goes
+  to which car takes which order and which orders to decline. Deciding that is
+  the game: nothing assigns orders for you.
+- **Operator.** Tier 10 of the default city widens the problem: contracts,
   infrastructure and hub-and-spoke transfers, cold-chain and scheduled work, and
-  which districts to grow into. Both licences are bought with
-  `deliveryBuyLicense` once a tier unlocks them.
+  which districts to grow into. The licence is bought with `deliveryBuyLicense`
+  once a tier unlocks it.
 
 Progression is partly pulled and partly pushed. You pull by buying the next tier
 with `deliveryBuyTier` once its requirements are met. The council pushes: if you
@@ -169,14 +171,14 @@ council applies it for half the licence after `council_grace_ticks`.
 | 7 | Industrial Park | $41,000 | 4600 / 260 / 3.8 | contracts | warehouses, canteen |
 | 8 | Freight Yard | $51,000 | 5700 / 340 / 3.8 | infrastructure builds, cargo transfer | second depot `d_yard`, **e-cargo bike** class |
 | 9 | The Hills | $56,000 | 6900 / 430 / 4.0 | forecast disruptions | hills with rough ground |
-| 10 | Operations Centre | $62,000 | 8200 / 530 / 4.0 | dispatcher rules, cold-chain, scheduled, batch and VIP orders, procedural growth | depot bays |
+| 10 | Operations Centre | $62,000 | 8200 / 530 / 4.0 | cold-chain, scheduled, batch and VIP orders, procedural growth | depot bays |
 
 After tier 10 the city grows by one generated district per tier, each with its
 own ascension modifier (see §"Procedural growth"). Both São Paulo maps carry the
 same blocks and the same eleven tiers but unlock mechanics in their own order
 (São Paulo II compresses the arc around its three districts) and must reach every
 mechanic by tier 10; `TestEveryMechanicIsUnlockedByTierTen` enforces it for all
-three maps, and `TestDefaultCityFollowsTheEpicArc` pins the default city's order.
+four maps, and `TestDefaultCityFollowsTheEpicArc` pins the default city's order.
 
 Vehicle classes are gated by tier grants and fleet size is money-limited: the
 depot accepts any number of cars. The run starts with one scooter; every
@@ -472,8 +474,8 @@ double-booked and a head-on swap, which the engine refuses, is never planned; ne
 orders are inserted at the cheapest place in the cheapest car's tour after
 simulating legs, battery (ground tiles cost more battery than time), charge
 detours, hold space and every deadline; idle cars park on the depot; and spare
-money buys chargers where they cut the trip to charge the most (up to the city's
-charger limit). Like the sim bot it also buys tiers once the licence leaves a
+money buys chargers where they cut the trip to charge the most (while the gain
+stays above its threshold). Like the sim bot it also buys tiers once the licence leaves a
 reserve, declines orders it cannot serve after decline unlocks, and sells surplus
 cars. It still sees an order only when the engine raises it, so it is a ceiling
 for planning, not an oracle.
@@ -660,13 +662,15 @@ Demand targets multiply by the curve and cooldown intervals divide by it.
 `day`, `timeOfDay` in `[0,1)`, `multiplier`, `isPeak`, `nextPeakTick` and `curve`.
 The next peak is a strictly future trough-to-peak entry; during a rush it skips
 to the next rush, always-peak curves return the next day boundary, and curves
-with no peak tick return -1. All three shipped maps configure both mechanics and
+with no peak tick return -1. All four shipped maps configure both mechanics and
 unlock them through their tiers (district reputation at tier 2 and the calendar
 at tier 6 of the default city).
 
 Builtin cities ship from `games/delivery/maps`: `city` (`DrBrain City`, the default
-34×25 map), `saopaulo` (`São Paulo`, 40×40) and `saopaulo2` (`São Paulo II`,
-40×40); each climbs eleven authored tiers. Builtin
+34×25 map), `saopaulo` (`São Paulo`, 40×40), `saopaulo2` (`São Paulo II`,
+40×40) and `sandbox` (`DrBrain Sandbox`, the same 34×25 map with the route
+planner unlocked at tier 0 and `starting_money` $3,000 so the licence is
+affordable immediately); each climbs the same eleven authored tiers. Builtin
 city files live under `DELIVERY_CITIES_DIR` and are release-managed;
 `DELIVERY_CITY` names the legacy default file and must live inside that
 directory. Players create custom cities through `deliveryCreateCity`; those are
@@ -705,9 +709,10 @@ new frontier that later tiers pave and populate.
 
 ## Tiers
 
-The city climbs a ladder of tiers (`tiers` in the city file; `CitySchemaVersion` 4
-replaced `growth` and `max_chapter`). Tier 0 is free, has no requirements and
-applies at tick 0. Each later tier has a `license_price`, `requires`
+The city climbs a ladder of tiers (`tiers` in the city file, required since
+`CitySchemaVersion` 12; version 4 replaced `growth` and `max_chapter`). Tier 0 is
+free, has no requirements and applies at tick 0, and it unlocks the mechanics the
+city opens with. Each later tier has a `license_price`, `requires`
 (`min_tick`, `min_deliveries`, `min_reputation`), `council_grace_ticks`,
 `forced_fee_share`, `effects` (the old growth-effect vocabulary, now `TierEffect`)
 and `unlocks` (mechanic names, `engine/mechanics.go`).
@@ -724,19 +729,36 @@ and `unlocks` (mechanic names, `engine/mechanics.go`).
   the council never forces the tier. With credit enabled, forced fees remain
   owed and can push the business beyond its borrowing limit.
 - **Gating.** `World.Unlocked(m)` is true for a mechanic once an applied tier
-  lists it; a city with no tiers falls back to `legacyEnabled(m)` per mechanic
-  (configurable mechanics turn on only when their block exists; decline and
-  charger purchases remain available).
+  lists it. Every city carries a ladder; tier 0 opens what the city starts with,
+  and a mechanic no tier unlocks stays locked.
 - **Saves.** `SavedState.TierLog` (`Index`, `Tick`, `Forced`, `Fee`, `Skipped`) is
   replayed over the fresh city on import; ledger rows are not replayed, so a
   reload never charges twice. Saves older than version 3 get a log synthesized
   from the saved tick.
 - **Migration.** The v3→v4 city step turns each growth stage into a free tier
   with `min_tick = stage tick − 1` and `council_grace_ticks = 1`, so the council
-  applies it on exactly the old tick (`TestMigratedTiersFireOnTheOldStageTicks`).
+  applies it on exactly the old tick (`TestMigrateV3GrowthDocumentToTiers`).
   A free tier 0 that unlocks `charging_purchase` is inserted in front, and the
   street closures retain their tier gate (`closures.from_tier`). The subsequent
   pressure migration replaces the former per-stage pacing tables with curves.
+- **Every city has a ladder.** The v11→v12 step
+  (`migrateTierlessCityToLadder`) gives a stored document without `tiers` a free
+  tier 0 whose unlock list is exactly what its config blocks enabled: charging
+  and decline always, transfer never, and each optional mechanic (satisfaction,
+  district reputation, calendar, economy, credit, route planner,
+  procedural, contracts, disruptions, infrastructure, vehicle access, the
+  specialized order kinds, kitchen prep) only when its block authored it. No
+  capability is gained or lost, so an old custom city keeps playing as it did.
+  `tiers` is now required: `validate` rejects an empty ladder.
+- **Assignment is manual, driving is not.** The v12→v13 step
+  (`migrateRemoveDispatcher`) deletes `automation.max_rules`,
+  `automation.dispatcher_price`, `automation.dispatcher_per_day` and strips
+  `dispatcher` from every tier's `unlocks`. It is required rather than cosmetic:
+  `automation` is decoded strictly, so a document still carrying those keys
+  fails to load. A save that still lists the retired licence drops it on import,
+  because `licenses` is a free-form map and an unknown entry would otherwise
+  reach the GraphQL enum. The decision that remains the client's is *which car
+  takes which order*; the driving that follows an assignment is the engine's.
 
 ## Credit, bankruptcy and run results
 
@@ -758,12 +780,14 @@ score. The dashboard shows day/time and rush state, cash and credit, runway,
 cost breakdown and current resale values. Run-over offers a new run, exact-seed
 retry and analytics. Seeds travel as decimal strings to avoid browser rounding.
 
-## Route planner and dispatcher
+## Route planner and auto-run
 
 Automation is optional, tier-unlocked and separately licensed. `automation`
-sets licence purchase prices/daily fees, recharge target, battery margin,
-idle-depot policy and maximum rule count. Fleet-wide `CashAutomation` fees
-are operating expenses, not a charge per car.
+sets the licence purchase price and daily fee, recharge target, battery margin
+and idle-depot policy. Fleet-wide `CashAutomation` fees are operating expenses,
+not a charge per car. Assignment is not automatable: `deliveryAssignOrder` and
+`deliveryUnassignOrder` are the only ways an order changes hands, and no engine
+policy can take that decision.
 
 `driveTo` replaces stops and immediately queues a closure-aware BFS path.
 Routes deliberately ignore cars and forecast disruptions. They queue at most
@@ -774,23 +798,30 @@ to reachable charging when the next leg plus margin will not fit, then stays
 until the recharge target. It never assigns or tows by itself. Manual movement,
 clearing moves or towing cancels automatic driving.
 
-The dispatcher runs before route planning. Rules run by priority/ID and pending
-orders by deadline/ID. The first matching rule filters kind, district, boxes and
-pay, then chooses among auto-run cars of allowed classes using nearest,
-least-loaded or most-battery selection. Reserved pickups consume capacity.
-Auto-decline requires no feasible eligible vehicle; a temporarily full hold is
-not itself proof of infeasibility.
+**Assigning is the whole instruction.** With the licence owned,
+`AssignOrder` enables auto-run on a car that is not already driving and plans
+the pickup, so a client never has to pair `setAutoRun` with every assignment.
+An already-running car is left alone, because `setAutoRun` cancels automation
+first and would discard an in-flight plan. Without the licence the car stays
+manual and the assignment is unchanged.
 
-Licences, stops, auto-run/charging intent, rules, generated IDs and monthly
-assignment/decline counters survive saves. Reading a new month's counters
-does not mutate history. UI controls cover licences, per-car/fleet auto-run,
-click-to-drive, visible stops and rule editing/up/down priorities. `g` selects
-drive-to mode and `r` toggles auto-run.
+When the last assigned order is delivered the car keeps `autoRun: true`: with
+`automation.idle_return_depot` (as shipped) it drives to the nearest depot and
+waits, otherwise it stops where it is. The next assignment therefore starts
+moving at once. Only `cancelDrive`, `driveTo`, a manual move, `clearMoves`, a
+tow or an `autopilot_stuck` give-up turns auto-run off.
+
+Which car takes an order, and where it drives first (a charger, or straight to
+the destination), stays a client decision: that is the reasoning the game is
+about.
+
+Licences, stops and auto-run/charging intent survive saves. UI controls cover
+the licence, per-car/fleet auto-run, click-to-drive and visible stops. `g`
+selects drive-to mode and `r` toggles auto-run.
 
 ## Depot cargo transfer
 
-An applied tier must explicitly unlock `transfer`; tierless cities keep it
-disabled. `deliveryTransferOrder(id, orderId, toCarId, ownerToken)` moves one
+An applied tier must explicitly unlock `transfer`. `deliveryTransferOrder(id, orderId, toCarId, ownerToken)` moves one
 `PICKED_UP` order from its carrying car to a different car on the **same depot
 tile**. The receiver must have room after its other pickup reservations, and
 cold cargo cannot mix with other carried orders. Transfer is immediate and
@@ -823,7 +854,7 @@ including saved relative timing. Runtime growth has no authored-map dimension
 ceiling; authored inputs retain their validation bound.
 
 Large-map routing shares per-tick/topology distance fields across deadline
-quotes, dispatcher choices, charger searches and autopilot. Terrain, reveal,
+quotes, charger searches and autopilot. Terrain, reveal,
 build and closure transitions invalidate the derived memo; it is never saved.
 Measure the engine tick with:
 
@@ -842,12 +873,12 @@ graph               SDL copy, resolvers, conversions (generated/ holds gqlgen ou
 graph/model         hand-written Snapshot/LedgerView bound in gqlgen.yml
 game.go, doc.go     platform wiring: DELIVERY_* settings, catalogue, session manager
 history.go          history projection wiring (PostgreSQL)
-metrics.go          Prometheus collectors for the host metrics listener
 scripts             UI smoke and verification scripts
 justfile            offline recipes for the engine tools (map, play, sim, perfect, escalation)
 maps/city.json      the default city (hand-authored 34×25, eleven tiers; see content_test.go)
 maps/saopaulo.json  São Paulo, 40×40
 maps/saopaulo2.json São Paulo II, 40×40
+maps/sandbox.json   DrBrain Sandbox: city's layout, route planner unlocked at tier 0, $3,000 start
 testdata/maps       frozen copies of the maps that engine and session tests load
 llms.txt.tmpl       served at /delivery/llms.txt for AI agents
 docs/graphql.md     GraphQL API reference
@@ -1004,7 +1035,7 @@ adapters over `game/engine`, which knows nothing about HTTP or rendering.
   throughput, not demand.
 - **Vehicle classes are tier-granted and capacity-driven.** A class with
   `requires_grant` cannot be bought until a tier's `grant_car_class` effect opens
-  it (van at tier 3, truck at tier 5 and `cargo_bike` at tier 6 of the default
+  it (van at tier 3, truck at tier 5 and `cargo_bike` at tier 8 of the default
   city); the scooter is buyable from the start. Within the unlocked classes money
   is the only gate and the depot parks any number of cars, while wages and
   maintenance (§"Operating costs") make every extra car a running cost. Larger
@@ -1036,15 +1067,14 @@ adapters over `game/engine`, which knows nothing about HTTP or rendering.
   `ledger.declinedOrders`; `declinedTick` records when it happened (0 otherwise).
   There is no cash fine, but the decline contributes to district and global
   service windows. Picked-up cargo must be delivered or allowed to expire.
-  Tiered cities must unlock `decline` (tier 2 of the default city); legacy
-  cities without tiers have it immediately. The orders panel has a decline
-  control.
+  Tiered cities must unlock `decline` (tier 2 of the default city). The orders
+  panel has a decline control.
   Declining starts the customer's normal cooldown, preserves any `assignedCar`
   as history, and does not reset the on-time streak. It still counts in the
   score's terminal-outcome denominator, so declining lowers the on-time rate.
 - **Customer relationships are optional.** The root `satisfaction` settings
-  block enables them in cities without tiers; tiered cities must also unlock
-  `satisfaction`. The root `customers` key remains the locations array.
+  block configures them, and a tier must unlock `satisfaction`. The root
+  `customers` key remains the locations array.
   Shipped maps configure the block and unlock it with decline. Scores S clamp to [0,100].
   Suggested settings start at 60; on-time/late/expired/declined/spoiled outcomes
   change S by +4/−6/−15/−5/−15. Every 120 ticks, active scores drift one point
@@ -1119,7 +1149,7 @@ keeps a custom map's chargers free, while the shipped maps set $1/tick.
 `chargerRate` and `chargerPricePerTick` on static city previews and session
 snapshots. Snapshot `infrastructure` separately exposes `enabled`,
 `prices { charger roadGround roadDemolish bridge depot chargingHub }`,
-`limits { chargers hubLevels }` and enum-valued `allowedKinds`.
+`limits { hubLevels }` and enum-valued `allowedKinds`.
 Its prices are already scaled for current pressure, not unscaled config values.
 
 Charging is not a flat per-tick fee because the last tick is usually partial:
@@ -1155,14 +1185,15 @@ Example city settings (illustrative prices, not automatic defaults):
     "depot": 500,
     "charging_hub": 250
   },
-  "limits": {"chargers": 6, "hub_levels": 3}
+  "limits": {"hub_levels": 3}
 }
 ```
 
 All fields are required when this optional block is present. Prices are
-`ceil(base × cost_multiplier(P))`; zero is free, not disabled. A zero charger
-limit disables additional chargers; hub levels are limited per depot, not
-city-wide. Road, bridge and depot builds have no count cap.
+`ceil(base × cost_multiplier(P))`; zero is free, not disabled. Hub levels are
+limited per depot, not city-wide. Charger, road, bridge and depot builds have no
+count cap; whether chargers can be bought at all follows the `charging_purchase`
+mechanic unlock (schema version 15 removed `limits.chargers`).
 
 Network builds require `enabled` and the `infrastructure` mechanic. Chargers
 also retain their independent `charging_purchase` unlock, so migrating a city's
@@ -1183,9 +1214,8 @@ into this unified log.
 
 ## Operating costs
 
-The optional `economy` block holds the operating costs. Tiered cities must unlock
-`economy` (tier 0 of every shipped city); cities without tiers enable it by
-supplying the block.
+The optional `economy` block holds the operating costs. It needs the `economy`
+mechanic unlocked (tier 0 of every shipped city) and the block present.
 
 At each positive day boundary, after movement:
 
@@ -1265,8 +1295,8 @@ across restarts. Shipped maps configure kitchen preparation and unlock it at tie
 ### Monthly report
 
 The checking account is also summarised by accounting month. A month is the
-map's **`ticks_per_month`** (600 on the shipped map): about three minutes of
-unpaused 1x play, and five months across the 3000-tick canary run. The game has
+map's **`ticks_per_month`** (600 on the shipped map, at `tick_ms` 600, so about
+six minutes of unpaused 1x play), and five months across the 3000-tick canary run. The game has
 no wall clock calendar, so a tick-defined month is what makes a replay produce
 identical reports. Shorter months split a delivery run across rows; longer
 months leave a short session with only one row.
@@ -1326,7 +1356,7 @@ during `startTick <= tick < endTick`. Thus an event moves out of the forecast
 exactly at its start and has no effect at its end tick. Both lists expose id,
 kind, timestamps, affected tiles, district and kitchen id as applicable.
 `closures` is the active closure map/routing view, not the full disruption list.
-Forecasts warn the dispatcher; they do not block roads or disable charging early.
+Forecasts are advisory; they do not block roads or disable charging early.
 
 `disruption_announced`, `disruption_started` and `disruption_ended` events mark
 the lifecycle. The schedule and targets are re-derived after loading; announced
@@ -1452,7 +1482,7 @@ weight capped at 18) so triage is forced from tier 3, and raises licences steepl
 carry one or two customers) so every run ends at tier 16 or 17.
 
 Tests pin the structure rather than the difficulty. Content tests check, on all
-three shipped maps, that every tier can be reached by meeting its requirements
+four shipped maps, that every tier can be reached by meeting its requirements
 and paying its licence (`TestEveryTierIsReachable`), that the council alone walks
 a stalled player through the whole authored ladder and opens the whole map
 (`TestCouncilPushesAStalledPlayerThroughTheLadder`), that every mechanic is
