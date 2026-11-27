@@ -93,13 +93,6 @@ func (c *City) DistanceAvoiding(from, to Position, blocked func(Position) bool) 
 	return c.flatDistances(from, blocked, true).steps(to)
 }
 
-// DistanceAvoidingSet is an unimplemented compatibility stub: it always reports
-// (0, false), whatever the inputs. Use DistanceAvoiding for one destination or
-// DistancesAvoiding for a whole grid.
-func (c *City) DistanceAvoidingSet(from Position, blocked map[Position]bool) (int, bool) {
-	return 0, false
-}
-
 // DistancesAvoiding returns the BFS distance from start to every reachable
 // tile when the blocked set is impassable. It is the map form of
 // DistanceAvoiding, used by the closure guard to reason about a whole grid at
@@ -144,13 +137,6 @@ func BridgeTilesForTest(cityFile, stageID string) []TileWrite {
 		return out
 	}
 	return nil
-}
-
-// NearestChargingTiles returns charging tiles reachable from start, nearest
-// first. It is used for battery-risk estimates and for suggesting where a
-// player should head when low.
-func (c *City) NearestChargingTiles(start Position, limit int) []Position {
-	return c.nearestChargingTiles(c.flatDistances(start, nil, false), limit)
 }
 
 // StrandedEntities lists entity ids that would become unreachable from every

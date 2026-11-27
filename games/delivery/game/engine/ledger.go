@@ -460,11 +460,6 @@ func (w *World) recordCash(kind CashEntryKind, amount int, car *Car, orderID, me
 	return applied
 }
 
-// CarsOwned returns the fleet size, including stranded and parked cars. It is
-// the stable accessor for the `cars_owned` requirement; changing it to count
-// only drivable cars would silently change what that requirement means.
-func (w *World) CarsOwned() int { return len(w.Cars) }
-
 // UnmarshalJSON migrates historical upkeep counters and statement kinds at the
 // saved-data boundary; current engine and API contracts only expose operations.
 func (l *Ledger) UnmarshalJSON(data []byte) error {

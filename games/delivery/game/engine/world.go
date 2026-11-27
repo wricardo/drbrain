@@ -62,10 +62,6 @@ type World struct {
 	// while paused so a player can set up a move before resuming.
 	Paused bool
 
-	// Speed is the simulation multiplier (1, 2 or 4). It does not change what
-	// a tick does, only how often the driver calls Advance.
-	Speed int
-
 	// NextCarSeq is the counter behind generated car ids.
 	NextCarSeq int
 
@@ -301,7 +297,6 @@ func NewWorldRestore(city *City, cfg *CityConfig, seed uint64) (*World, error) {
 func newWorld(city *City, cfg *CityConfig, seed uint64, validateSchedule bool) (*World, error) {
 	w := &World{
 		City:              city,
-		Speed:             1,
 		Mode:              ModeStandard,
 		carClasses:        make(map[string]CarClassConfig, len(cfg.CarClasses)),
 		Ledger:            newStartLedger(cfg),

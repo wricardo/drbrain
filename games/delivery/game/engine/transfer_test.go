@@ -46,7 +46,7 @@ func transferJSON(t *testing.T, w *World) []byte {
 func TestTransferOrderAtDepot(t *testing.T) {
 	w, cfg, o, from, to := transferWorld(t)
 	before := w.ExportState()
-	paused, speed := w.Paused, w.Speed
+	paused := w.Paused
 	quoted := *o
 	if err := w.TransferOrder(o.ID, to.ID); err != nil {
 		t.Fatal(err)
@@ -59,7 +59,7 @@ func TestTransferOrderAtDepot(t *testing.T) {
 		t.Fatalf("transfer changed order beyond assigned car: got %+v, want %+v", *o, quoted)
 	}
 	after := w.ExportState()
-	if after.Tick != before.Tick || w.Paused != paused || w.Speed != speed ||
+	if after.Tick != before.Tick || w.Paused != paused ||
 		from.Battery != before.Cars[0].Battery || to.Battery != before.Cars[1].Battery ||
 		w.Ledger.Money != before.Ledger.Money || len(after.Events) != len(before.Events)+1 {
 		t.Fatal("transfer advanced time, charged money, changed battery or emitted extra events")
