@@ -27,6 +27,11 @@ type DisruptionKindConfig struct {
 	FromTier    int     `json:"from_tier"`
 }
 
+// ClosureDisruptionConfig configures forecast street works: a closure is a
+// contiguous run of SegmentTiles walkable tiles inside one district (or the
+// whole city), closed for DurationMin..DurationMax ticks. MaxConcurrent is the
+// cap on concurrent reservations across the schedule; zero is uncapped, which
+// makes the scheduler derive every window eagerly.
 type ClosureDisruptionConfig struct {
 	DisruptionKindConfig
 	SegmentTiles int `json:"segment_tiles"`
@@ -34,6 +39,9 @@ type ClosureDisruptionConfig struct {
 	MaxConcurrent int `json:"max_concurrent"`
 }
 
+// StormDisruptionConfig configures a storm: while active it adds
+// StormStepAdd battery to each step and multiplies drain by StormDrainMult,
+// across the whole map when WholeMap is set and inside one district otherwise.
 type StormDisruptionConfig struct {
 	DisruptionKindConfig
 	StormStepAdd   int     `json:"storm_step_add"`
@@ -41,14 +49,23 @@ type StormDisruptionConfig struct {
 	WholeMap       bool    `json:"whole_map"`
 }
 
+// OutageDisruptionConfig configures a charging outage: every charging tile
+// inside the affected district reports ChargingOutageAt, so rate is 0 and a
+// car there gains nothing. No extra knobs beyond the shared kind block.
 type OutageDisruptionConfig struct{ DisruptionKindConfig }
 
+// FestivalDisruptionConfig configures a demand festival: during the window,
+// demand is multiplied by FestivalMult and the express-kind weight is raised
+// by FestivalExpressAdd (an additive pressure-style boost).
 type FestivalDisruptionConfig struct {
 	DisruptionKindConfig
 	FestivalMult       float64 `json:"festival_mult"`
 	FestivalExpressAdd float64 `json:"festival_express_add"`
 }
 
+// StrikeDisruptionConfig configures a kitchen strike: the named kitchen stops
+// preparing and handing over orders for the window. No extra knobs beyond the
+// shared kind block.
 type StrikeDisruptionConfig struct{ DisruptionKindConfig }
 
 func cloneDisruptionsConfig(cfg *DisruptionsConfig) *DisruptionsConfig {
@@ -164,6 +181,10 @@ func validateDisruptionsConfig(city *CityConfig) []string {
 	return problems
 }
 
+// UnmarshalJSON records missing knobs for the loader. Required:
+// announce_lead_ticks and window_ticks, plus, for every kind block that is
+// present, weight/duration_min/duration_max/from_tier and that kind's own
+// knobs. Absent kind blocks are simply disabled rather than an error.
 func (cfg *DisruptionsConfig) UnmarshalJSON(raw []byte) error {
 	type plain DisruptionsConfig
 	var value plain

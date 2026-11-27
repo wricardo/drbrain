@@ -147,6 +147,10 @@ type BatchStatus struct {
 	bonusShare float64
 }
 
+// Batches returns one status row per live batch id, in first-seen order. It is
+// derived from the retained orders, never from a separate counter: reloads
+// therefore cannot forget a failed drop or award an all-on-time bonus to only
+// the surviving members. Members are sorted by id so the row is stable.
 func (w *World) Batches() []BatchStatus {
 	var out []BatchStatus
 	byID := make(map[string]int)

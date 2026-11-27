@@ -55,7 +55,7 @@ type World struct {
 
 	// startMoney is the map's opening balance. The score's cash term is a
 	// delta from it, not the absolute balance: starting money is capital, not
-	// an achievement.
+	// something the player earned.
 	startMoney int
 
 	// Paused stops Advance from doing anything. Commands are still accepted
@@ -78,7 +78,7 @@ type World struct {
 	// orderSeq is the counter behind generated order ids.
 	orderSeq int
 
-	// Ledger is money, reputation and the achievement counters.
+	// Ledger is money, reputation and the service/score counters.
 	Ledger *Ledger
 
 	// Seed makes every random decision reproducible. Spawning, jitter and
@@ -108,6 +108,9 @@ type World struct {
 	infrastructureCfg    *InfrastructureConfig
 	contractsCfg         *ContractsConfig
 	contractsBaseCity    *City
+	// Contracts are accepted monthly commitments, newest last. Each row keeps
+	// the quote it was accepted at, so a later tier or reload cannot rewrite
+	// terms; settlement is recorded on the row and is idempotent.
 	Contracts            []Contract
 	contractOffers       []ContractOffer
 	contractOfferMonth   int64
@@ -202,9 +205,13 @@ type Event struct {
 	Type string
 	// Message is display text for the feed.
 	Message string
-	// CarID and Pos name the subject when the event has one.
+	// CarID is the id of the car the event is about, or "" for a fleet-wide
+	// event (tiers, contracts, grants, bankruptcy).
 	CarID string
-	Pos   Position
+	// Pos is CarID's tile at emit time. It is only meaningful when CarID is
+	// set: an event with no car leaves it at (0,0), which is why the GraphQL
+	// field documents that (0,0) is ambiguous.
+	Pos Position
 }
 
 // Event type names.
@@ -545,20 +552,24 @@ func (w *World) ClearMoves(carID string) error {
 }
 
 // Advance runs exactly one tick and returns the events it produced. A paused
-// world does nothing and returns nil.
+// or finished world does nothing and returns nil.
 //
-// The order is fixed so a replay of (seed, commands) reproduces the world:
-//  1. replan automatic routes
-//  2. plan and resolve moves in car id order
-//  3. run arrival/waiting pickups, dropoffs and cargo checks
-//  4. charge cars, assigning depot slots in car id order
+// The order is fixed so a replay of (seed, commands) reproduces the world.
+// The numbers are the ones used by the phase comments in the body:
+//  1. replan automatic routes (stepAutopilot)
+//  2. plan and resolve moves together in car id order
+//  3. arrival work for the cars that moved (kitchen strikes,
+//     markKitchenArrival, resolveTileInteractions), then waiting kitchens and
+//     order-kind ticks
+//  4. charge cars, assigning depot charge slots in car id order
 //  5. apply council tiers before spawning
 //  6. spawn due orders
-//  7. expire overdue orders and maintain customer relationships
-//  8. retire and start street works
-//  9. bill daily operations, monthly rent and interest
-//
-// 11. check bankruptcy at month boundaries, then increment Tick
+//  7. expire overdue orders
+//  8. maintain customer relationships after every outcome, including expiry
+//  9. announce/start/end disruptions after this tick's movement
+//  10. bill daily operations, then monthly interest
+//  11. settle contracts before the bankruptcy decision
+//  12. check bankruptcy at month boundaries, then increment Tick
 func (w *World) Advance() []Event {
 	if w.RunOver || w.Paused {
 		return nil
@@ -617,24 +628,26 @@ func (w *World) Advance() []Event {
 	// 5. Council progression precedes spawning.
 	w.stepCouncil()
 
-	// 6-7. Order lifecycle.
+	// 6. Spawn due orders.
 	w.spawnOrders()
+
+	// 7. Expire overdue orders.
 	w.expireOrders()
 
-	// 7. Relationship maintenance follows every outcome, including expiry.
+	// 8. Relationship maintenance follows every outcome, including expiry.
 	w.stepSatisfaction()
 
-	// 8. Announce/start/end disruptions after this tick's movement.
+	// 9. Announce/start/end disruptions after this tick's movement.
 	w.stepDisruptions()
 
-	// 9. Operating bills follow the player's movement and parking decisions.
+	// 10. Operating bills follow the player's movement and parking decisions.
 	w.billEconomy()
 	w.billInterest()
 
-	// 10. Contract settlements precede the bankruptcy decision.
+	// 11. Contract settlements precede the bankruptcy decision.
 	w.stepContracts()
 
-	// 11. Recurring expenses and interest can put a run beyond its credit line.
+	// 12. Recurring expenses and interest can put a run beyond its credit line.
 	w.checkBankruptcy()
 
 	w.Tick++
@@ -1137,11 +1150,16 @@ func (w *World) depot(id string) (Depot, bool) {
 // before this, where an unconditional free teleport made every running-cost rule
 // in the game optional.
 //
-// The fee is CLAMPED to the balance rather than refusing the tow, and
+// The fee is CLAMPED to the available balance rather than refusing the tow, and
 // deliberately so: a player who is broke AND stranded must still be able to get
 // their car back, or the only escape from an empty battery at $0 is abandoning
-// the save. A tow therefore can never deadlock, and it can never make money
-// negative.
+// the save. A tow therefore can never deadlock.
+//
+// The clamp is exactly recordCash's incidental-expense rule: it applies only
+// while credit is disabled. Once the credit mechanic is unlocked CashTow is
+// charged in full and may take the balance negative, down to the credit line —
+// from there bankruptcy, not the tow, is what stops the run. With credit off a
+// tow can never make money negative.
 func (w *World) Tow(carID string) error {
 	if err := w.guard(); err != nil {
 		return err

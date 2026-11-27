@@ -470,13 +470,30 @@ type SatisfactionConfig struct {
 }
 
 // Curve is a linear pressure response bounded at both ends.
+//
+// It maps a pressure value p to a value in the caller's own unit (a pay
+// multiplier, a tick count, an order count): Base is the value at p == 0, PerP
+// is the slope per unit of pressure, and the result is clamped to [Min, Max].
+// So Min/Max bound the OUTPUT, not the pressure. All four knobs are required
+// in JSON even when zero is a legal value, because a missing multiplier is
+// almost always an authoring mistake.
 type Curve struct {
+	// Base is the value at zero pressure.
 	Base float64 `json:"base"`
+	// PerP is added per unit of pressure above zero; a negative slope makes
+	// the value fall as pressure rises.
 	PerP float64 `json:"per_p"`
-	Min  float64 `json:"min"`
-	Max  float64 `json:"max"`
+	// Min clamps the low end of the output.
+	Min float64 `json:"min"`
+	// Max clamps the high end of the output.
+	Max float64 `json:"max"`
 }
 
+// At evaluates the curve at pressure p: Base + PerP*p clamped to [Min, Max].
+// Every caller evaluates it at a fixed reference point (a month's opening
+// pressure for contracts, the spawn tick for order kinds), never at the later
+// tick where the money changes hands, so a quote cannot drift between offer
+// and settlement.
 func (c Curve) At(p float64) float64 {
 	return min(max(c.Base+c.PerP*p, c.Min), c.Max)
 }
@@ -510,6 +527,10 @@ type CurvesConfig struct {
 
 const allPressureCurves uint8 = 1<<6 - 1
 
+// UnmarshalJSON records which of the six pressure curves were absent. Go
+// literals always supply every field, so presence can only be checked at the
+// JSON boundary; the bits let the loader name the missing curve instead of
+// letting a zero-sized multiplier quietly flatten the pacing.
 func (c *CurvesConfig) UnmarshalJSON(raw []byte) error {
 	var fields struct {
 		TargetPerCustomer *Curve `json:"target_per_customer"`
@@ -613,6 +634,8 @@ type ProceduralConfig struct {
 	missing []string
 }
 
+// ProceduralCustomersConfig is the per-district customer count and cooldown
+// range for a generated district. All five fields are required.
 type ProceduralCustomersConfig struct {
 	Min         int   `json:"min"`
 	Max         int   `json:"max"`
@@ -623,6 +646,8 @@ type ProceduralCustomersConfig struct {
 	missing []string
 }
 
+// ProceduralKitchensConfig is the per-district kitchen count and menu-size
+// range for a generated district. All four fields are required.
 type ProceduralKitchensConfig struct {
 	Min     int `json:"min"`
 	Max     int `json:"max"`
@@ -632,6 +657,8 @@ type ProceduralKitchensConfig struct {
 	missing []string
 }
 
+// ProceduralChargersConfig is the per-district charger count range for a
+// generated district. Both fields are required (min <= max).
 type ProceduralChargersConfig struct {
 	Min int `json:"min"`
 	Max int `json:"max"`

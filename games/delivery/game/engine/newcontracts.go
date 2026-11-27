@@ -19,6 +19,10 @@ type ContractsConfig struct {
 	missing          []string
 }
 
+// UnmarshalJSON records missing knobs for the loader. Required:
+// offers_per_month, offer_window_ticks, max_active, and every field of all
+// four curves in each of the three kind blocks (a partial curve is an error,
+// not a defaulted one).
 func (c *ContractsConfig) UnmarshalJSON(raw []byte) error {
 	type plain ContractsConfig
 	var value plain
@@ -40,6 +44,10 @@ func (c *ContractsConfig) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
+// DistrictVolumeConfig prices a district_volume contract: the target is the
+// number of orders (evaluated at the month's opening pressure), the contract
+// pays Bonus and charges Penalty when the on-time rate over its outcomes falls
+// below MinOnTimeRate. All four knobs are required.
 type DistrictVolumeConfig struct {
 	Orders        Curve   `json:"orders"`
 	MinOnTimeRate float64 `json:"min_on_time_rate"`
@@ -47,16 +55,26 @@ type DistrictVolumeConfig struct {
 	Penalty       Curve   `json:"penalty"`
 }
 
+// KitchenExclusiveConfig prices a kitchen_exclusive contract: the player holds
+// the kitchen for the month and pays PenaltyEach (per missed outcome) for
+// every qualifying order it fails. Required.
 type KitchenExclusiveConfig struct {
 	PenaltyEach Curve `json:"penalty_each"`
 }
 
+// ZeroExpiryConfig prices a zero_expiry contract: Ticks (from the curve, in
+// ticks) is the window length pinned at acceptance, the contract pays Bonus on
+// success and charges Penalty on failure. All three curves are required.
 type ZeroExpiryConfig struct {
 	Ticks   Curve `json:"ticks"`
 	Bonus   Curve `json:"bonus"`
 	Penalty Curve `json:"penalty"`
 }
 
+// ContractKind names the rule set behind a monthly contract offer. The three
+// kinds are the only ones the offer generator produces, and each has its own
+// config block (DistrictVolumeConfig, KitchenExclusiveConfig,
+// ZeroExpiryConfig).
 type ContractKind string
 
 const (
@@ -290,6 +308,12 @@ func (w *World) ContractOffers() []ContractOffer {
 	return out
 }
 
+// AcceptContract takes one of the month's open offers. It requires the
+// contracts mechanic and a configured block, refuses an id that is not in the
+// live offer window, refuses an expired offer, and enforces MaxActive plus the
+// per-kitchen exclusivity rule. The accepted offer is stored verbatim (quote
+// included) so a later tier or a reload cannot rewrite what the player
+// committed to; a zero-expiry contract additionally pins EndTick at acceptance.
 func (w *World) AcceptContract(id string) error {
 	if err := w.guard(); err != nil {
 		return err

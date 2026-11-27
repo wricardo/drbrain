@@ -2,9 +2,11 @@
 // orders, the tick loop that advances them, and the rules that govern
 // movement and deliveries.
 //
-// The engine is deliberately transport-agnostic. GraphQL, the web UI and MCP
-// are all adapters over the values defined here; nothing in this package
-// knows about HTTP, JSON responses or rendering.
+// The engine is deliberately transport-agnostic. The unified GraphQL gateway
+// (games/delivery/graph) and the web UI are adapters over the values defined
+// here; nothing in this package knows about HTTP, JSON responses or rendering.
+// Delivery ships no MCP server — unlike tesla — so no MCP tools exist to keep
+// in sync with these rules.
 package engine
 
 // CellType is the terrain at a grid coordinate.

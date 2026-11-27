@@ -15,7 +15,7 @@ import (
 // SavedState is exported and imported as one struct rather than through narrow
 // setters, because the narrow-setter shape had a real failure mode: a field the
 // restore path forgot was silently left at its zero value. Build-added chargers,
-// district reveals, achievement flags and the order spawner's memory were all
+// district reveals, unlocked mechanics and the order spawner's memory were all
 // lost across a reload while every individual setter looked correct.
 //
 // City mutations are NOT stored a second time. ImportState replays the saved
@@ -43,7 +43,9 @@ type SavedState struct {
 	Version int `json:"version,omitempty"`
 
 	// Mode, RunOver, EndReason and EndTick are the run state. A save without
-	// them is a standard run that is not over.
+	// them is a standard run that is not over. EndReason is one of the End*
+	// sentinels (EndBankrupt or EndRetired) and is only meaningful while RunOver
+	// is set.
 	Mode      Mode   `json:"mode,omitempty"`
 	RunOver   bool   `json:"run_over,omitempty"`
 	EndReason string `json:"end_reason,omitempty"`
@@ -60,7 +62,7 @@ type SavedState struct {
 	// Seed drives every deterministic decision, so a save without it cannot
 	// replay.
 	Seed uint64 `json:"seed"`
-	// Ledger is the cash, reputation and achievement state.
+	// Ledger is the cash, reputation and service-counter state.
 	Ledger *Ledger `json:"ledger"`
 
 	// Cars and Orders are deep copies taken by ExportState, so serialising them
@@ -72,9 +74,14 @@ type SavedState struct {
 	NextCarSeq int `json:"next_car_seq"`
 	OrderSeq   int `json:"order_seq"`
 
-	Builds    []Build    `json:"builds,omitempty"`
+	// Builds are the player's paid infrastructure decisions, replayed after
+	// the tier log on restore so terrain and entities match what was bought.
+	Builds []Build `json:"builds,omitempty"`
+	// Contracts are accepted monthly commitments. Each row carries the quote it
+	// was accepted at, so a reload cannot rewrite terms or rescore a month.
 	Contracts []Contract `json:"contracts,omitempty"`
-	// Legacy saves decode this once; new exports use Builds exclusively.
+	// PlacedChargers is the retired pre-Builds representation of paid chargers.
+	// Legacy saves decode it once; new exports leave it empty.
 	PlacedChargers []ChargerConfig `json:"placed_chargers,omitempty"`
 
 	// TierLog is the applied tiers in order. The city itself is not stored:
@@ -87,13 +94,18 @@ type SavedState struct {
 	// tier is not eligible yet (or the save predates tiers).
 	TierEligibleSince *int64 `json:"tier_eligible_since,omitempty"`
 
-	// Relationship history is sparse: missing customers use the configured
-	// start value. Older saves have neither map.
-	Satisfaction    map[string]float64       `json:"satisfaction,omitempty"`
-	ChurnedUntil    map[string]int64         `json:"churned_until,omitempty"`
+	// Satisfaction and ChurnedUntil are sparse per-customer relationship state:
+	// a customer absent from the map uses the configured start value. Older
+	// saves have neither map.
+	Satisfaction map[string]float64 `json:"satisfaction,omitempty"`
+	ChurnedUntil map[string]int64   `json:"churned_until,omitempty"`
+	// GlobalWindow and DistrictWindows are the rolling service-score rings that
+	// drive reputation pay. Their sums are re-derived on import.
 	GlobalWindow    OutcomeWindow            `json:"global_window,omitempty"`
 	DistrictWindows map[string]OutcomeWindow `json:"district_windows,omitempty"`
-	Licenses        map[string]bool          `json:"licenses,omitempty"`
+	// Licenses records one-time automation purchases (route planner). Unknown
+	// entries are dropped on import rather than reaching a snapshot enum.
+	Licenses map[string]bool `json:"licenses,omitempty"`
 	Rules           []DispatchRule           `json:"rules,omitempty"`
 	NextRuleSeq     int                      `json:"next_rule_seq,omitempty"`
 

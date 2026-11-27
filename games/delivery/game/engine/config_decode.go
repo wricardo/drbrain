@@ -40,6 +40,12 @@ func decodeRequiredConfig(raw []byte, dst any, required ...string) ([]string, er
 	return missing, nil
 }
 
+// UnmarshalJSON records which required knobs are absent. The decode itself is
+// still strict (unknown fields refuse the document); the field list is what
+// lets the loader report "credit.interest_rate is required" instead of
+// silently accepting a zero that would break pacing. Required: weight.*,
+// min_size, max_size, deadline_mult, pay_mult, plus the knobs the chosen
+// Mechanic uses (express/vip/cold/scheduled/batch).
 func (c *OrderKindConfig) UnmarshalJSON(raw []byte) error {
 	type plain OrderKindConfig
 	var value plain
@@ -79,6 +85,8 @@ func (c *OrderKindConfig) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
+// UnmarshalJSON records missing knobs for the loader. Required: credit_base,
+// credit_per_tier, interest_rate (all three, even when zero is legal).
 func (c *CreditConfig) UnmarshalJSON(raw []byte) error {
 	type plain CreditConfig
 	var value plain
@@ -88,6 +96,10 @@ func (c *CreditConfig) UnmarshalJSON(raw []byte) error {
 	return err
 }
 
+// UnmarshalJSON records missing knobs for the loader. Required:
+// route_planner_price, route_planner_per_day, recharge_to, idle_return_depot,
+// charge_margin. An explicit false is a valid authored value for
+// idle_return_depot, so it too must be present rather than omitted.
 func (c *AutomationConfig) UnmarshalJSON(raw []byte) error {
 	type plain AutomationConfig
 	var value plain
@@ -102,6 +114,11 @@ func (c *AutomationConfig) UnmarshalJSON(raw []byte) error {
 	return err
 }
 
+// UnmarshalJSON records missing knobs for the loader. Required: chunk_size,
+// chunks_per_tier, license_base, license_growth, min_ticks_in_tier,
+// council_grace_ticks, forced_fee_share, water_from_tier, max_attempts and the
+// three nested blocks (customers, kitchens, chargers), which are then decoded
+// with their own presence checks.
 func (c *ProceduralConfig) UnmarshalJSON(raw []byte) error {
 	type plain ProceduralConfig
 	var value plain
@@ -111,6 +128,8 @@ func (c *ProceduralConfig) UnmarshalJSON(raw []byte) error {
 	return err
 }
 
+// UnmarshalJSON records missing knobs for the loader. Required: min, max,
+// interval_min, interval_max, jitter.
 func (c *ProceduralCustomersConfig) UnmarshalJSON(raw []byte) error {
 	type plain ProceduralCustomersConfig
 	var value plain
@@ -120,6 +139,8 @@ func (c *ProceduralCustomersConfig) UnmarshalJSON(raw []byte) error {
 	return err
 }
 
+// UnmarshalJSON records missing knobs for the loader. Required: min, max,
+// menu_min, menu_max.
 func (c *ProceduralKitchensConfig) UnmarshalJSON(raw []byte) error {
 	type plain ProceduralKitchensConfig
 	var value plain
@@ -129,6 +150,7 @@ func (c *ProceduralKitchensConfig) UnmarshalJSON(raw []byte) error {
 	return err
 }
 
+// UnmarshalJSON records missing knobs for the loader. Required: min, max.
 func (c *ProceduralChargersConfig) UnmarshalJSON(raw []byte) error {
 	type plain ProceduralChargersConfig
 	var value plain

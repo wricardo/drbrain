@@ -37,6 +37,11 @@ func cloneInfrastructureConfig(cfg *InfrastructureConfig) *InfrastructureConfig 
 	return &copy
 }
 
+// UnmarshalJSON records missing knobs for the loader. Required: enabled,
+// prices.charger, prices.road_ground, prices.road_demolish, prices.bridge,
+// prices.depot, prices.charging_hub, limits.chargers, limits.hub_levels. The
+// prices are base dollars before the pressure cost multiplier is applied;
+// omitted them rather than zeroing a price the player would be charged.
 func (cfg *InfrastructureConfig) UnmarshalJSON(raw []byte) error {
 	type plain InfrastructureConfig
 	var value plain

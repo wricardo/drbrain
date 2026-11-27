@@ -5,12 +5,20 @@ import (
 	"sort"
 )
 
-// OutcomeWindow is a bounded ring of terminal service scores. Sum is derived on
-// import; retaining it in memory makes each outcome update constant-time.
+// OutcomeWindow is a bounded ring of terminal service scores. Next is the
+// write cursor into Scores and is persisted, so a restored window keeps
+// overwriting the right slot; sum is NOT persisted and is re-derived on
+// import by rebuild, which is what keeps each update constant-time without
+// storing a second source of truth.
 type OutcomeWindow struct {
+	// Scores is the ring contents in write order, oldest first once full. Its
+	// length is the window size, not the configured limit: entries are only
+	// trimmed when add is called with a smaller limit.
 	Scores []float64 `json:"scores,omitempty"`
-	Next   int       `json:"next,omitempty"`
-	sum    float64
+	// Next is the write cursor and IS persisted, so a restored window keeps
+	// overwriting the correct slot instead of replaying from the start.
+	Next int `json:"next,omitempty"`
+	sum  float64
 }
 
 func (r *OutcomeWindow) add(score float64, limit int) {
@@ -140,6 +148,11 @@ type DistrictStatus struct {
 	Customers     []string
 }
 
+// Districts returns one status row per configured district, in configuration
+// order. Rate is the district's rolling service average (initial_rate until an
+// outcome lands) and PayMultiplier is the pay factor it implies, which is 1
+// while the district_reputation mechanic is locked. Customers is a copy, so a
+// caller cannot mutate the cached membership.
 func (w *World) Districts() []DistrictStatus {
 	cfg := w.reputationSettings()
 	out := make([]DistrictStatus, 0, len(w.districtNames))

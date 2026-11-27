@@ -33,8 +33,15 @@ type Disruption struct {
 	KitchenID    string
 }
 
+// ActiveAt reports whether the disruption is in effect at tick: the window is
+// half-open, StartTick <= tick < EndTick, so the shock is live on its start
+// tick and already over on its end tick. Same convention as Closure.ActiveAt.
 func (d Disruption) ActiveAt(tick int64) bool { return d.StartTick <= tick && tick < d.EndTick }
 
+// ForecastAt reports whether the disruption has been announced but not started
+// at tick: AnnounceLeadTicks early, the window is AnnounceTick <= tick <
+// StartTick. At tick == StartTick the shock is active, not merely forecast, so
+// a client shows one banner, not two.
 func (d Disruption) ForecastAt(tick int64) bool { return d.AnnounceTick <= tick && tick < d.StartTick }
 
 // A window sees completed ticks only. A tier purchased during its opening tick
@@ -513,6 +520,11 @@ func (w *World) Forecast() []Disruption {
 	return out
 }
 
+// ActiveDisruptions returns the disruptions live at the current tick, with
+// their affected-tile footprints materialised for display. It is a snapshot
+// view: the tiles are recomputed from today's topology, so it is not a
+// replay-safe record. Reading it lazily rebuilds the disruption cache from
+// (seed, tier log, builds) if that is stale.
 func (w *World) ActiveDisruptions() []Disruption {
 	w.ensureDisruptions()
 	var out []Disruption
@@ -586,6 +598,10 @@ func (w *World) disruptionStepCost(p Position, stepCost int) int {
 	return int(math.Ceil(float64(cost) * mult))
 }
 
+// ChargingOutageAt reports whether an active outage disruption covers p, i.e.
+// no battery may be bought there this tick. It is consulted by chargeRate, so
+// every caller that quotes a charge rate (movement planning, RouteStepCost,
+// the harness) sees the outage without asking separately.
 func (w *World) ChargingOutageAt(p Position) bool {
 	w.ensureDisruptions()
 	for _, d := range w.disruptions {
@@ -596,6 +612,10 @@ func (w *World) ChargingOutageAt(p Position) bool {
 	return false
 }
 
+// KitchenOnStrike reports whether an active strike disruption names this
+// kitchen. Callers gate kitchen preparation, order spawning and pickup on it,
+// so a struck kitchen queues nothing new and hands over nothing already
+// preparing.
 func (w *World) KitchenOnStrike(id string) bool {
 	w.ensureDisruptions()
 	for _, d := range w.disruptions {

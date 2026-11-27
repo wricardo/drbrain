@@ -11,20 +11,22 @@ import (
 // the 3000-tick canary run five months at roughly 48 deliveries per month.
 
 // Ledger is the playthrough's running score: money, reputation and the
-// counters that achievements read. It is deliberately a plain struct of
+// counters read by the score (score.go), the tier requirements (TierRequires)
+// and the HUD/snapshot views. It is deliberately a plain struct of
 // monotonic-ish totals, so requirement checks never have to interpret the
 // world.
 //
 // Distinction worth keeping straight:
 //
 //	Money       current balance (spendable, can go down)
-//	MoneyEarned lifetime earnings (never decreases; achievements read this)
+//	MoneyEarned lifetime earnings (never decreases; the score and the HUD
+//	            read this)
 type Ledger struct {
 	// Money is the current spendable balance; purchases, fines, charging,
 	// tows and upkeep reduce it.
 	Money int
-	// MoneyEarned is lifetime income and never decreases, so achievements and
-	// progression read it instead of Money.
+	// MoneyEarned is lifetime income and never decreases, so the score and the
+	// HUD read it instead of Money.
 	MoneyEarned int
 	// Reputation is the standing score, clamped to [0, max_reputation].
 	Reputation float64
@@ -62,8 +64,8 @@ type Ledger struct {
 	// Cash is the checking-account ledger: one entry per movement of Money,
 	// oldest first, each carrying the running balance after the movement and
 	// the car it belongs to when one does. It is the detailed record the totals
-	// above summarise; the totals stay because achievements and the HUD read
-	// them without scanning history.
+	// above summarise; the totals stay because the score and the HUD read them
+	// without scanning history.
 	Cash []CashEntry
 
 	// Months is the month-by-month income/expense summary derived from Cash.
@@ -323,14 +325,16 @@ func (l *Ledger) rebuildCashMonths(ticksPerMonth int64) {
 // Amount is signed: deliveries and grants are positive, every purchase and fee
 // is negative. Balance is the running balance AFTER the movement, so a client
 // can render an account statement without replaying history. Amount is what
-// was actually charged, which is not always what was billed: fines, upkeep and
-// tows clamp at a zero balance, and a charge of $0 records no entry at all.
+// was actually charged, which is not always what was billed: without credit
+// unlocked, fines, upkeep and tows clamp at a zero balance (with credit the
+// balance may go negative down to -CreditLimit), and a charge of $0 records no
+// entry at all.
 //
 // CarID/CarName are filled for movements that are about one car: a delivery
 // (the car that dropped it off), upkeep (the car that was billed), a charging
 // session, a tow, and a car purchase (the car bought). Fleet-wide movements
-// (grants, achievements) leave both empty. CarName is a snapshot so a statement
-// stays readable without joining against the current fleet.
+// (grants, contract settlements) leave both empty. CarName is a snapshot so a
+// statement stays readable without joining against the current fleet.
 type CashEntry struct {
 	Seq     int           `json:"seq"`
 	Tick    int64         `json:"tick"`
@@ -349,8 +353,10 @@ type CashEntry struct {
 // earnings.
 //
 // Reputation starts at a neutral 3.0 so the type is usable without a map
-// config (tests, fixtures). A real world does not keep that value: NewWorld
-// opens it at the map's max_reputation via newStartLedger.
+// config (tests, fixtures). A real world does not keep that value: newStartLedger
+// seeds it at 0.9 × max_reputation and newWorld then overwrites it with
+// max_reputation × reputation.initial_rate (the shipped map starts at 0.85 of
+// the maximum).
 func NewLedger(startMoney int) *Ledger {
 	l := &Ledger{
 		Money:             startMoney,

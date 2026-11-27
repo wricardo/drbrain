@@ -142,10 +142,22 @@ type Car struct {
 	// LastDayOdometer prevents charging maintenance for days without motion.
 	LastDayOdometer int `json:"last_day_odometer,omitempty"`
 	// WaitingAt records an assigned-order arrival, not mere kitchen occupancy.
-	WaitingAt    *Position  `json:"waiting_at,omitempty"`
-	Stops        []Position `json:"stops,omitempty"`
-	AutoRun      bool       `json:"auto_run,omitempty"`
-	AutoCharging bool       `json:"auto_charging,omitempty"`
+	WaitingAt *Position `json:"waiting_at,omitempty"`
+
+	// Stops is the autopilot's waypoint queue, consumed head-first by
+	// stepAutopilot. It is only populated when the route-planner licence is
+	// owned; a non-empty queue or AutoRun cancels a manual QueueMove.
+	Stops []Position `json:"stops,omitempty"`
+	// AutoRun makes the route planner drive toward the car's assigned orders,
+	// replanning from the actual position after a rejection. It never assigns
+	// orders or tows.
+	AutoRun bool `json:"auto_run,omitempty"`
+	// AutoCharging is set by the planner when the car needs more charge than it
+	// holds: AutoRun then routes it to a working charger and it stays there
+	// until it reaches automation.recharge_to × max battery, at which point the
+	// planner clears the flag and resumes work. Also behind the route-planner
+	// licence.
+	AutoCharging bool `json:"auto_charging,omitempty"`
 }
 
 // State reports the car's coarse status.
