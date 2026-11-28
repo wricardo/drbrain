@@ -16,12 +16,14 @@ const (
 	MaxLeaderboardLimit     = 100
 )
 
-// LeaderboardQuery selects one competition. Seed carries the signed SQL bigint
-// representation of the original uint64; nil compares all seeds.
+// LeaderboardQuery selects one competition. SeedLabel matches a run whose
+// seed label is exactly this text; nil compares all seeds. The old numeric form
+// (seed_label empty, derived bigint equal) is matched too, so rows projected
+// before labels existed stay reachable.
 type LeaderboardQuery struct {
 	CityID       string
 	Mode         engine.Mode
-	Seed         *int64
+	SeedLabel    *string
 	FinishedOnly bool
 	Limit        int
 }
@@ -73,14 +75,18 @@ func (m *Manager) Leaderboard(ctx context.Context, q LeaderboardQuery) ([]Leader
 	var sql strings.Builder
 	sql.WriteString(`SELECT s.id, s.display_name,
     CASE WHEN a.profile_public THEN a.display_name ELSE NULL END,
-    s.seed, s.tier, s.score, s.end_reason, s.end_tick, s.created_at
+    s.seed, s.seed_label, s.tier, s.score, s.end_reason, s.end_tick, s.created_at
 FROM delivery_sessions s
 LEFT JOIN accounts a ON a.id = s.account_id
 WHERE s.city_id = $1 AND s.mode = $2 AND (NOT $3 OR s.run_over)
   AND s.seed IS NOT NULL`)
-	if q.Seed != nil {
-		args = append(args, *q.Seed)
-		fmt.Fprintf(&sql, " AND s.seed = $%d", len(args))
+	if q.SeedLabel != nil {
+		// A row written before the label column existed matches by its derived
+		// bigint, so an old board stays filterable by the number it always showed.
+		derived := int64(engine.SeedFromLabel(*q.SeedLabel))
+		args = append(args, *q.SeedLabel, derived)
+		fmt.Fprintf(&sql, " AND (s.seed_label = $%d OR (s.seed_label = '' AND s.seed = $%d))",
+			len(args)-1, len(args))
 	}
 	args = append(args, q.Limit)
 	fmt.Fprintf(&sql, " ORDER BY s.score DESC, s.created_at ASC, s.id ASC LIMIT $%d", len(args))
@@ -93,12 +99,18 @@ WHERE s.city_id = $1 AND s.mode = $2 AND (NOT $3 OR s.run_over)
 	for rows.Next() {
 		var row LeaderboardRow
 		var seed int64
-		if err := rows.Scan(&row.SessionID, &row.DisplayName, &row.AccountName, &seed,
+		var label string
+		if err := rows.Scan(&row.SessionID, &row.DisplayName, &row.AccountName, &seed, &label,
 			&row.Tier, &row.Score, &row.EndReason, &row.EndTick, &row.CreatedAt); err != nil {
 			return nil, fmt.Errorf("leaderboard: scan: %w", err)
 		}
 		row.Rank = len(out) + 1
-		row.Seed = strconv.FormatUint(uint64(seed), 10)
+		// A row projected before labels existed has none; its derived number is
+		// the label that reproduces it.
+		if label == "" {
+			label = strconv.FormatUint(uint64(seed), 10)
+		}
+		row.Seed = label
 		out = append(out, row)
 	}
 	if err := rows.Err(); err != nil {

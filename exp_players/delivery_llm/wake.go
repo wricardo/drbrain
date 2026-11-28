@@ -51,8 +51,6 @@ var eventWake = map[string]string{
 	"disruption_announced": evClosure,
 	"disruption_started":   evClosure,
 	"disruption_ended":     evClosure,
-	"tier_warning":         evTier,
-	"tier_forced":          evTier,
 	"tier_applied":         evTier,
 	"contract_offered":     evContract,
 	"contract_accepted":    evContract,

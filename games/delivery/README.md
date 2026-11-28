@@ -71,8 +71,8 @@ Client types are generated from the schema by `cmd/gentypes`
 (`web/src/lib/graphql-types.ts`), so the TypeScript cannot drift from the server.
 
 **All content is intended to be reachable.** Every shipped tier can be reached
-from a fresh start by meeting its requirements and paying its licence, and every
-tier opens districts, vehicle classes and mechanics that are actually usable;
+from a fresh start by meeting its requirements, and every tier opens districts,
+vehicle classes and mechanics that are actually usable;
 `TestEveryTierIsReachable`, `TestEveryMechanicIsUnlockedByTierTen` and
 `TestRevealedDistrictsBecomeReachable` guard that for all four shipped maps.
 Not built: MCP tools (deliberately skipped).
@@ -96,11 +96,11 @@ The job changes as the city grows:
   which districts to grow into. The licence is bought with `deliveryBuyLicense`
   once a tier unlocks it.
 
-Progression is partly pulled and partly pushed. You pull by buying the next tier
-with `deliveryBuyTier` once its requirements are met. The council pushes: if you
-stall, it applies the tier after a grace period for a fee (§"Tiers"). Pressure
-combines the tier with the time spent in it, and costs rise with it, so waiting
-does not freeze difficulty and money stays scarce at every stage. New districts,
+Progression is automatic and free. Each tier opens by itself the first tick its
+requirements are met (§"Tiers"), so the ladder is a schedule you keep up with
+rather than a purchase you save for. Pressure combines the tier with the time
+spent in it, and costs rise with it, so waiting does not freeze difficulty and
+money stays scarce at every stage. New districts,
 customers and kitchens spread the work across the city; after tier 10 each tier
 generates one more district (§"Endless city").
 
@@ -156,22 +156,22 @@ mechanic each; a tier's district is where that mechanic is on show. Tier 0 is a
 tutorial: one scooter, one kitchen and two customers in a 10×10 old town, with
 the rest of the map hidden. Economy, credit and bankruptcy are on from tier 0,
 so money matters from the first minute. A tier is eligible once its `min_tick`,
-`min_deliveries` and `min_reputation` are met; buy it with its licence, or the
-council applies it for half the licence after `council_grace_ticks`.
+`min_deliveries` and `min_reputation` are met, and it applies itself for free on
+that tick.
 
-| Tier | Title | Licence | Needs (tick / deliveries / rep) | Unlocks | Opens |
-|---|---|---|---|---|---|
-| 0 | Old Town | free | — | economy, credit | depot, Pizza Palace, 2 customers |
-| 1 | River Charge | $150 | 240 / 5 / – | charging purchase | riverside, charger, pharmacy, 2 customers |
-| 2 | Harbour Gate | $500 | 700 / 20 / 3.0 | decline, satisfaction, district reputation, route planner | bridge, harbour, fish market, 3 customers |
-| 3 | Market Row | $5,000 | 1200 / 45 / 3.5 | express orders | market quarter, **van** class |
-| 4 | Food Court | $15,000 | 1900 / 80 / 3.5 | kitchen prep time and throughput | two single-slot kitchens |
-| 5 | Downtown | $19,000 | 2700 / 130 / 3.5 | bulk orders, vehicle access rules | downtown (bike lanes, peak truck ban), **truck** class |
-| 6 | Business District | $33,000 | 3600 / 190 / 3.5 | daily rush hours (calendar) | offices |
-| 7 | Industrial Park | $41,000 | 4600 / 260 / 3.8 | contracts | warehouses, canteen |
-| 8 | Freight Yard | $51,000 | 5700 / 340 / 3.8 | infrastructure builds, cargo transfer | second depot `d_yard`, **e-cargo bike** class |
-| 9 | The Hills | $56,000 | 6900 / 430 / 4.0 | forecast disruptions | hills with rough ground |
-| 10 | Operations Centre | $62,000 | 8200 / 530 / 4.0 | cold-chain, scheduled, batch and VIP orders, procedural growth | depot bays |
+| Tier | Title | Needs (tick / deliveries / rep) | Unlocks | Opens |
+|---|---|---|---|---|
+| 0 | Old Town | — | economy, credit | depot, Pizza Palace, 2 customers |
+| 1 | River Charge | 240 / 5 / – | charging purchase | riverside, charger, pharmacy, 2 customers |
+| 2 | Harbour Gate | 700 / 20 / 3.0 | decline, satisfaction, district reputation, route planner | bridge, harbour, fish market, 3 customers |
+| 3 | Market Row | 1200 / 45 / 3.5 | express orders | market quarter, **van** class |
+| 4 | Food Court | 1900 / 80 / 3.5 | kitchen prep time and throughput | two single-slot kitchens |
+| 5 | Downtown | 2700 / 130 / 3.5 | bulk orders, vehicle access rules | downtown (bike lanes, peak truck ban), **truck** class |
+| 6 | Business District | 3600 / 190 / 3.5 | daily rush hours (calendar) | offices |
+| 7 | Industrial Park | 4600 / 260 / 3.8 | contracts | warehouses, canteen |
+| 8 | Freight Yard | 5700 / 340 / 3.8 | infrastructure builds, cargo transfer | second depot `d_yard`, **e-cargo bike** class |
+| 9 | The Hills | 6900 / 430 / 4.0 | forecast disruptions | hills with rough ground |
+| 10 | Operations Centre | 8200 / 530 / 4.0 | cold-chain, scheduled, batch and VIP orders, procedural growth | depot bays |
 
 After tier 10 the city grows by one generated district per tier, each with its
 own ascension modifier (see §"Procedural growth"). Both São Paulo maps carry the
@@ -236,7 +236,7 @@ already in use rather than deferring to the process holding it.
   rewards, operating costs, resale, tier ladder and district pay model) follow
   the map.
 - **Panels follow the unlocked mechanics**: orders (assign, decline), tiers
-  (requirements, licence price, council countdown), districts and satisfaction,
+  (requirements and what is still outstanding), districts and satisfaction,
   economy and credit, the monthly report and ledger, contracts, the disruption
   forecast, build toolbar, cargo transfer and automation (licences and rules).
   Win-back is on the map, and **Retire** is in the header. A finished run shows
@@ -244,13 +244,14 @@ already in use rather than deferring to the process holding it.
 - **Leaderboard** (`/delivery/leaderboard`) filters by city, mode, seed and
   finished-only.
 - **[analytics]** overlays up to six saved sessions on one tick axis: cash,
-  delivered boxes, reputation, a wall-clock timing series, order counters and
-  per-tick levels (open, unassigned, carrying, on-time streak), and money-flow
-  by category. It reads the indexed history projection, not the live session,
-  so the last point can lag by one autosave interval. Reputation before the
-  ledger migration has no history and starts at the session’s current value;
-  the per-tick levels start at the first tick recorded after the gauge tables
-  existed.
+  delivered boxes, reputation, a wall-clock timing series, fleet size and a
+  per-vehicle-class census, order counters and per-tick levels (open,
+  unassigned, carrying, on-time streak), and money-flow by category including
+  the wage/maintenance/rent split of operating costs. It reads the indexed
+  history projection, not the live session, so the last point can lag by one
+  autosave interval. Reputation before the ledger migration has no history and
+  starts at the session’s current value; the per-tick levels and the fleet
+  census start at the first tick recorded after their tables existed.
 
 **Sessions start paused.** A live clock would expire orders while the player was
 still reading the screen. Unpausing is available but off by default; agents and
@@ -308,9 +309,9 @@ separately), `finishedOnly` defaults to true (only retired or bankrupt runs; fal
 includes live runs at their current score), `seed` optionally selects one exact
 seed, and `limit` defaults to 20, capped at 100. Scores sort descending; creation
 time and id break ties deterministically. Public account display names are shown
-only while the profile is public. Seeds are returned as decimal strings to
-preserve all 64 bits; seed filters use the signed 64-bit representation of those
-bits.
+only while the profile is public. Seeds travel as the label text the run was
+created with — any string up to 64 characters — and the same text filters the
+leaderboard, so `seed: row.seed` re-reads that board.
 
 New saves capture their exact score and tier. Rebuilding older finished saves
 keeps their recorded final score. Older unfinished payloads did not embed their
@@ -344,6 +345,12 @@ on-time streak. That table is
 what the open/unassigned/carrying/streak analytics charts read. It is likewise
 kept in full for the life of the session. Neither table is backfilled; both
 start at their first recorded tick.
+
+The writer also records the fleet census into `delivery_fleet_ticks`: one row
+per car class present at that tick plus a whole-fleet total row. Fleet size is
+a level the cash ledger cannot rebuild (a resale cancels a purchase), which is
+what the fleet-size and vehicles-by-type charts read. Same lifetime rules: kept
+for the session, never backfilled.
 
 Read them with `delivery { tickSnapshots(sessionId, fromTick, toTick, afterTick,
 limit) }` (inclusive bounds, exclusive keyset cursor, limit capped at 500) or
@@ -388,7 +395,7 @@ stale process is the obvious suspect.
 
 ```bash
 curl -s -X POST http://127.0.0.1:8181/graphql -H 'Content-Type: application/json' \
-  -d '{"query":"mutation { deliveryCreateSession(id:\"demo\", seed:7) { session { id paused } ownerToken } }"}'
+  -d '{"query":"mutation { deliveryCreateSession(id:\"demo\", seed:\"7\") { session { id paused } ownerToken } }"}'
 ```
 
 Interactive playground: http://127.0.0.1:8181/graphql/playground
@@ -475,9 +482,9 @@ orders are inserted at the cheapest place in the cheapest car's tour after
 simulating legs, battery (ground tiles cost more battery than time), charge
 detours, hold space and every deadline; idle cars park on the depot; and spare
 money buys chargers where they cut the trip to charge the most (while the gain
-stays above its threshold). Like the sim bot it also buys tiers once the licence leaves a
-reserve, declines orders it cannot serve after decline unlocks, and sells surplus
-cars. It still sees an order only when the engine raises it, so it is a ceiling
+stays above its threshold). Like the sim bot it declines orders it cannot serve
+after decline unlocks and sells surplus cars; tiers need no action from it,
+because the city applies them itself. It still sees an order only when the engine raises it, so it is a ceiling
 for planning, not an oracle.
 
 The summary classifies an expiry as `unavoidable` only when nothing in the fleet
@@ -669,8 +676,8 @@ at tier 6 of the default city).
 Builtin cities ship from `games/delivery/maps`: `city` (`DrBrain City`, the default
 34×25 map), `saopaulo` (`São Paulo`, 40×40), `saopaulo2` (`São Paulo II`,
 40×40) and `sandbox` (`DrBrain Sandbox`, the same 34×25 map with the route
-planner unlocked at tier 0 and `starting_money` $3,000 so the licence is
-affordable immediately); each climbs the same eleven authored tiers. Builtin
+planner unlocked at tier 0 and `starting_money` $3,000 so the automation licence
+is affordable immediately); each climbs the same eleven authored tiers. Builtin
 city files live under `DELIVERY_CITIES_DIR` and are release-managed;
 `DELIVERY_CITY` names the legacy default file and must live inside that
 directory. Players create custom cities through `deliveryCreateCity`; those are
@@ -712,32 +719,29 @@ new frontier that later tiers pave and populate.
 The city climbs a ladder of tiers (`tiers` in the city file, required since
 `CitySchemaVersion` 12; version 4 replaced `growth` and `max_chapter`). Tier 0 is
 free, has no requirements and applies at tick 0, and it unlocks the mechanics the
-city opens with. Each later tier has a `license_price`, `requires`
-(`min_tick`, `min_deliveries`, `min_reputation`), `council_grace_ticks`,
-`forced_fee_share`, `effects` (the old growth-effect vocabulary, now `TierEffect`)
-and `unlocks` (mechanic names, `engine/mechanics.go`).
+city opens with. Each later tier has a `requires` (`min_tick`,
+`min_deliveries`, `min_reputation`), `effects` (the growth-effect vocabulary,
+`TierEffect`) and `unlocks` (mechanic names, `engine/mechanics.go`). Tiers carry
+no price: progression is earned by play, never bought.
 
-- **Pull.** `deliveryBuyTier` buys the next tier once it is eligible: it charges
-  the licence (`CashLicense`, reported under the `builds` category), applies the
-  effects atomically on a city clone and refuses a tier that would strand a
-  kitchen or customer. Only the next tier is ever eligible.
-- **Push.** The council runs in phase 5 of `Advance`. The first tick the next
-  tier is eligible starts its clock (`TierEligibleSince`, saved); when
-  `council_grace_ticks` have passed it applies the tier anyway and charges
-  `round(license_price × forced_fee_share)`. A warning event fires once when a
-  quarter of the grace remains (graces under 4 ticks do not warn). Grace 0 means
-  the council never forces the tier. With credit enabled, forced fees remain
-  owed and can push the business beyond its borrowing limit.
+- **Automatic.** `stepTiers` runs in phase 5 of `Advance`. It applies the next
+  tier the first tick its requirements are met, for free, emitting
+  `tier_applied`; it loops, so tiers whose requirements are already satisfied by
+  the previous one apply in the same tick. Effects land atomically on a city
+  clone, and a tier that would strand a kitchen or customer is recorded as
+  `Skipped` so the ladder still moves on. Only the next tier is ever eligible.
+- **Nothing reads the balance.** A broke player advances exactly like a rich one,
+  which is the point: money buys cars, infrastructure and automation licences,
+  and the ladder is the pacing those purchases have to keep up with.
 - **Gating.** `World.Unlocked(m)` is true for a mechanic once an applied tier
   lists it. Every city carries a ladder; tier 0 opens what the city starts with,
   and a mechanic no tier unlocks stays locked.
-- **Saves.** `SavedState.TierLog` (`Index`, `Tick`, `Forced`, `Fee`, `Skipped`) is
-  replayed over the fresh city on import; ledger rows are not replayed, so a
-  reload never charges twice. Saves older than version 3 get a log synthesized
-  from the saved tick.
+- **Saves.** `SavedState.TierLog` (`Index`, `Tick`, `Skipped`) is replayed over
+  the fresh city on import. Saves older than version 3 get a log synthesized from
+  the saved tick.
 - **Migration.** The v3→v4 city step turns each growth stage into a free tier
-  with `min_tick = stage tick − 1` and `council_grace_ticks = 1`, so the council
-  applies it on exactly the old tick (`TestMigrateV3GrowthDocumentToTiers`).
+  with `min_tick = stage tick − 1`, so it applies on exactly the old tick
+  (`TestMigrateV3GrowthDocumentToTiers`).
   A free tier 0 that unlocks `charging_purchase` is inserted in front, and the
   street closures retain their tier gate (`closures.from_tier`). The subsequent
   pressure migration replaces the former per-stage pacing tables with curves.
@@ -765,7 +769,7 @@ and `unlocks` (mechanic names, `engine/mechanics.go`).
 The optional, unlocked `credit` block provides a borrowing limit of
 `credit_base + credit_per_tier × tier`. Purchases share `canSpend`; standard
 runs may spend down to the negative limit, never beyond it. Recurring bills
-and council fees remain owed even when the limit is exhausted.
+remain owed even when the limit is exhausted.
 
 At positive month boundaries, standard runs pay
 `ceil(outstanding debt × interest_rate)` after operating bills. Phase 11 ends
@@ -778,13 +782,15 @@ still require available cash and there is no bankruptcy.
 Snapshots expose credit, interest, risk, live score and nullable frozen final
 score. The dashboard shows day/time and rush state, cash and credit, runway,
 cost breakdown and current resale values. Run-over offers a new run, exact-seed
-retry and analytics. Seeds travel as decimal strings to avoid browser rounding.
+retry and analytics. Seeds travel as the label text the run was created with.
 
 ## Route planner and auto-run
 
 Automation is optional, tier-unlocked and separately licensed. `automation`
 sets the licence purchase price and daily fee, recharge target, battery margin
-and idle-depot policy. Fleet-wide `CashAutomation` fees are operating expenses,
+and idle-depot policy. Those terms are quoted on every snapshot as
+`licenseOffers { license price perDay owned requires }`, so the price of a
+licence is visible before `deliveryBuyLicense` spends it. Fleet-wide `CashAutomation` fees are operating expenses,
 not a charge per car. Assignment is not automatable: `deliveryAssignOrder` and
 `deliveryUnassignOrder` are the only ways an order changes hands, and no engine
 policy can take that decision.
@@ -968,11 +974,12 @@ adapters over `game/engine`, which knows nothing about HTTP or rendering.
     comparison on a pre-redesign engine found waiting behind traffic beat both
     ways of detouring; it was not re-run, so treat it as a design choice, not a
     current measurement.
-- **Charging takes time and, away from home, money.** Depots restore the map's
-  `charging.depot_rate` for free; standalone chargers restore
-  `charging.charger_rate` (6 and 2 per tick on the shipped map) and bill per
-  tick. A full top-up therefore takes multiple ticks and competes with the
-  delivery clock. This is what makes routing a decision instead of a free reset.
+- **Charging takes time and money.** Depots restore the map's
+  `charging.depot_rate` and standalone chargers `charging.charger_rate` (6 and 2
+  per tick on the shipped map); both bill by the energy delivered (§"Charging
+  cost"). A full top-up therefore takes multiple ticks and competes with the
+  delivery clock, and every tile driven must be bought back. This is what makes
+  routing and car choice a decision instead of a free reset.
 - **Driving can be manual or licensed automatic.** Manual queues execute one
   step per tick; route planning is deliberately imperfect (see automation above).
 - **Concurrency lives in `game/session`, not the engine.** The engine is
@@ -1042,12 +1049,16 @@ adapters over `game/engine`, which knows nothing about HTTP or rendering.
   bulk offers arrive as pressure rises, so a player who ignores capacity sees
   oversized orders expire.
 - **Deadlines are computed, and only ever extended on assignment.** Spawn sets a
-  window from `route * slack`; assigning recomputes it from the courier's actual
+  window from the depot; assigning recomputes it from the courier's actual
   position so a player is not punished for an order appearing while the fleet
   was busy. It does not *restart* the window: the new value is applied only when
   it is later than the existing one (`if fresh > o.DeadlineTick`), so assigning a
   car that is already close cannot shorten a deadline the player was quoted.
-  Slack is the city's `deadline_slack` pressure curve evaluated at quote time.
+  The window is `approach × orders.deadhead_slack + delivery × deadline_slack`,
+  where `deadline_slack` is the pressure curve at quote time. With
+  `deadhead_slack` unset both legs use the curve; the shipped maps set 1.2, so a
+  farther car is quoted roughly the ticks it drives (at 3.2 slack, 20 extra
+  approach tiles used to buy 64 extra ticks).
 - **Deadlines and rewards respect closures.** Route distance comes from a
   closure-aware path query, so a street closed mid-job lengthens the deadline
   rather than silently making a reachable order impossible. A car standing *on* a
@@ -1097,8 +1108,8 @@ adapters over `game/engine`, which knows nothing about HTTP or rendering.
 - **Reputation is a display aggregate in [0, `max_reputation`]** (5 on the shipped
   maps): `max_reputation` times the mean of recent outcome scores (§"District
   service and daily demand").
-- **Tiers are pulled by the player and pushed by the council.** A tier applies
-  once, atomically (see §"Tiers"). The tier log is saved; the city is rebuilt
+- **Tiers apply themselves, for free, when their requirements are met.** A tier
+  applies once, atomically (see §"Tiers"). The tier log is saved; the city is rebuilt
   by replaying it. `Tier()` is the index of the last applied tier and contributes
   to pressure together with time in the tier; pressure drives pacing curves.
 - **Charging rate is a per-charger config knob**, because it is the single most
@@ -1113,9 +1124,11 @@ adapters over `game/engine`, which knows nothing about HTTP or rendering.
 
 ## Charging cost
 
-Depot charging is free. A standalone charger bills
-`charging.charger_price_per_tick` dollars for a full tick of
-`charging.charger_rate` battery. The charge is priced by the energy actually
+Every charging tile bills by energy. A depot charges
+`charging.depot_price_per_tick` dollars for a full tick of
+`charging.depot_rate` battery (optional; absent or `0` keeps depots free); a
+standalone charger bills `charging.charger_price_per_tick` for a full tick of
+`charging.charger_rate`. The charge is priced by the energy actually
 delivered, not by wall time: a partial final tick costs proportionally less,
 rounded up so a one-unit top-up is never free.
 
@@ -1123,12 +1136,32 @@ rounded up so a one-unit top-up is never free.
 cost of one tick = ceil(price_per_tick * units_delivered / rate)
 ```
 
-With the shipped $1/tick at 2 units, a full 24-battery scooter costs $12 over
-12 ticks; topping up one unit costs $1. The bill accrues on the car and is
-written as **one** `CHARGING` statement row when the car fills or leaves the
-bay, so a top-up does not bury deliveries under a dozen $1 lines. A car towed
-off a paid bay settles first, then pays the tow fee. `car.chargeDue` exposes
-the open bill so the fleet panel can show it while charging.
+The shipped maps set the depot to $2/tick at 6 units ($0.33 a unit) and chargers
+to $1/tick at 2 units ($0.50 a unit): a full 24-battery scooter costs $8 over 4
+ticks at home or $12 over 12 ticks at a charger. Because the depot bills too,
+every tile driven costs money, so a far car is a dearer car. The bill accrues on
+the car and is written as **one** `CHARGING` statement row when the car fills
+or leaves the bay, so a top-up does not bury deliveries under a dozen $1 lines.
+Charging is owed like wages: without credit it may take the balance below zero
+rather than clamping to the cash on hand, so being broke never makes driving
+free. A car towed off a paid bay settles first, then pays the tow fee.
+`car.chargeDue` exposes the open bill so the fleet panel can show it while
+charging.
+
+Energy per tile is the class `step_cost` (plus the ground surcharge), so the
+shipped maps make bigger vehicles dearer to run: scooter and cargo bike 1, van 2,
+truck 3, with `max_battery` scaled by the same factor so range is unchanged.
+
+`delivery { assignQuote(id, orderId, carId) }` prices one assignment before it
+is made: on-time `pay`, the `energy` both legs burn for that car's class, its
+`energyCost` at the cheapest unit any working depot or charger sells, `margin =
+pay − energyCost`, `batteryAfter`, and the `deadlineTick` the assignment would
+set. Refusals are `valid: false` with the reason `assignOrder` would give.
+
+The autopilot chooses where to recharge with `automation.charge_tick_value`:
+it minimises the refill bill (to `recharge_to`) plus drive and charging ticks
+at that many dollars each. Absent or `0` keeps the old nearest-tile rule; the
+shipped maps set 1.
 
 A **supercharger is just a charger with a higher rate and price**; there is no
 separate type or code path:
@@ -1146,7 +1179,7 @@ free. `charging.charger_price_per_tick` itself is required: an explicit `0`
 keeps a custom map's chargers free, while the shipped maps set $1/tick.
 
 `CityView.charging` exposes the energy-service settings `depotRate`,
-`chargerRate` and `chargerPricePerTick` on static city previews and session
+`chargerRate`, `chargerPricePerTick` and `depotPricePerTick` on static city previews and session
 snapshots. Snapshot `infrastructure` separately exposes `enabled`,
 `prices { charger roadGround roadDemolish bridge depot chargingHub }`,
 `limits { hubLevels }` and enum-valued `allowedKinds`.
@@ -1477,15 +1510,14 @@ a scratch copy of the city and `DRBRAIN_BALANCE_REPORT` re-scores a saved
 `escalation -out` JSON. The shipped economy keeps the cost multiplier at
 `0.2 + 0.65 P` (capped at 8), prices vans, trucks and rents at four to five times
 the old base, makes express orders almost never serveable (`deadline_mult` 0.2,
-weight capped at 18) so triage is forced from tier 3, and raises licences steeply
-(the council fee roughly multiplies by 2.5 per generated tier, generated districts
-carry one or two customers) so every run ends at tier 16 or 17.
+weight capped at 18) so triage is forced from tier 3, and paces the ladder through
+its requirements (generated districts carry one or two customers and a minimum
+time in tier) so every run ends at tier 16 or 17.
 
 Tests pin the structure rather than the difficulty. Content tests check, on all
 four shipped maps, that every tier can be reached by meeting its requirements
-and paying its licence (`TestEveryTierIsReachable`), that the council alone walks
-a stalled player through the whole authored ladder and opens the whole map
-(`TestCouncilPushesAStalledPlayerThroughTheLadder`), that every mechanic is
+(`TestEveryTierIsReachable`), that the clock alone walks the whole authored ladder
+and opens the whole map (`TestClockAloneWalksTheWholeLadder`), that every mechanic is
 unlocked by tier 10 (`TestEveryMechanicIsUnlockedByTierTen`), and that revealed
 districts are reachable (`TestRevealedDistrictsBecomeReachable`).
 `TestShippedOrderLadderKeepsVehiclesRelevant` checks that standard and bulk work

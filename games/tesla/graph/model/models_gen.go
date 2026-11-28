@@ -282,6 +282,24 @@ type Position struct {
 	Y int `json:"y"`
 }
 
+// One value at a move number in a Tesla progress series.
+type ProgressPoint struct {
+	// Total moves taken when the sample was recorded. Every attempt counts
+	// (successful or rejected), exactly like `Tesla_GameState.totalMoves`.
+	Move int `json:"move"`
+	// Metric value at that move: the reset count, the parks collected since the
+	// last reset, or the attempts since it.
+	Value float64 `json:"value"`
+}
+
+// One session's downsampled progress series over its move axis.
+type ProgressSeries struct {
+	// Session the series belongs to.
+	SessionID string `json:"sessionId"`
+	// Sampled values, oldest first.
+	Points []*ProgressPoint `json:"points"`
+}
+
 // Tesla reads: sessions, game state, history and map catalogue.
 type Query struct {
 }
@@ -503,6 +521,72 @@ func (e *MapStatus) UnmarshalJSON(b []byte) error {
 }
 
 func (e MapStatus) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// Progress series available from progressHistory. The axis is always the run's
+// total move count; each metric adds one stored counter over it.
+type ProgressMetric string
+
+const (
+	// Cumulative attempts at each move: the run's total move count, which never
+	// drops. A reset restarts the attempt, not the run's numbering.
+	ProgressMetricTotalMoves ProgressMetric = "TOTAL_MOVES"
+	// Cumulative resets at each move. Climbing means the run was restarted.
+	ProgressMetricResets ProgressMetric = "RESETS"
+	// Parks collected in the current attempt. A reset drops it back to zero.
+	ProgressMetricParksSinceReset ProgressMetric = "PARKS_SINCE_RESET"
+	// Attempts spent in the current attempt. A reset drops it back to zero.
+	ProgressMetricMovesSinceReset ProgressMetric = "MOVES_SINCE_RESET"
+)
+
+var AllProgressMetric = []ProgressMetric{
+	ProgressMetricTotalMoves,
+	ProgressMetricResets,
+	ProgressMetricParksSinceReset,
+	ProgressMetricMovesSinceReset,
+}
+
+func (e ProgressMetric) IsValid() bool {
+	switch e {
+	case ProgressMetricTotalMoves, ProgressMetricResets, ProgressMetricParksSinceReset, ProgressMetricMovesSinceReset:
+		return true
+	}
+	return false
+}
+
+func (e ProgressMetric) String() string {
+	return string(e)
+}
+
+func (e *ProgressMetric) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = ProgressMetric(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid ProgressMetric", str)
+	}
+	return nil
+}
+
+func (e ProgressMetric) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *ProgressMetric) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e ProgressMetric) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

@@ -190,6 +190,35 @@ go run ./cmd/drbrain validate --game=tesla
 
 `go run ./games/tesla/cmd/analyze` prints heuristics (size, battery, parks, chargers, reachability) per map.
 
+## Progress analytics
+
+Tesla has no clock: `totalMoves` is its tick — every attempt counts, and a reset
+preserves the number while clearing the current attempt. The service therefore
+writes one row per attempted move plus one marker row per reset to
+`tesla_session_progress`, keyed `(session_id, move_number, reset_count)`:
+
+| column | meaning |
+|---|---|
+| `move_number` | `totalMoves` after the event; the shared x axis |
+| `reset_count` | `resetCount` after the event |
+| `segment_moves` | `currentMovesCount`, attempts in this attempt |
+| `parks` | `score`, parks collected in this attempt |
+| `kind` | `start`, `move` or `reset` |
+
+The writer is asynchronous and never blocks a move: rows are batched by one
+goroutine, and a full queue drops rows and logs once. `platform_sessions` stays
+authoritative — these rows are derived, have no foreign key (a session logs its
+`start` row before its first save), and are deleted explicitly with the session.
+Nothing is pruned; a run keeps its whole log.
+
+Read it with `delivery`-style analytics semantics: `progressHistory(metric:)`
+returns one downsampled series per session, every metric a level so a reset shows
+as the attempt counters dropping to zero. `TOTAL_MOVES` and `RESETS` are
+cumulative — total moves is the stored `move_number` itself returned as data — so
+those lines only ever climb. The play page shows the four charts in its Progress
+panel (`/tesla/watch/<id>`), and `/tesla/analytics?sessions=…` overlays up to six
+sessions on one move axis.
+
 ## Development
 
 From the repository root:

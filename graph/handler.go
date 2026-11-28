@@ -13,6 +13,7 @@ import (
 	"github.com/99designs/gqlgen/graphql/handler/lru"
 	"github.com/99designs/gqlgen/graphql/handler/transport"
 	"github.com/99designs/gqlgen/graphql/playground"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/vektah/gqlparser/v2/ast"
 
 	mazesgraph "github.com/wricardo/drbrain/games/mazes/graph"
@@ -49,6 +50,9 @@ type Options struct {
 	Auth *auth.Auth
 	// MaxBodyBytes defaults to MaxRequestBodyBytes.
 	MaxBodyBytes int64
+	// Metrics, when non-nil, receives the operation counter, latency histogram
+	// and in-flight gauge. Nil skips instrumentation.
+	Metrics *prometheus.Registry
 }
 
 // NewHandler builds the single GraphQL handler for every game.
@@ -104,6 +108,11 @@ func NewHandler(opts Options) http.Handler {
 	srv.Use(extension.AutomaticPersistedQuery{Cache: lru.New[string](persistedQueries)})
 	srv.Use(extension.FixedComplexityLimit(ComplexityLimit))
 	srv.AroundOperations(logOperation)
+	if opts.Metrics != nil {
+		metrics := newOperationMetrics(opts.Metrics)
+		srv.AroundOperations(metrics.around)
+		srv.AroundFields(metrics.field)
+	}
 
 	base := withRequestContext(opts.Auth, srv)
 	base = limitBody(maxBody, base)

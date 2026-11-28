@@ -222,11 +222,22 @@ type ComplexityRoot struct {
 		Y func(childComplexity int) int
 	}
 
+	ProgressPoint struct {
+		Move  func(childComplexity int) int
+		Value func(childComplexity int) int
+	}
+
+	ProgressSeries struct {
+		Points    func(childComplexity int) int
+		SessionID func(childComplexity int) int
+	}
+
 	Query struct {
 		GameState       func(childComplexity int, sessionID string) int
 		History         func(childComplexity int, sessionID string, page *int, limit *int, order *model.SortOrder) int
 		Map             func(childComplexity int, name string, password *string) int
 		Maps            func(childComplexity int) int
+		ProgressHistory func(childComplexity int, metric model.ProgressMetric, ids []string, fromMove *int, toMove *int, maxPoints *int) int
 		Session         func(childComplexity int, id string) int
 		Sessions        func(childComplexity int, sort *model.SessionSort, order *model.SortOrder, limit *int) int
 		UnifiedSessions func(childComplexity int, mapName *string) int
@@ -317,6 +328,7 @@ type QueryResolver interface {
 	UnifiedSessions(ctx context.Context, mapName *string) (*model.UnifiedSessions, error)
 	GameState(ctx context.Context, sessionID string) (*model.GameState, error)
 	History(ctx context.Context, sessionID string, page *int, limit *int, order *model.SortOrder) (*model.HistoryResponse, error)
+	ProgressHistory(ctx context.Context, metric model.ProgressMetric, ids []string, fromMove *int, toMove *int, maxPoints *int) ([]*model.ProgressSeries, error)
 	Maps(ctx context.Context) ([]*model.MapInfo, error)
 	Map(ctx context.Context, name string, password *string) (*model.GameMap, error)
 }
@@ -1282,6 +1294,34 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Position.Y(childComplexity), true
 
+	case "ProgressPoint.move":
+		if e.complexity.ProgressPoint.Move == nil {
+			break
+		}
+
+		return e.complexity.ProgressPoint.Move(childComplexity), true
+
+	case "ProgressPoint.value":
+		if e.complexity.ProgressPoint.Value == nil {
+			break
+		}
+
+		return e.complexity.ProgressPoint.Value(childComplexity), true
+
+	case "ProgressSeries.points":
+		if e.complexity.ProgressSeries.Points == nil {
+			break
+		}
+
+		return e.complexity.ProgressSeries.Points(childComplexity), true
+
+	case "ProgressSeries.sessionId":
+		if e.complexity.ProgressSeries.SessionID == nil {
+			break
+		}
+
+		return e.complexity.ProgressSeries.SessionID(childComplexity), true
+
 	case "Query.gameState":
 		if e.complexity.Query.GameState == nil {
 			break
@@ -1324,6 +1364,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Query.Maps(childComplexity), true
+
+	case "Query.progressHistory":
+		if e.complexity.Query.ProgressHistory == nil {
+			break
+		}
+
+		args, err := ec.field_Query_progressHistory_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Query.ProgressHistory(childComplexity, args["metric"].(model.ProgressMetric), args["ids"].([]string), args["fromMove"].(*int), args["toMove"].(*int), args["maxPoints"].(*int)), true
 
 	case "Query.session":
 		if e.complexity.Query.Session == nil {
@@ -1864,6 +1916,57 @@ type UnifiedSessions {
 	The sessions with their game state.
 	"""
 	sessions: [UnifiedSession!]!
+}
+"""
+One value at a move number in a Tesla progress series.
+"""
+type ProgressPoint {
+	"""
+	Total moves taken when the sample was recorded. Every attempt counts
+	(successful or rejected), exactly like ` + "`" + `Tesla_GameState.totalMoves` + "`" + `.
+	"""
+	move: Int!
+	"""
+	Metric value at that move: the reset count, the parks collected since the
+	last reset, or the attempts since it.
+	"""
+	value: Float!
+}
+"""
+One session's downsampled progress series over its move axis.
+"""
+type ProgressSeries {
+	"""
+	Session the series belongs to.
+	"""
+	sessionId: ID!
+	"""
+	Sampled values, oldest first.
+	"""
+	points: [ProgressPoint!]!
+}
+"""
+Progress series available from progressHistory. The axis is always the run's
+total move count; each metric adds one stored counter over it.
+"""
+enum ProgressMetric {
+	"""
+	Cumulative attempts at each move: the run's total move count, which never
+	drops. A reset restarts the attempt, not the run's numbering.
+	"""
+	TOTAL_MOVES
+	"""
+	Cumulative resets at each move. Climbing means the run was restarted.
+	"""
+	RESETS
+	"""
+	Parks collected in the current attempt. A reset drops it back to zero.
+	"""
+	PARKS_SINCE_RESET
+	"""
+	Attempts spent in the current attempt. A reset drops it back to zero.
+	"""
+	MOVES_SINCE_RESET
 }
 """
 One lobby row: session metadata plus its full state and map.
@@ -2634,6 +2737,16 @@ type Query {
 	One page of a session's move history.
 	"""
 	history(sessionID: ID!, page: Int = 1, limit: Int = 50, order: SortOrder = DESC): HistoryResponse!
+	"""
+	One progress series per selected session over the run's move axis, read from
+	the per-move log recorded as the run happened. Every metric is a level
+	(sampled at the last row of each bucket), so a reset shows as a drop in
+	parks-since-reset and moves-since-reset and a step up in resets. Sessions
+	with no recorded rows are omitted; a missing session id is ignored rather
+	than an error. ` + "`" + `fromMove` + "`" + `/` + "`" + `toMove` + "`" + ` are inclusive bounds and ` + "`" + `maxPoints` + "`" + `
+	controls the downsampling resolution (default 500, capped at 2000).
+	"""
+	progressHistory(metric: ProgressMetric!, ids: [ID!], fromMove: Int, toMove: Int, maxPoints: Int = 500): [ProgressSeries!]!
 	"""
 	Published maps plus the signed-in caller's own drafts. Another player's draft is never listed.
 	"""
@@ -3661,6 +3774,126 @@ func (ec *executionContext) field_Query_map_argsPassword(
 	}
 
 	var zeroVal *string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Query_progressHistory_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := ec.field_Query_progressHistory_argsMetric(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["metric"] = arg0
+	arg1, err := ec.field_Query_progressHistory_argsIds(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["ids"] = arg1
+	arg2, err := ec.field_Query_progressHistory_argsFromMove(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["fromMove"] = arg2
+	arg3, err := ec.field_Query_progressHistory_argsToMove(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["toMove"] = arg3
+	arg4, err := ec.field_Query_progressHistory_argsMaxPoints(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["maxPoints"] = arg4
+	return args, nil
+}
+func (ec *executionContext) field_Query_progressHistory_argsMetric(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (model.ProgressMetric, error) {
+	if _, ok := rawArgs["metric"]; !ok {
+		var zeroVal model.ProgressMetric
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("metric"))
+	if tmp, ok := rawArgs["metric"]; ok {
+		return ec.unmarshalNProgressMetric2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressMetric(ctx, tmp)
+	}
+
+	var zeroVal model.ProgressMetric
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Query_progressHistory_argsIds(
+	ctx context.Context,
+	rawArgs map[string]any,
+) ([]string, error) {
+	if _, ok := rawArgs["ids"]; !ok {
+		var zeroVal []string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ids"))
+	if tmp, ok := rawArgs["ids"]; ok {
+		return ec.unmarshalOID2ᚕstringᚄ(ctx, tmp)
+	}
+
+	var zeroVal []string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Query_progressHistory_argsFromMove(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*int, error) {
+	if _, ok := rawArgs["fromMove"]; !ok {
+		var zeroVal *int
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("fromMove"))
+	if tmp, ok := rawArgs["fromMove"]; ok {
+		return ec.unmarshalOInt2ᚖint(ctx, tmp)
+	}
+
+	var zeroVal *int
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Query_progressHistory_argsToMove(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*int, error) {
+	if _, ok := rawArgs["toMove"]; !ok {
+		var zeroVal *int
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("toMove"))
+	if tmp, ok := rawArgs["toMove"]; ok {
+		return ec.unmarshalOInt2ᚖint(ctx, tmp)
+	}
+
+	var zeroVal *int
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Query_progressHistory_argsMaxPoints(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*int, error) {
+	if _, ok := rawArgs["maxPoints"]; !ok {
+		var zeroVal *int
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("maxPoints"))
+	if tmp, ok := rawArgs["maxPoints"]; ok {
+		return ec.unmarshalOInt2ᚖint(ctx, tmp)
+	}
+
+	var zeroVal *int
 	return zeroVal, nil
 }
 
@@ -10117,6 +10350,188 @@ func (ec *executionContext) fieldContext_Position_y(_ context.Context, field gra
 	return fc, nil
 }
 
+func (ec *executionContext) _ProgressPoint_move(ctx context.Context, field graphql.CollectedField, obj *model.ProgressPoint) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_ProgressPoint_move(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Move, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_ProgressPoint_move(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ProgressPoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ProgressPoint_value(ctx context.Context, field graphql.CollectedField, obj *model.ProgressPoint) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_ProgressPoint_value(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Value, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(float64)
+	fc.Result = res
+	return ec.marshalNFloat2float64(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_ProgressPoint_value(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ProgressPoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ProgressSeries_sessionId(ctx context.Context, field graphql.CollectedField, obj *model.ProgressSeries) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_ProgressSeries_sessionId(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.SessionID, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNID2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_ProgressSeries_sessionId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ProgressSeries",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type ID does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ProgressSeries_points(ctx context.Context, field graphql.CollectedField, obj *model.ProgressSeries) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_ProgressSeries_points(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Points, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]*model.ProgressPoint)
+	fc.Result = res
+	return ec.marshalNProgressPoint2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressPointᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_ProgressSeries_points(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ProgressSeries",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "move":
+				return ec.fieldContext_ProgressPoint_move(ctx, field)
+			case "value":
+				return ec.fieldContext_ProgressPoint_value(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type ProgressPoint", field.Name)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_session(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Query_session(ctx, field)
 	if err != nil {
@@ -10484,6 +10899,67 @@ func (ec *executionContext) fieldContext_Query_history(ctx context.Context, fiel
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Query_history_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_progressHistory(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Query_progressHistory(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Query().ProgressHistory(rctx, fc.Args["metric"].(model.ProgressMetric), fc.Args["ids"].([]string), fc.Args["fromMove"].(*int), fc.Args["toMove"].(*int), fc.Args["maxPoints"].(*int))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]*model.ProgressSeries)
+	fc.Result = res
+	return ec.marshalNProgressSeries2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressSeriesᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Query_progressHistory(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "sessionId":
+				return ec.fieldContext_ProgressSeries_sessionId(ctx, field)
+			case "points":
+				return ec.fieldContext_ProgressSeries_points(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type ProgressSeries", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_progressHistory_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -16130,6 +16606,94 @@ func (ec *executionContext) _Position(ctx context.Context, sel ast.SelectionSet,
 	return out
 }
 
+var progressPointImplementors = []string{"ProgressPoint"}
+
+func (ec *executionContext) _ProgressPoint(ctx context.Context, sel ast.SelectionSet, obj *model.ProgressPoint) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, progressPointImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ProgressPoint")
+		case "move":
+			out.Values[i] = ec._ProgressPoint_move(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "value":
+			out.Values[i] = ec._ProgressPoint_value(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var progressSeriesImplementors = []string{"ProgressSeries"}
+
+func (ec *executionContext) _ProgressSeries(ctx context.Context, sel ast.SelectionSet, obj *model.ProgressSeries) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, progressSeriesImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ProgressSeries")
+		case "sessionId":
+			out.Values[i] = ec._ProgressSeries_sessionId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "points":
+			out.Values[i] = ec._ProgressSeries_points(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var queryImplementors = []string{"Query"}
 
 func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) graphql.Marshaler {
@@ -16247,6 +16811,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_history(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "progressHistory":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_progressHistory(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -17334,6 +17920,22 @@ func (ec *executionContext) marshalNDirection2ᚕgithubᚗcomᚋwricardoᚋdrbra
 	return ret
 }
 
+func (ec *executionContext) unmarshalNFloat2float64(ctx context.Context, v any) (float64, error) {
+	res, err := graphql.UnmarshalFloatContext(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNFloat2float64(ctx context.Context, sel ast.SelectionSet, v float64) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalFloatContext(v)
+	if res == graphql.Null {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			ec.Errorf(ctx, "the requested element is null which the schema does not allow")
+		}
+	}
+	return graphql.WrapContextMarshaler(ctx, res)
+}
+
 func (ec *executionContext) marshalNGameEvent2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐGameEventᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.GameEvent) graphql.Marshaler {
 	ret := make(graphql.Array, len(v))
 	var wg sync.WaitGroup
@@ -17700,6 +18302,124 @@ func (ec *executionContext) marshalNPosition2ᚖgithubᚗcomᚋwricardoᚋdrbrai
 		return graphql.Null
 	}
 	return ec._Position(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNProgressMetric2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressMetric(ctx context.Context, v any) (model.ProgressMetric, error) {
+	var res model.ProgressMetric
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNProgressMetric2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressMetric(ctx context.Context, sel ast.SelectionSet, v model.ProgressMetric) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) marshalNProgressPoint2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressPointᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.ProgressPoint) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNProgressPoint2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressPoint(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNProgressPoint2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressPoint(ctx context.Context, sel ast.SelectionSet, v *model.ProgressPoint) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			ec.Errorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._ProgressPoint(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNProgressSeries2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressSeriesᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.ProgressSeries) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNProgressSeries2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressSeries(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNProgressSeries2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressSeries(ctx context.Context, sel ast.SelectionSet, v *model.ProgressSeries) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			ec.Errorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._ProgressSeries(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNSession2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐSession(ctx context.Context, sel ast.SelectionSet, v model.Session) graphql.Marshaler {
@@ -18302,6 +19022,42 @@ func (ec *executionContext) unmarshalOCellConfigEntryInput2ᚕᚖgithubᚗcomᚋ
 		}
 	}
 	return res, nil
+}
+
+func (ec *executionContext) unmarshalOID2ᚕstringᚄ(ctx context.Context, v any) ([]string, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]string, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNID2string(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalOID2ᚕstringᚄ(ctx context.Context, sel ast.SelectionSet, v []string) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	ret := make(graphql.Array, len(v))
+	for i := range v {
+		ret[i] = ec.marshalNID2string(ctx, sel, v[i])
+	}
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
 }
 
 func (ec *executionContext) unmarshalOInt2ᚖint(ctx context.Context, v any) (*int, error) {

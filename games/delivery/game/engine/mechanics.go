@@ -19,7 +19,6 @@ const (
 	MechKitchenPrep   Mechanic = "kitchen_prep"
 	MechCredit        Mechanic = "credit"
 	MechRoutePlanner  Mechanic = "route_planner"
-	MechDispatcher    Mechanic = "dispatcher"
 	MechProcedural    Mechanic = "procedural"
 	MechBulk          Mechanic = "bulk"
 	MechExpress       Mechanic = "express"
@@ -47,7 +46,6 @@ var knownMechanics = map[Mechanic]bool{
 	MechKitchenPrep:      true,
 	MechCredit:           true,
 	MechRoutePlanner:     true,
-	MechDispatcher:       true,
 	MechProcedural:       true,
 	MechBulk:             true,
 	MechExpress:          true,
@@ -65,71 +63,11 @@ var knownMechanics = map[Mechanic]bool{
 // ErrLocked is returned when a mechanic has not been unlocked by a tier yet.
 var ErrLocked = errors.New("locked")
 
-// Unlocked reports whether the player may use m.
-//
-// A city with a tiers block unlocks exactly what its applied tiers list. A
-// legacy city (no tiers) has no ladder to climb, so each mechanic answers for
-// itself through legacyEnabled and defaults to locked: a mechanic added after
-// a legacy map was written must not appear in it unannounced.
+// Unlocked reports whether the player may use m: true only once an applied
+// tier lists it. Every city has a ladder, so a mechanic nobody unlocks stays
+// locked; there is no per-mechanic fallback for a city without tiers.
 func (w *World) Unlocked(m Mechanic) bool {
-	if len(w.tiers) == 0 {
-		return w.legacyEnabled(m)
-	}
 	return w.unlocked[m]
-}
-
-// legacyEnabled is the per-mechanic answer for cities without tiers. Each
-// mechanic ticket adds a case keyed on its own config block.
-func (w *World) legacyEnabled(m Mechanic) bool {
-	switch m {
-	case MechChargingPurchase, MechDecline:
-		// Charging predates tiers; decline is block-less in legacy cities.
-		return true
-	case MechTransfer:
-		// Transfer has no legacy config block; require an explicit tier unlock.
-		return false
-	case MechSatisfaction:
-		return w.satisfactionCfg != nil
-	case MechDistrictRep:
-		return w.reputationCfg != nil
-	case MechCalendar:
-		return w.calendarCfg != nil
-	case MechEconomy:
-		return w.economyCfg != nil
-	case MechCredit:
-		return w.creditCfg != nil
-	case MechRoutePlanner:
-		return w.automationCfg != nil
-	case MechDispatcher:
-		return w.automationCfg != nil && w.automationCfg.MaxRules > 0
-	case MechProcedural:
-		return w.proceduralCfg != nil
-	case MechInfrastructure:
-		return w.infrastructureCfg != nil && w.infrastructureCfg.Enabled
-	case MechContracts:
-		return w.contractsCfg != nil
-	case MechDisruptions:
-		return w.disruptionsCfg != nil
-	case MechVehicleAccess:
-		for _, class := range w.carClasses {
-			if class.LaneAccess || class.IgnoresClosures || len(class.RestrictedTerrain) > 0 || len(class.PeakBannedDistricts) > 0 {
-				return true
-			}
-		}
-	case MechBulk, MechExpress, MechColdChain, MechScheduled, MechBatch, MechVIP:
-		for _, rule := range w.orderKindsCfg {
-			if rule.Mechanic == m {
-				return true
-			}
-		}
-	case MechKitchenPrep:
-		for _, kitchen := range w.City.Kitchens {
-			if len(kitchen.PrepTicks) > 0 {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // requireMechanic is the one-line gate for a mechanic's entry point.

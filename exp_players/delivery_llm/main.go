@@ -68,6 +68,7 @@ func main() {
 	flag.IntVar(&cfg.speed, "speed", 4, "clock speed while advancing")
 	flag.StringVar(&cfg.logLevel, "log-level", envOr("LOG_LEVEL", "info"), "debug, info or error (info = plans and outcomes; debug adds the prompt; or LOG_LEVEL)")
 	flag.BoolVar(&cfg.dryRun, "dry-run", false, "build the prompt, ask the model, print both and the plan, change nothing")
+	flag.BoolVar(&cfg.check, "check", false, "read one existing session with -id/-token, print what the turn would see, and exit without calling the model or mutating")
 	flag.Parse()
 
 	if (cfg.id == "") != (cfg.token == "") {
@@ -94,6 +95,15 @@ func main() {
 	defer stop()
 
 	client := NewClient(cfg.url, cfg.id, cfg.token)
+	if cfg.check {
+		if cfg.id == "" {
+			fatalf("-check reads an existing session: pass PLAY_ID and PLAY_TOKEN (it must not create or mutate one)")
+		}
+		if err := checkSession(ctx, client, cfg); err != nil {
+			fatalf("%v", err)
+		}
+		return
+	}
 	// Credentials first: a missing key must not leave an orphan session behind.
 	llm, err := NewLLMClient(cfg.model, cfg.effort)
 	if err != nil {
@@ -283,6 +293,12 @@ func advance(ctx context.Context, client *Client, s *Snapshot, plan Plan, cfg co
 		n := min(cfg.slice, target-s.Tick)
 		if err := client.SetSpeed(ctx, cfg.speed); err != nil {
 			errorf("  resume failed: %v", err)
+			// A sealed run refuses every mutation, pausing included. The stale
+			// snapshot still looks live, so without this read the player would
+			// keep paying for turns it can never act on.
+			if fresh, serr := client.Session(ctx); serr == nil && fresh.RunOver {
+				return fresh, "the run ended"
+			}
 			return s, "the clock could not be resumed"
 		}
 		next, err := client.WaitUntil(ctx, n)
@@ -292,6 +308,9 @@ func advance(ctx context.Context, client *Client, s *Snapshot, plan Plan, cfg co
 		}
 		if err != nil || next == nil {
 			errorf("  waitUntil(%d) failed: %v", n, err)
+			if fresh, serr := client.Session(ctx); serr == nil && fresh.RunOver {
+				return fresh, "the run ended"
+			}
 			return s, "the clock could not be advanced"
 		}
 		// Feed rows carry the zero-based index of the tick being processed, so
@@ -331,6 +350,41 @@ func pause(client *Client) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return client.SetSpeed(ctx, 0)
+}
+
+// checkSession exercises the read path a turn depends on — snapshot decode,
+// city config, planner menu, prompt render — against a live server without
+// calling the model or changing the world. It exists because a schema or a
+// city-config change breaks this player before the first paid turn otherwise.
+func checkSession(ctx context.Context, client *Client, cfg config) error {
+	s, err := client.Session(ctx)
+	if err != nil {
+		return fmt.Errorf("snapshot: %w", err)
+	}
+	rules, rulesErr := client.LoadCityRules(ctx, s.City.ID)
+	if rulesErr != nil {
+		errorf("city config unavailable (%v); the prompt loses its economy table", rulesErr)
+	}
+	events, _, eventErr := client.Events(ctx, max(0, s.Tick-50))
+	if eventErr != nil {
+		errorf("events: %v", eventErr)
+	}
+	menu := buildMenu(s, rules, map[string]bool{})
+	system := systemRules + "\n\n" + staticCity(s, rules)
+	user := turnText(TurnInput{Turn: 0, S: s, Menu: menu, Mem: newMemory(), Events: events, Since: max(0, s.Tick-50), Woke: "check", Rules: rules})
+
+	infof("check ok: session %s city %s tick %d mode %s tier %d pressure %.2f", s.ID, s.City.ID, s.Tick, s.Mode, s.Tier, s.Pressure)
+	infof("  %d cars, %d open orders (%d pending), %d batches, %d disruptions (%d forecast), %d contract offers (%d active), %d churned customers",
+		len(s.Cars), len(s.OpenOrders), len(s.PendingOrders()), len(s.Batches), len(s.Disruptions), len(s.Forecast), len(s.ContractOffers), len(s.ActiveContracts), len(s.ChurnedCustomers()))
+	infof("  event feed %d rows; menu %d pending, %d movable, %d build spots; prompt %d system + %d turn bytes", len(events), len(menu.Pending), len(menu.Movable), len(menu.Spots), len(system), len(user))
+	if logRunOver(s) {
+		return nil
+	}
+	if logThreshold == levelDebug {
+		infof("system prompt:\n%s", system)
+		infof("turn prompt:\n%s", user)
+	}
+	return nil
 }
 
 func envOr(name, def string) string {

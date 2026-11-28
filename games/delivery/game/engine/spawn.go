@@ -372,6 +372,10 @@ func (w *World) estimateTicks(kitchenPos, customerPos Position, readyTick int64)
 
 // estimateFrom is the tick window a job from `from` would need: drive to the
 // kitchen, then to the customer, with slack applied, plus remaining kitchen prep.
+// The approach leg uses orders.deadhead_slack and the delivery leg the pressure
+// deadline_slack curve, so a farther car is quoted roughly the ticks it drives
+// rather than slack × those ticks; with deadhead_slack unset both legs use the
+// curve, as before.
 //
 // Each leg is routed (closure-aware). A leg of 0 is legitimate -- the car may
 // already be standing on the kitchen -- so it must be added, not skipped. A leg
@@ -392,21 +396,26 @@ func (w *World) estimateTicks(kitchenPos, customerPos Position, readyTick int64)
 func (w *World) estimateFrom(from, kitchenPos, customerPos Position, readyTick int64) int64 {
 	slack := w.deadlineSlack()
 
-	total := 0
-	for _, leg := range [2]int{
+	legs := [2]int{
 		w.routeDistance(from, kitchenPos),
 		w.routeDistance(kitchenPos, customerPos),
-	} {
-		if leg >= 0 {
-			total += leg
-		} else {
-			total += int(w.ordersCfg.UnreachableLegTicks)
+	}
+	for i, leg := range legs {
+		if leg < 0 {
+			legs[i] = int(w.ordersCfg.UnreachableLegTicks)
 		}
 	}
-	if int64(total) < w.ordersCfg.MinRouteTicks {
-		total = int(w.ordersCfg.MinRouteTicks)
+	// The route floor pads the delivery leg, so short jobs keep the full
+	// deadline slack on their minimum.
+	if short := w.ordersCfg.MinRouteTicks - int64(legs[0]+legs[1]); short > 0 {
+		legs[1] += int(short)
 	}
-	est := float64(total) * slack
+	// Unset deadhead_slack keeps the legacy single product, so existing
+	// cities and replays quote bit-identical deadlines.
+	est := float64(legs[0]+legs[1]) * slack
+	if ds := w.ordersCfg.DeadheadSlack; ds > 0 {
+		est = float64(legs[0])*ds + float64(legs[1])*slack
+	}
 	if est < float64(w.ordersCfg.MinDeadlineTicks) {
 		est = float64(w.ordersCfg.MinDeadlineTicks)
 	}
@@ -460,7 +469,7 @@ func (w *World) penaltyFor(item string) int {
 	return w.ordersCfg.RewardBase[item] / w.ordersCfg.ExpireFineDivisor
 }
 
-// Tier is the index of the last applied tier, or zero for a legacy city.
+// Tier is the index of the last applied tier. Tier 0 always applies at tick 0.
 func (w *World) Tier() int {
 	if n := len(w.TierLog); n > 0 {
 		return n - 1

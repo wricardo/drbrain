@@ -126,11 +126,8 @@ func printSimSummary(world *engine.World) {
 		mark := " "
 		if t.Applied {
 			mark = "x"
-			if t.Forced {
-				mark = "f"
-			}
 		}
-		fmt.Printf("    [%s] %-22s $%-5d %s\n", mark, t.Title, t.LicensePrice, t.Description)
+		fmt.Printf("    [%s] %-22s %s\n", mark, t.Title, t.Description)
 	}
 	fmt.Printf("  tier              %d\n", world.Tier())
 }
@@ -906,17 +903,8 @@ func botSpend(w *engine.World) {
 		return
 	}
 	reserve := 100 // Preserve the legacy, no-operating-cost harness reserve.
-	tierReserve := 0
 	if economy != nil {
 		reserve = economy.MonthlyCostEstimate
-		tierReserve = (3*reserve + 1) / 2
-	}
-	for _, tier := range w.Tiers() {
-		if !tier.Applied && tier.Eligible && w.Ledger.Money-tier.LicensePrice >= tierReserve {
-			_ = w.BuyTier()
-			// The licence may change operating costs or the available classes.
-			return
-		}
 	}
 	depotID := w.City.Depots[0].ID
 	canBuy := func(cc engine.CarClassInfo) bool {

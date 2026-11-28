@@ -43,6 +43,13 @@ type Menu struct {
 	Tours        map[string]Tour // each car's current tour
 	Spots        []BuildOption
 	PlacedCharge int
+	// Automation carries what the plan schema needs to offer the route-planner
+	// licence: the city block. Kinds, Districts and Classes remain the enums a
+	// plan may name.
+	Automation *AutomationRules
+	Kinds      []string
+	Districts  []string
+	Classes    []string
 }
 
 // BuildOption is a free road tile a charger could be bought on, and what it
@@ -88,6 +95,35 @@ func buildMenu(s *Snapshot, rules *CityRules, quoted map[string]bool) *Menu {
 		r.coldTicks = rules.OrderKinds["cold"].MaxCargoTicks
 	}
 	m := &Menu{Tours: map[string]Tour{}, PlacedCharge: placedChargers(s)}
+	if rules != nil {
+		m.Automation = rules.Automation
+		kinds := map[string]bool{}
+		for k := range rules.OrderKinds {
+			kinds[strings.ToUpper(k)] = true
+		}
+		for _, o := range s.OpenOrders {
+			kinds[o.Kind] = true
+		}
+		for k := range kinds {
+			m.Kinds = append(m.Kinds, k)
+		}
+		slices.Sort(m.Kinds)
+		districts := map[string]bool{"core": true}
+		for d := range rules.Districts {
+			districts[d] = true
+		}
+		for _, o := range s.OpenOrders {
+			districts[o.District] = true
+		}
+		for d := range districts {
+			m.Districts = append(m.Districts, d)
+		}
+		slices.Sort(m.Districts)
+		for _, c := range s.CarClasses {
+			m.Classes = append(m.Classes, c.ClassName)
+		}
+		slices.Sort(m.Classes)
+	}
 	for _, car := range s.Cars {
 		if live := s.LiveOrdersFor(car.ID); len(live) > 0 {
 			m.Tours[car.ID] = r.planTour(car, live)
@@ -113,8 +149,8 @@ func buildMenu(s *Snapshot, rules *CityRules, quoted map[string]bool) *Menu {
 		if o.Kind == "SCHEDULED" || o.State != "PENDING" || quoted[o.ID] || rules == nil {
 			return o.TicksLeft
 		}
-		k, kok := g.kitchens[o.KitchenID]
-		c, cok := g.customers[o.CustomerID]
+		k, kok := g.kitchens[o.Kitchen.ID]
+		c, cok := g.customers[o.Customer.ID]
 		if !kok || !cok {
 			return o.TicksLeft
 		}
@@ -244,8 +280,8 @@ func chargerSpots(s *Snapshot, g *grid, r *router, stuck []Order) []BuildOption 
 		}
 	}
 	for _, o := range stuck {
-		add(site{g.kitchens[o.KitchenID], o.KitchenName})
-		add(site{g.customers[o.CustomerID], o.CustomerName})
+		add(site{g.kitchens[o.Kitchen.ID], o.Kitchen.Name})
+		add(site{g.customers[o.Customer.ID], o.Customer.Name})
 	}
 
 	var sites []site

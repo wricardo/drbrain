@@ -11,6 +11,7 @@ func satisfactionWorld(t *testing.T) *World {
 	t.Helper()
 	cfg := tierCityConfig(nil)
 	cfg.Satisfaction = defaultSatisfactionConfig()
+	cfg.Tiers = []TierConfig{FreeStartTier(cfg)}
 	city, err := NewCity(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -249,7 +250,7 @@ func TestSatisfactionDisabledAndTierGated(t *testing.T) {
 	if err := w.WinBackCustomer("c1"); !errors.Is(err, ErrLocked) {
 		t.Fatalf("locked win-back=%v", err)
 	}
-	if err := w.BuyTier(); err != nil {
+	if err := w.ApplyNextTierForTest(); err != nil {
 		t.Fatal(err)
 	}
 	if s, enabled := w.CustomerSatisfaction("c1"); !enabled || s != 60 {

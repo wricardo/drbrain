@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/vektah/gqlparser/v2/gqlerror"
 
@@ -125,6 +126,15 @@ func nonNilMonths(months []*model.MonthView) []*model.MonthView {
 	return months
 }
 
+// nonNilOrders is the same guard for the resolved cargo list: a car holding
+// nothing must serialize as [] rather than null.
+func nonNilOrders(orders []*model.OrderView) []*model.OrderView {
+	if orders == nil {
+		return []*model.OrderView{}
+	}
+	return orders
+}
+
 // Session-list bounds. The default matches the other games' list default; the
 // max caps one call, because every returned row costs a city-visibility lookup.
 const (
@@ -144,6 +154,21 @@ func sessionSortFrom(s model.SessionSort) session.SessionSort {
 	}
 }
 
+// seedLabel normalises a player-supplied seed. A seed names a world, so any
+// text is valid; the engine derives its uint64 from the label
+// (engine.SeedFromLabel), which is why nothing here parses or rejects it.
+// Only length is bounded, so a seed cannot be used as an unbounded string.
+func seedLabel(raw string) (string, error) {
+	label := strings.TrimSpace(raw)
+	if label == "" {
+		return "", errBadInput("seed must not be blank")
+	}
+	if len(label) > maxSeedLabelLen {
+		return "", errBadInput(fmt.Sprintf("seed must be at most %d characters", maxSeedLabelLen))
+	}
+	return label, nil
+}
+
 // intPtrValue returns *p or fallback when p is nil.
 func intPtrValue(p *int, fallback int) int {
 	if p == nil {
@@ -155,6 +180,10 @@ func intPtrValue(p *int, fallback int) int {
 // DefaultEventFeedLimit bounds an events read when the caller names no limit.
 const DefaultEventFeedLimit = 200
 
+// maxSeedLabelLen bounds a seed label. Generous for a word or a phrase, small
+// enough that a seed cannot double as an unbounded string column.
+const maxSeedLabelLen = 64
+
 // Order-filter bounds. The default covers a long save's open jobs plus a useful
 // finished tail; the max caps what one operation may return.
 const (
@@ -162,9 +191,35 @@ const (
 	MaxOrderFilterLimit     = 2000
 )
 
-// maxWaitTicks caps one waitUntil call, mirroring the tick mutation's cap so a
-// single request cannot hold a connection open for an unbounded stretch.
+// maxWaitTicks caps how many ticks one waitUntil call may name. The wall-clock
+// cap below is the one that bounds a request; this one keeps the tick-space
+// limit the players and docs already assume.
 const maxWaitTicks = 1000
+
+// maxWaitWallClock caps how long one waitUntil request may hold a connection
+// open. A wait blocks the HTTP request for its whole span, so the bound has to
+// be in wall time rather than ticks: at 600 ms/tick, 1000 ticks at 1x would pin
+// a goroutine and a watcher for ten minutes.
+const maxWaitWallClock = time.Minute
+
+// waitDuration estimates how long waiting `ticks` takes on a clock running at
+// `speed`, using the city's tick length. Speed 0 never advances and the caller
+// rejects that case first, so it is counted as 1 to keep the estimate finite.
+func waitDuration(interval time.Duration, speed int, ticks int64) time.Duration {
+	if speed <= 0 {
+		speed = 1
+	}
+	return time.Duration(ticks) * interval / time.Duration(speed)
+}
+
+// ceilSecond rounds a duration up to the next whole second, so an error message
+// about exceeding a limit never names a value that reads as inside it.
+func ceilSecond(d time.Duration) time.Duration {
+	if d%time.Second == 0 {
+		return d
+	}
+	return d.Truncate(time.Second) + time.Second
+}
 
 // loadRaw resolves a session without applying city visibility. Session
 // mutations use it so an owner-token holder can still play a draft-city session
@@ -242,12 +297,6 @@ func engineMutationError(err error) error {
 	switch {
 	case errors.Is(err, engine.ErrRunOver):
 		return errGameOver("the run is over; start a new session")
-	case errors.Is(err, engine.ErrInvalidDispatchRule):
-		return errBadInput(err.Error())
-	case errors.Is(err, engine.ErrNoDispatchRule):
-		return errNotFound(err.Error())
-	case errors.Is(err, engine.ErrDispatchRuleLimit):
-		return errLimit(err.Error())
 	case errors.Is(err, engine.ErrNoCar),
 		errors.Is(err, engine.ErrNoOrder),
 		errors.Is(err, engine.ErrNoDepot),
@@ -301,22 +350,4 @@ func (r *Resolver) seriesRequest(ctx context.Context, ids []string, cityID *stri
 		return err == nil && visible
 	}
 	return req
-}
-
-// engineDispatchRule strips API casing; counters remain engine-owned.
-func engineDispatchRule(input model.RuleInput) engine.DispatchRule {
-	rule := engine.DispatchRule{
-		Priority: input.Priority, Enabled: input.Enabled,
-		Kinds:     make([]string, 0, len(input.Kinds)),
-		Districts: input.Districts, Classes: input.Classes,
-		MaxBoxes: input.MaxBoxes, MinPay: input.MinPay,
-		Pick: strings.ToLower(string(input.Pick)), AutoDecline: input.AutoDecline,
-	}
-	if input.ID != nil {
-		rule.ID = *input.ID
-	}
-	for _, kind := range input.Kinds {
-		rule.Kinds = append(rule.Kinds, strings.ToLower(string(kind)))
-	}
-	return rule
 }

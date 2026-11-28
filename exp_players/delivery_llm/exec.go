@@ -22,6 +22,26 @@ import (
 // overflow.
 const maxQueuedSteps = 60
 
+// orderLicences buys the route planner first when both are asked for: the
+// autopilot licence requires it, so AUTOPILOT before ROUTE_PLANNER is refused
+// by the engine even though both end up owned.
+func orderLicences(licenses []string) []string {
+	out := slices.Clone(licenses)
+	slices.SortStableFunc(out, func(a, b string) int {
+		if a == b {
+			return 0
+		}
+		if a == "ROUTE_PLANNER" {
+			return -1
+		}
+		if b == "ROUTE_PLANNER" {
+			return 1
+		}
+		return 0
+	})
+	return out
+}
+
 // Result is the outcome of one action, as the LLM will read it next turn.
 type Result struct {
 	Action string
@@ -78,12 +98,10 @@ func Execute(ctx context.Context, c *Client, s *Snapshot, p Plan, spots []BuildO
 		}
 	}
 
-	if p.BuyTier {
-		title := "next tier"
-		if t := s.NextTier(); t != nil {
-			title = fmt.Sprintf("tier %q", t.Title)
-		}
-		if do("buy "+title, c.BuyTier(ctx), "") {
+	// The autopilot licence requires the route planner, so a plan that asks for
+	// both must buy them in that order whatever order the model listed them in.
+	for _, license := range orderLicences(p.BuyLicense) {
+		if do("buy licence "+license, c.BuyLicense(ctx, license), "") {
 			s = refresh(ctx, c, s)
 		}
 	}
@@ -258,6 +276,39 @@ func Execute(ctx context.Context, c *Client, s *Snapshot, p Plan, spots []BuildO
 		s = refresh(ctx, c, s)
 	}
 
+	for _, a := range p.Transfer {
+		action := "transfer " + a.Order + " -> " + a.Car
+		o := s.OrderByID(a.Order)
+		switch {
+		case o == nil:
+			out = append(out, Result{Action: action, Detail: "the order is no longer open"})
+			continue
+		case o.State != "PICKED_UP":
+			out = append(out, Result{Action: action, Detail: "only carried cargo can be transferred; this order is not picked up"})
+			continue
+		}
+		if do(action, c.TransferOrder(ctx, a.Order, a.Car), "both cars must stand on the same depot") {
+			changed[a.Car] = true
+			s = refresh(ctx, c, s)
+		}
+	}
+
+	for _, a := range p.AutoRun {
+		verb := "manual control"
+		if a.Enabled {
+			verb = "engine auto-run"
+		}
+		if do("auto_run "+a.Car+" "+verb, c.SetAutoRun(ctx, a.Car, a.Enabled), "") {
+			s = refresh(ctx, c, s)
+		}
+	}
+	for _, a := range p.DriveTo {
+		action := fmt.Sprintf("drive %s to %d,%d", a.Car, a.X, a.Y)
+		if do(action, c.DriveTo(ctx, a.Car, a.X, a.Y), "engine route, closures respected") {
+			s = refresh(ctx, c, s)
+		}
+	}
+
 	for _, id := range p.WinBack {
 		name := id
 		if c := s.CustomerByID(id); c != nil {
@@ -278,11 +329,6 @@ func Execute(ctx context.Context, c *Client, s *Snapshot, p Plan, spots []BuildO
 		}
 	}
 
-	if p.Retire {
-		if do("retire", c.Retire(ctx), "the run ends and the final score is banked") {
-			s = refresh(ctx, c, s)
-		}
-	}
 	return out, s, changed
 }
 
@@ -342,22 +388,18 @@ func planMoves(ctx context.Context, c *Client, s *Snapshot, g *grid, changed map
 	r := newRouter(g)
 	var moves []Move
 	for _, car := range s.Cars {
+		// Engine-driven cars keep their own routes. Manual control is a decision:
+		// the plan sets auto_run false (or drive_to) before this pass, and the
+		// engine clears the stops when its automation is cancelled.
+		if car.AutoRun || len(car.Stops) > 0 {
+			continue
+		}
 		// A car already executing a healthy route needs no new steps; a
 		// rejection clears the queue server-side, so replan then. A car whose
 		// orders changed is replanned regardless: its queue was built for the
 		// old tour.
-		if !car.AutoRun && car.LastReject == "" && len(car.QueuedMoves) >= 3 && !changed[car.ID] {
+		if car.LastReject == "" && len(car.QueuedMoves) >= 3 && !changed[car.ID] {
 			continue
-		}
-
-		// Taking manual control also clears server-generated stops and auto-run,
-		// even when the manual route would otherwise reuse the same queue.
-		if car.AutoRun {
-			if err := c.ClearMoves(ctx, car.ID); err != nil {
-				errorf("  clear %s failed: %v", car.ID, err)
-				continue
-			}
-			car.QueuedMoves = nil
 		}
 
 		var path []string
@@ -389,8 +431,8 @@ func planMoves(ctx context.Context, c *Client, s *Snapshot, g *grid, changed map
 				}
 			}
 		} else {
-			// Idle: park at a depot for free charging and the configured
-			// parked wage share; otherwise use the nearest charge tile.
+			// Idle: park at a depot for its cheaper, faster charging and the
+			// configured parked wage share; otherwise use the nearest charge tile.
 			here := Point{X: car.X, Y: car.Y}
 			if !g.isDepot(here) {
 				if p, dpath, cost, found := g.bestDepot(car); found && cost <= car.Battery && len(dpath) > 0 {
@@ -409,11 +451,9 @@ func planMoves(ctx context.Context, c *Client, s *Snapshot, g *grid, changed map
 		if !hold && slices.Equal(car.QueuedMoves, path[:min(len(path), maxQueuedSteps)]) {
 			continue
 		}
-		if !car.AutoRun {
-			if err := c.ClearMoves(ctx, car.ID); err != nil {
-				errorf("  clear %s failed: %v", car.ID, err)
-				continue
-			}
+		if err := c.ClearMoves(ctx, car.ID); err != nil {
+			errorf("  clear %s failed: %v", car.ID, err)
+			continue
 		}
 		if hold {
 			debugf("  route %s: %s", car.ID, label)

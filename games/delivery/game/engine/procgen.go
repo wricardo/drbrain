@@ -3,7 +3,6 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
-	"math"
 	"sort"
 )
 
@@ -34,19 +33,10 @@ func (w *World) ensureNextProceduralTier() error {
 	}
 	p := w.proceduralCfg
 	ordinal := len(w.TierLog) - w.authoredTierCount
-	price := math.Round(float64(p.LicenseBase) * math.Pow(p.LicenseGrowth, float64(ordinal)))
-	// Saturation keeps an endless ladder's price positive after float/int
-	// overflow, rather than eventually paying the player to expand.
-	limit := int(^uint(0) >> 1)
-	license := limit
-	if price < float64(limit) {
-		license = int(price)
-	}
 	t := TierConfig{
 		ID: fmt.Sprintf("procedural_%d", ordinal), Title: fmt.Sprintf("District expansion %d", ordinal+1),
-		Description: "Open new delivery districts", LicensePrice: license,
-		Requires:          TierRequires{MinTick: w.TierLog[len(w.TierLog)-1].Tick + p.MinTicksInTier},
-		CouncilGraceTicks: p.CouncilGraceTicks, ForcedFeeShare: p.ForcedFeeShare,
+		Description: "Open new delivery districts",
+		Requires:    TierRequires{MinTick: w.TierLog[len(w.TierLog)-1].Tick + p.MinTicksInTier},
 	}
 	city, err := w.proceduralRecipeCity()
 	if err != nil {

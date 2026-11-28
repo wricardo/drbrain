@@ -120,6 +120,13 @@ func completeConfig(cfg *CityConfig) *CityConfig {
 		}
 		cfg.CarClasses[class] = cc
 	}
+	// Every city needs a ladder, and nothing is unlocked until a tier lists it,
+	// so a synthetic config gets a tier 0 that unlocks what it configures. That
+	// keeps these fixtures about the mechanic under test rather than about
+	// progression.
+	if len(cfg.Tiers) == 0 {
+		cfg.Tiers = []TierConfig{FreeStartTier(cfg)}
+	}
 	return cfg
 }
 
@@ -161,26 +168,35 @@ func defaultSatisfactionConfig() *SatisfactionConfig {
 // need World.Tier() to read n (pressure and closure gates).
 func setTier(w *World, n int) { w.TierLog = make([]TierApplied, n+1) }
 
+// grant unlocks a mechanic on a world whose config block was injected after
+// construction. Such a block never passed through a tier, and nothing is
+// unlocked until a tier lists it, so a fixture that enables a mechanic by
+// assignment has to say so.
+func grant(w *World, mechanics ...Mechanic) {
+	if w.unlocked == nil {
+		w.unlocked = map[Mechanic]bool{}
+	}
+	for _, m := range mechanics {
+		w.unlocked[m] = true
+	}
+}
+
 // applyDueTiers applies, in order, every tier whose min_tick plus council
 // grace has been reached by w.Tick: exactly the stages the old fixed growth
 // schedule would have applied by that tick.
 func applyDueTiers(w *World) {
 	for next := len(w.TierLog); next < len(w.tiers); next++ {
 		t := w.tiers[next]
-		if t.Requires.MinTick+t.CouncilGraceTicks > w.Tick {
+		if t.Requires.MinTick > w.Tick {
 			return
 		}
-		_ = w.applyTier(next, tierApplyOpts{forced: true, quiet: true})
+		_ = w.applyTier(next, tierApplyOpts{quiet: true})
 	}
 }
 
 // lastTierTick is the tick at which the whole ladder has been applied.
 func lastTierTick(cfg *CityConfig) int64 {
-	if len(cfg.Tiers) == 0 {
-		return 0
-	}
-	t := cfg.Tiers[len(cfg.Tiers)-1]
-	return t.Requires.MinTick + t.CouncilGraceTicks
+	return cfg.Tiers[len(cfg.Tiers)-1].Requires.MinTick
 }
 
 // applyAllTiers runs the whole ladder at its last tick.

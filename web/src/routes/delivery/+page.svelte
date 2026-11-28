@@ -29,7 +29,8 @@
 	import { winBackPriceFromConfig } from '$lib/delivery/triage';
 	import EconomyPanel from '$lib/delivery/EconomyPanel.svelte';
 	import AutomationPanel from '$lib/delivery/AutomationPanel.svelte';
-	import { automationPrices, moneyWithCredit, runwayTone, scoreBreakdown, type AutomationPrices, type RuleDraft } from '$lib/delivery/operations';
+	import { moneyWithCredit, runwayTone, scoreBreakdown } from '$lib/delivery/operations';
+	import { countOpenOrders } from '$lib/delivery/orders';
 	import { leaderboardHref } from '$lib/delivery/leaderboard';
 	import ForecastStrip from '$lib/delivery/ForecastStrip.svelte';
 	import ContractsPanel from '$lib/delivery/ContractsPanel.svelte';
@@ -47,7 +48,6 @@
 	let winBackPrice = $state<number | null>(null);
 	let winBackPriceLoading = $state(false);
 	let winBackPriceError = $state<string | null>(null);
-	let licensePrices = $state<AutomationPrices | null>(null);
 	let tierRules = $state<TierRules | null>(null);
 	let driveMode = $state(true);
 	let buildKind = $state<BuildKind | null>(null);
@@ -70,7 +70,6 @@
 		const id = configCityId;
 		let cancelled = false;
 		winBackPrice = null;
-		licensePrices = null;
 		tierRules = null;
 		winBackPriceError = null;
 		winBackPriceLoading = Boolean(id);
@@ -78,7 +77,6 @@
 		void api.cityConfig(id).then((raw) => {
 			if (cancelled) return;
 			winBackPrice = winBackPriceFromConfig(raw);
-			licensePrices = automationPrices(raw);
 			tierRules = raw ? parseRules(raw) : null;
 			if (winBackPrice === null) winBackPriceError = 'Win-back price unavailable. No purchase can be made.';
 		}).catch(() => {
@@ -197,6 +195,7 @@
 			canPlay = await api.canPlay(s.id);
 			if (canPlay) rememberSession(s.id);
 			snap = s;
+			renderedSeq = s.seq;
 			selectedCarId = s.cars[0]?.id ?? null;
 			error = null;
 		} catch (e) {
@@ -226,7 +225,7 @@
 
 	const assignedCarIds = $derived.by(() => {
 		const ids = new Set<string>();
-		for (const order of snap?.orders ?? []) {
+		for (const order of snap?.openOrders ?? []) {
 			if (order.state === 'ASSIGNED' && order.assignedCar) ids.add(order.assignedCar);
 		}
 		return ids;
@@ -235,9 +234,7 @@
 	/** The order whose route is highlighted, falling back to the first open one. */
 	const highlightedOrder = $derived.by(() => {
 		if (!snap) return null;
-		const open = snap.orders.filter(
-			(o) => o.state === 'PENDING' || o.state === 'ASSIGNED' || o.state === 'PICKED_UP'
-		);
+		const open = snap.openOrders;
 		if (selectedOrderId) {
 			const picked = open.find((o) => o.id === selectedOrderId);
 			if (picked) return picked;
@@ -245,7 +242,10 @@
 		return open[0] ?? null;
 	});
 
-	/** Recent events, newest first, capped so the feed cannot grow unbounded. */
+	/** Live order counts by lifecycle state, for the HUD. */
+	const openOrderCounts = $derived(countOpenOrders(snap?.openOrders ?? []));
+
+	/** Recent events, newest first, capped server-side by SNAPSHOT_FIELDS. */
 	const feed = $derived(
 		snap ? [...snap.events].slice(-40).reverse() : []
 	);
@@ -315,16 +315,16 @@
 	let streamUnavailable = $state(false);
 
 	/**
-	 * Highest tick this tab has rendered.
+	 * Highest state-change counter this tab has rendered.
 	 *
-	 * A frame that would move the clock backwards is dropped. Frames are ordered
-	 * on one connection, but a mutation's own response can land between two
-	 * frames, so a late frame describing an older tick must not rewind the map.
-	 * Same-tick frames are kept: a mutation like `assignOrder` changes state
-	 * without advancing the clock, and that state change is exactly what the
-	 * next frame carries.
+	 * `seq` is monotonic per session and independent of the clock, so it is what
+	 * orders frames. `tick` cannot: a queued move, a purchase or a rename changes
+	 * the world without advancing the clock, so several distinct frames share one
+	 * tick and a tick-based check would keep a stale one. A frame at or below this
+	 * watermark is dropped, which covers both a late frame racing a mutation's own
+	 * response and the eager frame a reconnect re-sends.
 	 */
-	let renderedTick = 0;
+	let renderedSeq = 0;
 
 	/**
 	 * How long a car takes to glide from the tile it was on to the tile the
@@ -354,13 +354,14 @@
 
 		unsubscribe = subscribeToSession(id, SNAPSHOT_FIELDS, {
 			next(next) {
-				// Ignore frames for a session the player already left, and frames
-				// that would rewind the clock (see renderedTick).
+				// Ignore frames for a session the player already left, and any
+				// frame at or behind the state this tab already rendered (see
+				// renderedSeq).
 				if (snap?.id !== id) return;
-				if (next.tick < renderedTick) return;
+				if (next.seq <= renderedSeq) return;
 				streamFailures = 0;
 				streamUnavailable = false;
-				renderedTick = next.tick;
+				renderedSeq = next.seq;
 				snap = next;
 			},
 			closed(reason) {
@@ -404,14 +405,14 @@
 	 * Every mutation returns the full snapshot, so the UI never needs a
 	 * follow-up read. That keeps the client a pure renderer of server truth.
 	 *
-	 * `renderedTick` is advanced here too, so a frame built before this mutation
-	 * landed cannot rewind the clock when it arrives just after.
+	 * `renderedSeq` is advanced here too, so a frame built before this mutation
+	 * landed cannot overwrite the newer state when it arrives just after.
 	 */
 	async function apply(fn: () => Promise<Snapshot>, propagateError = false) {
 		busy = true;
 		try {
 			snap = await fn();
-			renderedTick = snap.tick;
+			renderedSeq = snap.seq;
 			error = null;
 		} catch (e) {
 			error = e instanceof ApiError ? `${e.message} (${e.code})` : String(e);
@@ -430,6 +431,7 @@
 			const updated = await api.renameSession(id, nameDraft);
 			if (snap?.id === id) {
 				snap = { ...snap, displayName: updated.displayName };
+				renderedSeq = updated.seq;
 				editingName = false;
 			}
 		} catch (e) {
@@ -445,6 +447,7 @@
 		retiring = true;
 		try {
 			snap = await api.retire(cur.id);
+			renderedSeq = snap.seq;
 			confirmingRetire = false;
 			error = null;
 		} catch (e) {
@@ -470,14 +473,6 @@
 	function driveTo(x: number, y: number) {
 		if (!snap || !selectedCar || !canPlay || snap.runOver || busy) return;
 		void apply(() => api.driveTo(snap!.id, selectedCar!.id, x, y));
-	}
-	async function saveRule(rule: RuleDraft) {
-		if (!snap || !canPlay || snap.runOver || busy) throw new Error('This run cannot be edited.');
-		// Retain the rule form on an API error.
-		busy = true;
-		try { snap = await api.upsertRule(snap.id, rule); error = null; }
-		catch (e) { error = e instanceof ApiError ? `${e.message} (${e.code})` : String(e); throw e; }
-		finally { busy = false; }
 	}
 	async function acceptContract(offerID: string) {
 		const current = snap;
@@ -508,6 +503,7 @@
 			);
 			canPlay = true;
 			snap = s;
+			renderedSeq = s.seq;
 			newName = '';
 			selectedCarId = s.cars[0]?.id ?? null;
 			error = null;
@@ -554,7 +550,7 @@
 	 */
 	function queueStep(dir: Direction) {
 		if (!snap || !canPlay || !selectedCar || snap.runOver || busy) return;
-		void applyCar(() => api.moveCar(snap!.id, selectedCar!.id, dir));
+		void applyCar(() => api.moveCar(snap!.id, selectedCar!.id, [dir]));
 	}
 
 	/**
@@ -586,9 +582,10 @@
 		void applyCar(() => api.clearMoves(snap!.id, selectedCar!.id));
 	}
 
-	function assign(orderId: string) {
-		if (!snap || !canPlay || !selectedCar || snap.runOver || busy) return;
-		void apply(() => api.assignOrder(snap!.id, orderId, selectedCar!.id));
+	/** Assign one order to one car; the caller chose the car. */
+	function assign(orderId: string, carId: string) {
+		if (!snap || !canPlay || snap.runOver || busy) return;
+		void apply(() => api.assignOrder(snap!.id, orderId, carId));
 	}
 
 	function unassign(orderId: string) {
@@ -616,11 +613,6 @@
 	function buy(cls: string) {
 		if (!snap || !canPlay) return;
 		void apply(() => api.buyCar(snap!.id, cls));
-	}
-
-	function buyTier() {
-		if (!snap || !canPlay) return;
-		void apply(() => api.buyTier(snap!.id));
 	}
 
 	function sell(carId: string) {
@@ -656,7 +648,7 @@
 		// normal way to play, so buttons and links must not swallow the keys.
 		if (target?.closest('input, textarea, select, [contenteditable], dialog')) return;
 		if (e.key.toLowerCase() === 'g' && canPlay && !snap.runOver && snap.licenses.includes('ROUTE_PLANNER')) { e.preventDefault(); driveMode = !driveMode; return; }
-		if (e.key.toLowerCase() === 'r' && selectedCar && snap.licenses.includes('ROUTE_PLANNER')) { e.preventDefault(); autoRun(selectedCar.id, !selectedCar.autoRun); return; }
+		if (e.key.toLowerCase() === 'r' && selectedCar && snap.licenses.includes('AUTOPILOT')) { e.preventDefault(); autoRun(selectedCar.id, !selectedCar.autoRun); return; }
 
 		const dir = KEY_DIRS[e.key];
 		if (dir) {
@@ -849,6 +841,41 @@
 				<span class="text-faint">
 					Deliveries <span class="text-body">{snap.ledger.deliveries}</span>
 				</span>
+				<!--
+					Live orders by lifecycle state. These are the rows the Orders panel
+					acts on; the ledger counts above are settled history, so the two
+					together answer "what is waiting on me".
+				-->
+				<span class="text-faint" title="Live orders with no car assigned.">
+					Open <span class="text-body tabular-nums">{openOrderCounts.pending}</span>
+				</span>
+				<span class="text-faint" title="Live orders with a car promised, boxes still at the kitchen.">
+					Assigned <span class="text-body tabular-nums">{openOrderCounts.assigned}</span>
+				</span>
+				<span class="text-faint" title="Live orders whose boxes are on a car.">
+					Carrying <span class="text-body tabular-nums">{openOrderCounts.carrying}</span>
+				</span>
+				<!--
+					The three ways an order can fail to pay. They cost reputation in
+					the engine's rolling aggregate, so they belong next to Deliveries
+					rather than buried in the replay: without them a player sees a
+					falling reputation score with nothing on screen explaining why.
+				-->
+				{#if snap.ledger.lateDeliveries > 0}
+					<span class="text-[var(--color-warn)]" title="Delivered after the deadline. Pays 60% and costs reputation.">
+						Late <span class="tabular-nums">{snap.ledger.lateDeliveries}</span>
+					</span>
+				{/if}
+				{#if snap.ledger.expiredOrders > 0}
+					<span class="text-[var(--db-danger)]" title="Never collected before the deadline. No pay, and costs more reputation than a late delivery.">
+						Expired <span class="tabular-nums">{snap.ledger.expiredOrders}</span>
+					</span>
+				{/if}
+				{#if snap.ledger.declinedOrders > 0}
+					<span class="text-muted" title="Refused before pickup. No fine, but the customer's satisfaction drops.">
+						Declined <span class="tabular-nums">{snap.ledger.declinedOrders}</span>
+					</span>
+				{/if}
 				{#if snap.ledger.ordersSpoiled > 0}
 					<span class="text-[var(--db-danger)]">Spoiled <span class="tabular-nums">{snap.ledger.ordersSpoiled}</span></span>
 				{/if}
@@ -948,7 +975,7 @@
 					<Map
 						city={snap.city}
 						cars={snap.cars}
-						orders={snap.orders}
+						orders={snap.openOrders}
 						customers={snap.customers}
 						tick={snap.tick}
 						{winBackPrice}
@@ -963,8 +990,8 @@
 						onBuildTile={canPlay && buildKind && !snap.runOver ? (x, y) => { buildTile = { x, y }; } : undefined}
 						onDriveTo={canPlay && !snap.runOver && !buildKind && driveMode && snap.licenses.includes('ROUTE_PLANNER') ? driveTo : undefined}
 						selectedCarId={selectedCar?.id ?? null}
-						highlightKitchen={highlightedOrder?.kitchenId ?? null}
-						highlightCustomer={highlightedOrder?.customerId ?? null}
+						highlightKitchen={highlightedOrder?.kitchen.id ?? null}
+						highlightCustomer={highlightedOrder?.customer.id ?? null}
 						{moveMs}
 						onSelectCar={(id) => (selectedCarId = id)}
 					/>
@@ -1067,13 +1094,17 @@
 
 			<div class="flex min-h-0 flex-col gap-3 overflow-y-auto">
 				<OrdersPanel
-					orders={snap.orders}
+					orders={snap.openOrders}
 					tick={snap.tick}
 					batches={snap.batches}
 					selectedCarId={selectedCar?.id ?? null}
 					selectedCarCapacity={selectedCar?.capacity ?? null}
 					selectedOrderId={highlightedOrder?.id ?? null}
-					onAssign={canPlay ? assign : undefined}
+					cars={snap.cars}
+					city={snap.city}
+					onSelectCar={(id) => (selectedCarId = id)}
+					autoRunLicensed={snap.licenses.includes('AUTOPILOT')}
+					onAssign={canPlay && !snap.runOver ? assign : undefined}
 					onUnassign={canPlay ? unassign : undefined}
 					onDecline={canPlay && !snap.runOver ? decline : undefined}
 					disabled={busy || snap.runOver}
@@ -1082,13 +1113,12 @@
 				<DistrictsPanel districts={snap.districts} />
 				<ContractsPanel offers={snap.contractOffers} active={snap.activeContracts} history={snap.contractHistory} tick={snap.tick} disabled={!canPlay || busy || snap.runOver} onAccept={canPlay && !snap.runOver ? acceptContract : undefined} />
 				<EconomyPanel {snap} />
-				<AutomationPanel {snap} prices={licensePrices} loading={winBackPriceLoading} disabled={!canPlay || busy || snap.runOver} onBuy={(license) => { if (canPlay && !snap!.runOver) void apply(() => api.buyLicense(snap!.id, license)); }} onSave={saveRule} onDelete={(ruleId) => { if (canPlay && !snap!.runOver) void apply(() => api.deleteRule(snap!.id, ruleId)); }} onReorder={(ids) => { if (canPlay && !snap!.runOver) void apply(() => api.reorderRules(snap!.id, ids)); }} />
+				<AutomationPanel {snap} disabled={!canPlay || busy || snap.runOver} onBuy={(license) => { if (canPlay && !snap!.runOver) void apply(() => api.buyLicense(snap!.id, license)); }} />
 				<FleetPanel
 					cars={snap.cars}
-					orders={snap.orders}
 					depots={snap.city.depots}
 					onTransfer={canPlay && !snap.runOver ? transferCargo : undefined}
-					autoRunLicensed={snap.licenses.includes('ROUTE_PLANNER')}
+					autoRunLicensed={snap.licenses.includes('AUTOPILOT')}
 					disabled={!canPlay || busy || snap.runOver}
 					onAutoRun={canPlay ? autoRun : undefined}
 					onAutoRunAll={canPlay ? autoRunAll : undefined}
@@ -1106,23 +1136,17 @@
 				{#if canPlay}
 					<AiPromptCard
 						prompt={aiPrompt}
-						tone="delivery"
 						blurb={`Copy this prompt into an AI chat to let it run city ${snap.id}.`}
 					/>
 				{/if}
 				<TiersPanel
 					tiers={snap.tiers}
 					tick={snap.tick}
-					money={snap.ledger.money}
 					deliveries={snap.ledger.deliveries}
 					reputation={snap.ledger.reputation}
-					creditLimit={snap.creditLimit}
-					mode={snap.mode}
 					rules={tierRules}
 					modifiers={snap.modifiers}
-					{busy}
 					runOver={snap.runOver}
-					onBuy={canPlay ? buyTier : undefined}
 				/>
 			</div>
 		</div>

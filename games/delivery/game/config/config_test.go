@@ -65,6 +65,9 @@ func testCity(name string, withDepot bool) *engine.CityConfig {
 		},
 		Charging: engine.ChargingConfig{DepotRate: 6, ChargerRate: 2},
 		Fleet:    &engine.FleetConfig{},
+		// Validation requires a ladder; a tier 0 with no requirements is the
+		// minimum one. These tests are about the catalogue, not progression.
+		Tiers: []engine.TierConfig{{ID: "t0", Title: "Start"}},
 	}
 	if withDepot {
 		cfg.Depots = []engine.DepotConfig{

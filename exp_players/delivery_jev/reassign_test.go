@@ -27,7 +27,7 @@ func TestLateOrderMovesToCarThatCanMakeIt(t *testing.T) {
 	// once the 2-tick slack is counted. car_b stands next to the kitchen.
 	s := corridor(
 		[]Car{scooter("car_a", 0), scooter("car_b", 6)},
-		[]Order{{ID: "ord_1", Quantity: 1, KitchenID: "k1", CustomerID: "c1", State: "ASSIGNED", AssignedCar: "car_a", TicksLeft: 8, PayMultiplier: 1}},
+		[]Order{{ID: "ord_1", Quantity: 1, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "ASSIGNED", AssignedCar: "car_a", TicksLeft: 8, PayMultiplier: 1}},
 	)
 	got := lateReassignments(s)
 	if len(got) != 1 || got[0] != (Reassignment{Order: "ord_1", From: "car_a", To: "car_b"}) {
@@ -40,7 +40,7 @@ func TestLateOrderStaysWhenNoCarCanDoBetter(t *testing.T) {
 	// an expiry.
 	s := corridor(
 		[]Car{scooter("car_a", 0)},
-		[]Order{{ID: "ord_1", Quantity: 1, KitchenID: "k1", CustomerID: "c1", State: "ASSIGNED", AssignedCar: "car_a", TicksLeft: 8, PayMultiplier: 1}},
+		[]Order{{ID: "ord_1", Quantity: 1, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "ASSIGNED", AssignedCar: "car_a", TicksLeft: 8, PayMultiplier: 1}},
 	)
 	if got := lateReassignments(s); len(got) != 0 {
 		t.Fatalf("moved an order nobody can improve: %+v", got)
@@ -50,13 +50,13 @@ func TestLateOrderStaysWhenNoCarCanDoBetter(t *testing.T) {
 func TestOnTimeAndPickedUpOrdersNeverMove(t *testing.T) {
 	cars := []Car{scooter("car_a", 0), scooter("car_b", 6)}
 	onTime := corridor(cars,
-		[]Order{{ID: "ord_1", Quantity: 1, KitchenID: "k1", CustomerID: "c1", State: "ASSIGNED", AssignedCar: "car_a", TicksLeft: 60, PayMultiplier: 1}})
+		[]Order{{ID: "ord_1", Quantity: 1, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "ASSIGNED", AssignedCar: "car_a", TicksLeft: 60, PayMultiplier: 1}})
 	if got := lateReassignments(onTime); len(got) != 0 {
 		t.Fatalf("moved an on-time order: %+v", got)
 	}
 	// Boxes already aboard car_a cannot be handed over, however late.
 	aboard := corridor(cars,
-		[]Order{{ID: "ord_1", Quantity: 1, KitchenID: "k1", CustomerID: "c1", State: "PICKED_UP", AssignedCar: "car_a", TicksLeft: 3, PayMultiplier: 1}})
+		[]Order{{ID: "ord_1", Quantity: 1, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "PICKED_UP", AssignedCar: "car_a", TicksLeft: 3, PayMultiplier: 1}})
 	if got := lateReassignments(aboard); len(got) != 0 {
 		t.Fatalf("moved a picked-up order: %+v", got)
 	}

@@ -6,6 +6,29 @@ import (
 	"github.com/wricardo/drbrain/games/delivery/game/engine"
 )
 
+// closureDisruptions returns the street-works entries of a snapshot's active
+// disruptions. Street works have no snapshot field of their own; they travel as
+// a `closure`-kind disruption, which is what the client draws 'X' from.
+func closureDisruptions(ds []engine.Disruption) []engine.Disruption {
+	var out []engine.Disruption
+	for _, d := range ds {
+		if d.Kind == engine.DisruptionClosure {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// closureDisruption returns the first street-works entry, or nil when none is
+// live.
+func closureDisruption(ds []engine.Disruption) *engine.Disruption {
+	out := closureDisruptions(ds)
+	if len(out) == 0 {
+		return nil
+	}
+	return &out[0]
+}
+
 // TestBuildQuoteDoesNotPublish verifies a derived read cannot become a command.
 func TestBuildQuoteDoesNotPublish(t *testing.T) {
 	mgr := newTestManager(t)
@@ -29,8 +52,9 @@ func TestBuildQuoteDoesNotPublish(t *testing.T) {
 //
 // A closure that the engine enforces but the snapshot omits would be invisible
 // drama: the player's car stops at an apparently open street with no
-// explanation. This checks the glyph rows, the structured list and the event
-// feed all agree.
+// explanation. Street works travel as an `activeDisruptions` entry of kind
+// "closure" — there is no separate closures list — so this checks that list,
+// the glyph rows and the event feed all agree.
 func TestSnapshotCarriesClosures(t *testing.T) {
 	mgr := newTestManager(t)
 	sess, _, err := mgr.Create("closures", 1, "", "", engine.ModeStandard, "")
@@ -48,7 +72,7 @@ func TestSnapshotCarriesClosures(t *testing.T) {
 	})
 
 	var found bool
-	for i := 0; i < 3000 && !found; i++ {
+	for range 3000 {
 		sess.Do(func(w *engine.World) {
 			w.Advance()
 			// The snapshot clock is advanced before phase-eight events for that
@@ -57,18 +81,18 @@ func TestSnapshotCarriesClosures(t *testing.T) {
 				found = true
 			}
 		})
+		if found {
+			break
+		}
 	}
 	if !found {
 		t.Fatal("no closure started in 3000 ticks with the tier gate open")
 	}
 
 	snap := sess.Snapshot()
-	if len(snap.Closures) == 0 {
+	c := closureDisruption(snap.ActiveDisruptions)
+	if c == nil {
 		t.Fatal("engine has an active closure but the snapshot reports none")
-	}
-	c := snap.Closures[0]
-	if c.Reason == "" {
-		t.Error("closure has no reason for the player")
 	}
 	if len(c.Tiles) == 0 {
 		t.Fatal("closure has no tiles")
@@ -85,15 +109,6 @@ func TestSnapshotCarriesClosures(t *testing.T) {
 		}
 		if got := row[p.X]; got != 'X' {
 			t.Fatalf("closed tile (%d,%d) rendered %q, want 'X'", p.X, p.Y, string(got))
-		}
-	}
-
-	// The bounding box must contain every tile, or a client that pans to the
-	// closure will miss part of it.
-	for _, p := range c.Tiles {
-		if p.X < c.MinX || p.X > c.MaxX || p.Y < c.MinY || p.Y > c.MaxY {
-			t.Fatalf("tile %v outside bounding box [%d,%d]-[%d,%d]",
-				p, c.MinX, c.MinY, c.MaxX, c.MaxY)
 		}
 	}
 
@@ -209,7 +224,7 @@ func TestSaveReloadKeepsActiveClosure(t *testing.T) {
 	sess.Do(func(w *engine.World) {
 		w.City.RevealAll()
 		advancePastTiers(w)
-		for i := 0; i < 4000; i++ {
+		for range 4000 {
 			w.Advance()
 			// Wait until a closure has been running for more than one tick, so
 			// the rebuild cannot pass by looking only at the current tick.
@@ -240,8 +255,9 @@ func TestSaveReloadKeepsActiveClosure(t *testing.T) {
 	if snap.Tick != tickBefore {
 		t.Fatalf("tick = %d, want %d", snap.Tick, tickBefore)
 	}
-	if len(snap.Closures) != closuresBefore {
-		t.Fatalf("active closures %d -> %d after save/reload", closuresBefore, len(snap.Closures))
+	if len(closureDisruptions(snap.ActiveDisruptions)) != closuresBefore {
+		t.Fatalf("active closures %d -> %d after save/reload",
+			closuresBefore, len(closureDisruptions(snap.ActiveDisruptions)))
 	}
 	// The rows the map renders must still show the closed tiles.
 	closedRows := 0
@@ -253,7 +269,7 @@ func TestSaveReloadKeepsActiveClosure(t *testing.T) {
 		}
 	}
 	t.Logf("tick %d: %d closure(s), %d closed tiles, %d 'X' glyphs in the rendered rows",
-		snap.Tick, len(snap.Closures), closedBefore, closedRows)
+		snap.Tick, len(closureDisruptions(snap.ActiveDisruptions)), closedBefore, closedRows)
 	if closedRows != closedBefore {
 		t.Errorf("rendered rows show %d closed tiles, want %d", closedRows, closedBefore)
 	}

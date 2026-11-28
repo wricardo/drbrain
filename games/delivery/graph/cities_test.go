@@ -40,7 +40,7 @@ const (
 	citiesQuery               = `query { cities { id name width height status ownedByMe builtin ownerless } }`
 	cityQuery                 = `query ($id: ID) { city(id: $id) { ` + cityViewFields + ` } }`
 	cityConfigQuery           = `query ($id: ID!) { cityConfig(id: $id) }`
-	createSessionCityMutation = `mutation ($cityId: ID, $seed: Int) {
+	createSessionCityMutation = `mutation ($cityId: ID, $seed: String) {
 		createSession(cityId: $cityId, seed: $seed) { session { id city { id name } } ownerToken }
 	}`
 )
@@ -324,7 +324,7 @@ func TestCityOwnerDraftLifecycle(t *testing.T) {
 		t.Fatalf("owner's draft missing from cities: %+v", cities.Cities)
 	}
 	// The owner may start a session on their own draft. The session snapshots it.
-	res = gqlAs(t, env.ts, env.alice, createSessionCityMutation, map[string]any{"cityId": "playable", "seed": 4})
+	res = gqlAs(t, env.ts, env.alice, createSessionCityMutation, map[string]any{"cityId": "playable", "seed": "4"})
 	if got := sessionCityID(t, res); got != "playable" {
 		t.Fatalf("session city = %q, want playable", got)
 	}
@@ -409,7 +409,7 @@ func TestCityOtherPlayerCannotSeeOrChangeDraft(t *testing.T) {
 		query string
 		vars  map[string]any
 	}{
-		{"createSession", createSessionCityMutation, map[string]any{"cityId": "secret", "seed": 1}},
+		{"createSession", createSessionCityMutation, map[string]any{"cityId": "secret", "seed": "1"}},
 		{"updateCity", updateCityMutation, map[string]any{"id": "secret", "config": cityJSON("Stolen", true)}},
 		{"publishCity", publishCityMutation, map[string]any{"id": "secret"}},
 		{"deleteCity", deleteCityMutation, map[string]any{"id": "secret"}},
@@ -433,7 +433,7 @@ func TestCityOtherPlayerCannotSeeOrChangeDraft(t *testing.T) {
 	if !hasCityInfo(cities.Cities, "secret") {
 		t.Fatal("published city is not listed for another player")
 	}
-	created := gqlAs(t, env.ts, env.bob, createSessionCityMutation, map[string]any{"cityId": "secret", "seed": 2})
+	created := gqlAs(t, env.ts, env.bob, createSessionCityMutation, map[string]any{"cityId": "secret", "seed": "2"})
 	if len(created.Errors) > 0 {
 		t.Fatalf("another player could not play a published city: %v", created.Errors)
 	}
@@ -608,7 +608,7 @@ func TestCreateSessionCitySelection(t *testing.T) {
 	env := newTestCityEnv(t, "")
 
 	// Omitted cityId uses the default.
-	res := gqlAs(t, env.ts, env.alice, createSessionCityMutation, map[string]any{"seed": 1})
+	res := gqlAs(t, env.ts, env.alice, createSessionCityMutation, map[string]any{"seed": "1"})
 	if len(res.Errors) > 0 {
 		t.Fatal(res.Errors)
 	}
@@ -617,7 +617,7 @@ func TestCreateSessionCitySelection(t *testing.T) {
 	}
 
 	// A second builtin can be selected explicitly.
-	res = gqlAs(t, env.ts, env.alice, createSessionCityMutation, map[string]any{"cityId": "alpha", "seed": 2})
+	res = gqlAs(t, env.ts, env.alice, createSessionCityMutation, map[string]any{"cityId": "alpha", "seed": "2"})
 	if got := sessionCityID(t, res); got != "alpha" {
 		t.Fatalf("alpha session city = %q", got)
 	}
@@ -627,7 +627,7 @@ func TestCreateSessionCitySelection(t *testing.T) {
 	if _, err := env.catalog.Publish("community", cityconfig.Actor{AccountID: env.alice}); err != nil {
 		t.Fatal(err)
 	}
-	res = gqlAs(t, env.ts, env.bob, createSessionCityMutation, map[string]any{"cityId": "community", "seed": 3})
+	res = gqlAs(t, env.ts, env.bob, createSessionCityMutation, map[string]any{"cityId": "community", "seed": "3"})
 	if got := sessionCityID(t, res); got != "community" {
 		t.Fatalf("community session city = %q", got)
 	}
@@ -721,7 +721,7 @@ func (e *testCityEnv) viewerContext(t *testing.T, accountID string) (context.Con
 
 func createSessionOnCity(t *testing.T, env *testCityEnv, account, cityID string) (string, string) {
 	t.Helper()
-	res := gqlAs(t, env.ts, account, createSessionCityMutation, map[string]any{"cityId": cityID, "seed": 11})
+	res := gqlAs(t, env.ts, account, createSessionCityMutation, map[string]any{"cityId": cityID, "seed": "11"})
 	if len(res.Errors) > 0 {
 		t.Fatalf("createSession on %s: %v", cityID, res.Errors)
 	}

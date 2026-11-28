@@ -113,6 +113,57 @@ type UnifiedSessions {
 	sessions: [UnifiedSession!]!
 }
 """
+One value at a move number in a Tesla progress series.
+"""
+type ProgressPoint {
+	"""
+	Total moves taken when the sample was recorded. Every attempt counts
+	(successful or rejected), exactly like `Tesla_GameState.totalMoves`.
+	"""
+	move: Int!
+	"""
+	Metric value at that move: the reset count, the parks collected since the
+	last reset, or the attempts since it.
+	"""
+	value: Float!
+}
+"""
+One session's downsampled progress series over its move axis.
+"""
+type ProgressSeries {
+	"""
+	Session the series belongs to.
+	"""
+	sessionId: ID!
+	"""
+	Sampled values, oldest first.
+	"""
+	points: [ProgressPoint!]!
+}
+"""
+Progress series available from progressHistory. The axis is always the run's
+total move count; each metric adds one stored counter over it.
+"""
+enum ProgressMetric {
+	"""
+	Cumulative attempts at each move: the run's total move count, which never
+	drops. A reset restarts the attempt, not the run's numbering.
+	"""
+	TOTAL_MOVES
+	"""
+	Cumulative resets at each move. Climbing means the run was restarted.
+	"""
+	RESETS
+	"""
+	Parks collected in the current attempt. A reset drops it back to zero.
+	"""
+	PARKS_SINCE_RESET
+	"""
+	Attempts spent in the current attempt. A reset drops it back to zero.
+	"""
+	MOVES_SINCE_RESET
+}
+"""
 One lobby row: session metadata plus its full state and map.
 """
 type UnifiedSession {
@@ -881,6 +932,16 @@ type Query {
 	One page of a session's move history.
 	"""
 	history(sessionID: ID!, page: Int = 1, limit: Int = 50, order: SortOrder = DESC): HistoryResponse!
+	"""
+	One progress series per selected session over the run's move axis, read from
+	the per-move log recorded as the run happened. Every metric is a level
+	(sampled at the last row of each bucket), so a reset shows as a drop in
+	parks-since-reset and moves-since-reset and a step up in resets. Sessions
+	with no recorded rows are omitted; a missing session id is ignored rather
+	than an error. `fromMove`/`toMove` are inclusive bounds and `maxPoints`
+	controls the downsampling resolution (default 500, capped at 2000).
+	"""
+	progressHistory(metric: ProgressMetric!, ids: [ID!], fromMove: Int, toMove: Int, maxPoints: Int = 500): [ProgressSeries!]!
 	"""
 	Published maps plus the signed-in caller's own drafts. Another player's draft is never listed.
 	"""

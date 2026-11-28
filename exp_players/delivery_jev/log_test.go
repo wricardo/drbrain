@@ -43,16 +43,16 @@ func TestParseLevel(t *testing.T) {
 
 func TestQuestionOrderPutsScalarsBeforeTakes(t *testing.T) {
 	qs := map[string]Question{
-		"take_9":     Noul{Instructions: "x"},
-		"urgent":     Noul{Instructions: "x"},
-		"stance":     Noul{Instructions: "x"},
-		"buy_tier":   Noul{Instructions: "x"},
-		"take_1":     Noul{Instructions: "x"},
-		"zzz_extra":  Noul{Instructions: "x"},
-		"fleet_size": Noul{Instructions: "x"}, // not a real key: sorted last
+		"take_9":        Noul{Instructions: "x"},
+		"urgent":        Noul{Instructions: "x"},
+		"stance":        Noul{Instructions: "x"},
+		"build":         Noul{Instructions: "x"},
+		"take_1":        Noul{Instructions: "x"},
+		"zzz_extra":     Noul{Instructions: "x"},
+		"fleet_scooter": Noul{Instructions: "x"},
 	}
 	got := strings.Join(questionOrder(qs, []string{"9", "1"}), ",")
-	want := "stance,buy_tier,urgent,take_9,take_1,fleet_size,zzz_extra"
+	want := "stance,build,urgent,fleet_scooter,take_9,take_1,zzz_extra"
 	if got != want {
 		t.Fatalf("order = %s, want %s", got, want)
 	}

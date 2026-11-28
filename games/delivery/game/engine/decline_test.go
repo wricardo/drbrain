@@ -104,13 +104,16 @@ func TestDeclineRejectsCargoAndTerminalStates(t *testing.T) {
 }
 
 func TestDeclineGuardsRunAndMechanic(t *testing.T) {
-	w, _ := tierWorld(t, []TierConfig{tierZero(), {ID: "t1", Title: "Triage", Unlocks: []string{string(MechDecline)}}})
+	// Tier 1 must not apply on the first tick, or decline would already be
+	// unlocked by the time the guard is checked.
+	w, _ := tierWorld(t, []TierConfig{tierZero(), {ID: "t1", Title: "Triage",
+		Requires: TierRequires{MinTick: 1000}, Unlocks: []string{string(MechDecline)}}})
 	w.Advance()
 	o := firstOrder(t, w)
 	if err := w.DeclineOrder(o.ID); !errors.Is(err, ErrLocked) {
 		t.Fatalf("locked decline = %v", err)
 	}
-	if err := w.BuyTier(); err != nil {
+	if err := w.ApplyNextTierForTest(); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.DeclineOrder(o.ID); err != nil {

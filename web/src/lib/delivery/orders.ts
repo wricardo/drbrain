@@ -8,6 +8,33 @@ export interface OrderGroup {
 	boxes: number;
 }
 
+export interface OpenOrderCounts {
+	/** Raised by a customer, no car yet. */
+	pending: number;
+	/** Car promised, boxes still at the kitchen. */
+	assigned: number;
+	/** Boxes on a car. */
+	carrying: number;
+	total: number;
+}
+
+/**
+ * Counts the live orders by lifecycle state. `openOrders` is the only order list
+ * a live client reads, so every row here is PENDING, ASSIGNED or PICKED_UP;
+ * anything else is ignored rather than guessed into a bucket.
+ */
+export function countOpenOrders(orders: OrderView[]): OpenOrderCounts {
+	let pending = 0;
+	let assigned = 0;
+	let carrying = 0;
+	for (const order of orders) {
+		if (order.state === 'PENDING') pending++;
+		else if (order.state === 'ASSIGNED') assigned++;
+		else if (order.state === 'PICKED_UP') carrying++;
+	}
+	return { pending, assigned, carrying, total: pending + assigned + carrying };
+}
+
 /** Tick zero is still on time; the next tick is overdue. */
 export function formatCountdown(ticks: number, suffix = 'left'): string {
 	if (ticks < 0) return 'overdue';

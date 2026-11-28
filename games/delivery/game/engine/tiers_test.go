@@ -44,7 +44,7 @@ func tierCityConfig(tiers []TierConfig) *CityConfig {
 			LatePayMultiplier: 0.5,
 		},
 		Charging:       ChargingConfig{DepotRate: 5, ChargerRate: 2},
-		Infrastructure: &InfrastructureConfig{Prices: InfrastructurePrices{Charger: 10}, Limits: InfrastructureLimits{Chargers: 2}},
+		Infrastructure: &InfrastructureConfig{Prices: InfrastructurePrices{Charger: 10}},
 		Tiers:          tiers,
 	})
 	cfg.Pressure.Curves.TargetPerCustomer = Curve{Base: 1, Min: 1, Max: 1}
@@ -55,6 +55,9 @@ func tierCityConfig(tiers []TierConfig) *CityConfig {
 func tierWorld(t *testing.T, tiers []TierConfig) (*World, *CityConfig) {
 	t.Helper()
 	cfg := tierCityConfig(tiers)
+	if len(cfg.Tiers) == 0 {
+		cfg.Tiers = []TierConfig{FreeStartTier(cfg)}
+	}
 	city, err := NewCity(cfg)
 	if err != nil {
 		t.Fatalf("city: %v", err)
@@ -70,12 +73,12 @@ func tierZero() TierConfig {
 	return TierConfig{ID: "t0", Title: "Start", Unlocks: []string{string(MechChargingPurchase)}}
 }
 
-// paveTier is a priced tier whose effect is visible: it paves the water tile
-// at (0,0) and licenses the van.
-func paveTier(price int, req TierRequires, grace int64, share float64) TierConfig {
+// paveTier is a tier whose effect is visible: it paves the water tile at
+// (0,0) and licenses the van.
+func paveTier(req TierRequires) TierConfig {
 	return TierConfig{
 		ID: "t1", Title: "Corner", Description: "pave the corner",
-		LicensePrice: price, Requires: req, CouncilGraceTicks: grace, ForcedFeeShare: share,
+		Requires: req,
 		Effects: []TierEffect{
 			{Type: EffectPaveRoad, Tiles: []TileWrite{{X: 0, Y: 0, Terrain: "road"}}},
 			{Type: EffectGrantCarClass, Class: "van"},
@@ -84,7 +87,7 @@ func paveTier(price int, req TierRequires, grace int64, share float64) TierConfi
 }
 
 func TestTierZeroAppliesAtConstruction(t *testing.T) {
-	w, _ := tierWorld(t, []TierConfig{tierZero(), paveTier(100, TierRequires{}, 0, 0)})
+	w, _ := tierWorld(t, []TierConfig{tierZero(), paveTier(TierRequires{})})
 	if len(w.TierLog) != 1 || w.TierLog[0].Index != 0 || w.TierLog[0].Tick != 0 {
 		t.Fatalf("tier log = %+v, want only tier 0 at tick 0", w.TierLog)
 	}
@@ -97,7 +100,7 @@ func TestTierZeroAppliesAtConstruction(t *testing.T) {
 }
 
 func TestTiersReportsStatus(t *testing.T) {
-	w, _ := tierWorld(t, []TierConfig{tierZero(), paveTier(100, TierRequires{MinTick: 50}, 0, 0)})
+	w, _ := tierWorld(t, []TierConfig{tierZero(), paveTier(TierRequires{MinTick: 50})})
 	got := w.Tiers()
 	if len(got) != 2 {
 		t.Fatalf("tiers = %d, want 2", len(got))
@@ -105,51 +108,32 @@ func TestTiersReportsStatus(t *testing.T) {
 	if !got[0].Applied || got[0].Eligible {
 		t.Errorf("tier 0 = %+v, want applied and not eligible", got[0])
 	}
-	if got[1].Applied || got[1].Eligible || got[1].LicensePrice != 100 || got[1].CouncilDueTick != -1 {
-		t.Errorf("tier 1 = %+v, want pending, not eligible, $100, no council clock", got[1])
+	if got[1].Applied || got[1].Eligible {
+		t.Errorf("tier 1 = %+v, want pending and not yet eligible", got[1])
 	}
 	if len(got[1].Unmet) != 1 || !strings.Contains(got[1].Unmet[0], "tick 50") {
 		t.Errorf("unmet = %v, want the tick requirement", got[1].Unmet)
 	}
 }
 
-func TestBuyTierRejectsIneligibleNamingUnmet(t *testing.T) {
-	w, _ := tierWorld(t, []TierConfig{tierZero(),
-		paveTier(100, TierRequires{MinTick: 50, MinDeliveries: 3, MinReputation: 6}, 0, 0)})
-	w.Ledger.Money = 1000
-	err := w.BuyTier()
-	if err == nil {
-		t.Fatal("ineligible tier was bought")
-	}
-	for _, want := range []string{"tick 50", "3 on-time deliveries", "reputation 6.0"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error %q does not mention %q", err, want)
-		}
-	}
-	if w.Ledger.Money != 1000 || len(w.TierLog) != 1 {
-		t.Errorf("a refused purchase changed the world: money %d, log %+v", w.Ledger.Money, w.TierLog)
-	}
-}
-
-func TestBuyTierChargesLicenceAndAppliesEffects(t *testing.T) {
-	w, _ := tierWorld(t, []TierConfig{tierZero(), paveTier(100, TierRequires{}, 0, 0)})
+// A tier applies itself, for free, on the first tick its requirements are met;
+// nothing needs to be bought and the balance is never consulted.
+func TestTierAppliesItselfForFreeWhenRequirementsAreMet(t *testing.T) {
+	w, _ := tierWorld(t, []TierConfig{tierZero(), paveTier(TierRequires{MinTick: 50})})
 	if err := w.BuyCarClass("van"); err == nil {
 		t.Fatal("van buyable before its tier")
 	}
-	w.Ledger.Money = 99
-	if err := w.BuyTier(); err == nil || !strings.Contains(err.Error(), "costs $100") {
-		t.Fatalf("unaffordable BuyTier error = %v, want the price", err)
+	w.Ledger.Money = 0 // deliberately broke: progression must not cost money
+	// stepTiers reads the tick at the start of the step, and Advance bumps Tick
+	// at the end, so the tier lands on the first step that begins at min_tick.
+	for len(w.TierLog) == 1 {
+		if w.Tick > 200 {
+			t.Fatalf("tier never applied; tick %d, log %+v", w.Tick, w.TierLog)
+		}
+		w.AdvanceNoPause()
 	}
-	w.Ledger.Money = 250
-	if err := w.BuyTier(); err != nil {
-		t.Fatalf("BuyTier: %v", err)
-	}
-	if w.Ledger.Money != 150 {
-		t.Errorf("money = %d, want 150", w.Ledger.Money)
-	}
-	last := w.Ledger.Cash[len(w.Ledger.Cash)-1]
-	if last.Kind != CashLicense || last.Amount != -100 {
-		t.Errorf("cash entry = %+v, want a -100 licence", last)
+	if w.TierLog[1].Tick != 50 {
+		t.Errorf("applied at tick %d, want 50", w.TierLog[1].Tick)
 	}
 	if got, _ := w.City.At(Position{0, 0}); got != RoadTile {
 		t.Errorf("(0,0) = %q, want the paved road", got)
@@ -157,125 +141,62 @@ func TestBuyTierChargesLicenceAndAppliesEffects(t *testing.T) {
 	if err := w.BuyCarClass("van"); err != nil {
 		t.Errorf("van still locked after its tier: %v", err)
 	}
-	if w.Tier() != 1 || w.TierLog[1].Forced || w.TierLog[1].Fee != 100 {
-		t.Errorf("tier log = %+v, want a bought tier 1 with fee 100", w.TierLog)
-	}
-	if err := w.BuyTier(); err == nil {
-		t.Error("bought a tier past the end of the ladder")
-	}
-	checkCashChain(t, w)
-}
-
-func TestBuyTierRefusedOnceRunIsOver(t *testing.T) {
-	w, _ := tierWorld(t, []TierConfig{tierZero(), paveTier(0, TierRequires{}, 0, 0)})
-	w.RunOver = true
-	if err := w.BuyTier(); err == nil {
-		t.Fatal("BuyTier worked on a finished run")
-	}
-}
-
-func TestCouncilForcesTierAfterGraceWithFee(t *testing.T) {
-	w, _ := tierWorld(t, []TierConfig{tierZero(), paveTier(100, TierRequires{MinTick: 5}, 10, 0.5)})
-	w.Ledger.Money = 200
-	for w.Tick < 15 {
-		w.AdvanceNoPause()
-		if len(w.TierLog) > 1 {
-			t.Fatalf("council forced the tier at tick %d, before eligible-since 5 + grace 10", w.Tick)
-		}
-	}
-	w.AdvanceNoPause() // tick 15
-	if len(w.TierLog) != 2 {
-		t.Fatalf("tier log = %+v, want the council to have forced tier 1 at tick 15", w.TierLog)
-	}
-	got := w.TierLog[1]
-	if !got.Forced || got.Fee != 50 || got.Tick != 15 {
-		t.Errorf("entry = %+v, want forced, fee 50, tick 15", got)
-	}
-	if w.Ledger.Money != 150 {
-		t.Errorf("money = %d, want 150 after the $50 fee", w.Ledger.Money)
-	}
-	var forced bool
-	for _, e := range w.Events {
-		forced = forced || e.Type == EventTierForced
-	}
-	if !forced {
-		t.Error("no tier_forced event")
-	}
-}
-
-// The ledger clamps spends at the balance until the bankruptcy ticket widens
-// it, so a council fee that exceeds the balance takes what is there. The tier
-// still applies and the log keeps the nominal fee.
-func TestCouncilForcesTierEvenWhenBroke(t *testing.T) {
-	w, _ := tierWorld(t, []TierConfig{tierZero(), paveTier(1000, TierRequires{}, 3, 1)})
-	w.Ledger.Money = 40
-	for range 6 {
-		w.AdvanceNoPause()
-	}
-	if len(w.TierLog) != 2 || w.TierLog[1].Fee != 1000 {
-		t.Fatalf("tier log = %+v, want a forced tier with nominal fee 1000", w.TierLog)
-	}
 	if w.Ledger.Money != 0 {
-		t.Errorf("money = %d, want the whole $40 taken", w.Ledger.Money)
+		t.Errorf("money = %d: applying a tier must not charge", w.Ledger.Money)
 	}
-}
-
-func TestCouncilNeverForcesWithoutGrace(t *testing.T) {
-	w, _ := tierWorld(t, []TierConfig{tierZero(), paveTier(100, TierRequires{}, 0, 0.5)})
-	for range 200 {
-		w.AdvanceNoPause()
-	}
-	if len(w.TierLog) != 1 {
-		t.Fatalf("council forced a tier with grace 0: %+v", w.TierLog)
-	}
-	st := w.Tiers()[1]
-	if !st.Eligible || st.CouncilDueTick != -1 {
-		t.Errorf("tier 1 = %+v, want eligible with no council clock", st)
-	}
-}
-
-func TestCouncilWarnsOnceWhenAQuarterOfGraceRemains(t *testing.T) {
-	w, _ := tierWorld(t, []TierConfig{tierZero(), paveTier(100, TierRequires{}, 40, 0.5)})
-	for range 45 {
-		w.AdvanceNoPause()
-	}
-	warnings := 0
-	for _, e := range w.Events {
-		if e.Type == EventTierWarning {
-			warnings++
-			if e.Tick != 30 {
-				t.Errorf("warning at tick %d, want 30 (10 ticks before the due tick 40)", e.Tick)
-			}
+	for _, e := range w.Ledger.Cash {
+		if e.Kind == CashLicense {
+			t.Fatalf("tier application wrote a licence charge: %+v", e)
 		}
 	}
-	if warnings != 1 {
-		t.Fatalf("warnings = %d, want exactly 1", warnings)
+	var applied bool
+	for _, e := range w.Events {
+		applied = applied || e.Type == EventTier
 	}
-	st := w.Tiers()
-	if !st[1].Applied || !st[1].Forced {
-		t.Errorf("tier 1 = %+v, want forced by tick 40", st[1])
+	if !applied {
+		t.Error("no tier_applied event")
 	}
 }
 
-func TestCouncilDueTickIsReportedWhileClockRuns(t *testing.T) {
-	w, _ := tierWorld(t, []TierConfig{tierZero(), paveTier(100, TierRequires{MinTick: 3}, 20, 0.5)})
+// Two tiers whose requirements are satisfied together apply in one tick, in
+// order, so a ladder never stalls on a tick boundary.
+func TestConsecutiveEligibleTiersApplyInTheSameTick(t *testing.T) {
+	second := TierConfig{ID: "t2", Title: "Second", Effects: []TierEffect{
+		{Type: EffectPaveRoad, Tiles: []TileWrite{{X: 1, Y: 0, Terrain: "road"}}},
+	}}
+	w, _ := tierWorld(t, []TierConfig{tierZero(), paveTier(TierRequires{MinTick: 2}), second})
+	for w.Tick < 3 {
+		w.AdvanceNoPause()
+	}
+	if len(w.TierLog) != 3 {
+		t.Fatalf("tier log = %+v, want all three tiers applied by tick 2", w.TierLog)
+	}
+	if w.Tier() != 2 {
+		t.Errorf("Tier() = %d, want 2", w.Tier())
+	}
+}
+
+// A finished run stops progressing: Advance returns early once RunOver is set.
+func TestTierDoesNotApplyOnceRunIsOver(t *testing.T) {
+	w, _ := tierWorld(t, []TierConfig{tierZero(), paveTier(TierRequires{MinTick: 1})})
+	w.RunOver = true
 	for range 5 {
 		w.AdvanceNoPause()
 	}
-	if got := w.Tiers()[1].CouncilDueTick; got != 23 {
-		t.Fatalf("council due tick = %d, want 3 + 20", got)
+	if len(w.TierLog) != 1 {
+		t.Fatalf("a finished run applied a tier: %+v", w.TierLog)
 	}
 }
 
 func TestFailedTierIsSkippedAtomicallyAndLadderMovesOn(t *testing.T) {
 	bad := TierConfig{
-		ID: "bad", Title: "Bad", CouncilGraceTicks: 1,
+		ID: "bad", Title: "Bad",
 		Effects: []TierEffect{
 			{Type: EffectPaveRoad, Tiles: []TileWrite{{X: 0, Y: 0, Terrain: "road"}}},
 			{Type: "mystery"},
 		},
 	}
-	grant := TierConfig{ID: "grant", Title: "Grant", CouncilGraceTicks: 1,
+	grant := TierConfig{ID: "grant", Title: "Grant",
 		Effects: []TierEffect{{Type: EffectGrantCarClass, Class: "van"}}}
 	w, _ := tierWorld(t, []TierConfig{tierZero(), grant})
 	// The authoring validator would reject "bad", so splice it in afterwards to
@@ -307,21 +228,25 @@ func TestTierThatWouldStrandIsRejectedWithoutTouchingTheCity(t *testing.T) {
 		Effects: []TierEffect{{Type: EffectBuildBridge, Tiles: walls}}})
 	before, _ := w.City.At(Position{walls[0].X, walls[0].Y})
 	w.Ledger.Money = 100
-	err := w.BuyTier()
-	if err == nil || !strings.Contains(err.Error(), "would strand") {
-		t.Fatalf("BuyTier error = %v, want a would-strand refusal", err)
+	for range 3 {
+		w.AdvanceNoPause()
+	}
+	if got := w.TierLog[len(w.TierLog)-1]; !got.Skipped {
+		t.Fatalf("tier log = %+v, want the stranding tier skipped", w.TierLog)
 	}
 	if after, _ := w.City.At(Position{walls[0].X, walls[0].Y}); after != before {
 		t.Errorf("a stranding tier changed the city: %q -> %q", before, after)
 	}
-	if w.Ledger.Money != 100 || len(w.TierLog) != 1 {
-		t.Errorf("a refused tier charged or applied: money %d log %+v", w.Ledger.Money, w.TierLog)
+	// The stranding tier is recorded as skipped so the ladder still moves on,
+	// but it charged nothing and changed no terrain.
+	if w.Ledger.Money != 100 || len(w.TierLog) != 2 {
+		t.Errorf("a refused tier charged money or was not logged as skipped: money %d log %+v", w.Ledger.Money, w.TierLog)
 	}
 }
 
 func TestValidateTierScheduleRejectsBadLadders(t *testing.T) {
 	bad := func(m func(*TierConfig)) []TierConfig {
-		t1 := paveTier(10, TierRequires{}, 0, 0)
+		t1 := paveTier(TierRequires{})
 		m(&t1)
 		return []TierConfig{tierZero(), t1}
 	}
@@ -332,12 +257,8 @@ func TestValidateTierScheduleRejectsBadLadders(t *testing.T) {
 	}{
 		{"missing id", bad(func(c *TierConfig) { c.ID = "" }), "has no id"},
 		{"duplicate id", bad(func(c *TierConfig) { c.ID = "t0" }), "duplicate tier id"},
-		{"negative price", bad(func(c *TierConfig) { c.LicensePrice = -1 }), "license_price"},
-		{"fee share above 1", bad(func(c *TierConfig) { c.ForcedFeeShare = 1.5 }), "forced_fee_share"},
-		{"negative grace", bad(func(c *TierConfig) { c.CouncilGraceTicks = -1 }), "council_grace_ticks"},
 		{"unknown mechanic", bad(func(c *TierConfig) { c.Unlocks = []string{"teleport"} }), "unknown mechanic"},
 		{"unknown effect", bad(func(c *TierConfig) { c.Effects = []TierEffect{{Type: "mystery"}} }), "tier"},
-		{"priced tier 0", []TierConfig{{ID: "t0", LicensePrice: 5}}, "tier 0"},
 		{"tier 0 with requirements", []TierConfig{{ID: "t0", Requires: TierRequires{MinTick: 1}}}, "tier 0"},
 	}
 	for _, tc := range cases {
@@ -358,7 +279,7 @@ func TestValidateTierScheduleRejectsBadLadders(t *testing.T) {
 }
 
 func TestUnlockedFollowsAppliedTiers(t *testing.T) {
-	unlocker := paveTier(0, TierRequires{}, 0, 0)
+	unlocker := paveTier(TierRequires{})
 	unlocker.Unlocks = []string{string(MechChargingPurchase)}
 	tier0 := TierConfig{ID: "t0", Title: "Start"} // unlocks nothing
 	w, _ := tierWorld(t, []TierConfig{tier0, unlocker})
@@ -370,8 +291,9 @@ func TestUnlockedFollowsAppliedTiers(t *testing.T) {
 	if _, err := w.Build(Position{3, 4}, BuildCharger); err == nil || !strings.Contains(err.Error(), "not unlocked") {
 		t.Fatalf("Build charger error = %v, want a locked refusal", err)
 	}
-	if err := w.BuyTier(); err != nil {
-		t.Fatal(err)
+	w.AdvanceNoPause()
+	if len(w.TierLog) != 2 {
+		t.Fatalf("tier log = %+v, want the unconditional tier applied", w.TierLog)
 	}
 	if !w.Unlocked(MechChargingPurchase) {
 		t.Fatal("mechanic still locked after its tier applied")
@@ -381,26 +303,23 @@ func TestUnlockedFollowsAppliedTiers(t *testing.T) {
 	}
 }
 
-func TestLegacyCityWithoutTiersUsesLegacyEnabled(t *testing.T) {
-	w, _ := tierWorld(t, nil)
-	if !w.Unlocked(MechChargingPurchase) {
-		t.Error("a tierless city must keep charger purchases")
+func TestTierWithoutUnlocksLeavesMechanicsLocked(t *testing.T) {
+	w, _ := tierWorld(t, []TierConfig{{ID: "t0", Title: "Start"}})
+	if w.Unlocked(MechChargingPurchase) || w.Unlocked(MechTransfer) {
+		t.Error("a mechanic no tier unlocks must stay locked")
 	}
 	if w.Unlocked(Mechanic("brand_new")) {
 		t.Error("an unknown mechanic must default to locked")
 	}
-	if w.Tier() != 0 || len(w.Tiers()) != 0 {
-		t.Errorf("tierless city reports tier %d with %d tiers", w.Tier(), len(w.Tiers()))
+	if w.Tier() != 0 || len(w.Tiers()) != 1 {
+		t.Errorf("world reports tier %d with %d tiers", w.Tier(), len(w.Tiers()))
 	}
 }
 
 func TestTierLogSurvivesSaveRoundTrip(t *testing.T) {
-	tiers := []TierConfig{tierZero(), paveTier(100, TierRequires{}, 0, 0)}
+	tiers := []TierConfig{tierZero(), paveTier(TierRequires{})}
 	w, cfg := tierWorld(t, tiers)
-	w.Ledger.Money = 500
-	if err := w.BuyTier(); err != nil {
-		t.Fatal(err)
-	}
+	w.AdvanceNoPause()
 	w.Tick = 77
 	state := w.ExportState()
 	if len(state.TierLog) != 2 || state.Version != SavedStateVersion {
@@ -427,24 +346,26 @@ func TestTierLogSurvivesSaveRoundTrip(t *testing.T) {
 	if err := re.BuyCarClass("van"); err != nil {
 		t.Errorf("van licence lost on reload: %v", err)
 	}
-	if re.Ledger.Money != 400 {
-		t.Errorf("money = %d, want 400: the replay must not charge the licence again", re.Ledger.Money)
+	if re.Ledger.Money != w.Ledger.Money {
+		t.Errorf("money = %d, want %d: replay must not charge anything", re.Ledger.Money, w.Ledger.Money)
 	}
 	if re.Tier() != 1 || !re.Unlocked(MechChargingPurchase) {
 		t.Errorf("restored tier %d unlocked %v", re.Tier(), re.Unlocked(MechChargingPurchase))
 	}
 }
 
-func TestCouncilClockSurvivesSaveRoundTrip(t *testing.T) {
-	tiers := []TierConfig{tierZero(), paveTier(100, TierRequires{MinTick: 4}, 30, 0.5)}
+// A tier that already applied stays applied across a reload, and a pending one
+// still applies as soon as its requirements are met afterwards.
+func TestTierProgressSurvivesSaveRoundTrip(t *testing.T) {
+	tiers := []TierConfig{tierZero(), paveTier(TierRequires{MinTick: 4})}
 	w, cfg := tierWorld(t, tiers)
-	for range 10 {
+	for range 3 {
 		w.AdvanceNoPause()
 	}
-	state := w.ExportState()
-	if state.TierEligibleSince == nil || *state.TierEligibleSince != 4 {
-		t.Fatalf("saved eligible-since = %v, want 4", state.TierEligibleSince)
+	if len(w.TierLog) != 1 {
+		t.Fatalf("tier log = %+v, want tier 1 still pending before tick 4", w.TierLog)
 	}
+	state := w.ExportState()
 	city, _ := NewCity(cfg)
 	re, err := NewWorld(city, cfg)
 	if err != nil {
@@ -453,15 +374,21 @@ func TestCouncilClockSurvivesSaveRoundTrip(t *testing.T) {
 	if err := re.ImportState(state); err != nil {
 		t.Fatal(err)
 	}
-	if got := re.Tiers()[1].CouncilDueTick; got != 34 {
-		t.Fatalf("restored council due tick = %d, want 34", got)
+	if len(re.TierLog) != 1 {
+		t.Fatalf("restored log = %+v, want the pending tier still pending", re.TierLog)
+	}
+	for range 3 {
+		re.AdvanceNoPause()
+	}
+	if len(re.TierLog) != 2 || re.Tier() != 1 {
+		t.Fatalf("tier log = %+v, want tier 1 applied once tick 4 was reached", re.TierLog)
 	}
 }
 
 func TestLegacySaveSynthesizesTierLog(t *testing.T) {
-	// Migrated-style ladder: each tier applies at min_tick + grace.
-	a := paveTier(0, TierRequires{MinTick: 99}, 1, 0)
-	b := TierConfig{ID: "t2", Title: "Later", Requires: TierRequires{MinTick: 499}, CouncilGraceTicks: 1}
+	// A tier applies the tick its min_tick is reached.
+	a := paveTier(TierRequires{MinTick: 99})
+	b := TierConfig{ID: "t2", Title: "Later", Requires: TierRequires{MinTick: 499}}
 	w, cfg := tierWorld(t, []TierConfig{tierZero(), a, b})
 	w.Tick = 150
 	state := w.ExportState()
@@ -477,7 +404,7 @@ func TestLegacySaveSynthesizesTierLog(t *testing.T) {
 	if err := re.ImportState(state); err != nil {
 		t.Fatal(err)
 	}
-	if len(re.TierLog) != 2 || re.TierLog[1].Index != 1 || re.TierLog[1].Forced || re.TierLog[1].Fee != 0 {
+	if len(re.TierLog) != 2 || re.TierLog[1].Index != 1 {
 		t.Fatalf("synthesized log = %+v, want tiers 0 and 1 (tier 2 is not due at tick 150)", re.TierLog)
 	}
 	if got, _ := re.City.At(Position{0, 0}); got != RoadTile {
@@ -498,7 +425,7 @@ func TestImportStateRejectsCorruptTierLog(t *testing.T) {
 
 func TestEligibleChecksOrderAndRequirements(t *testing.T) {
 	t2 := TierConfig{ID: "t2", Title: "Two"}
-	w, _ := tierWorld(t, []TierConfig{tierZero(), paveTier(0, TierRequires{MinDeliveries: 2}, 0, 0), t2})
+	w, _ := tierWorld(t, []TierConfig{tierZero(), paveTier(TierRequires{MinDeliveries: 2}), t2})
 	if ok, unmet := w.Eligible(2); ok || !strings.Contains(strings.Join(unmet, ";"), "must be applied first") {
 		t.Errorf("tier 2 eligible = %v %v, want blocked behind tier 1", ok, unmet)
 	}

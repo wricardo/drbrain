@@ -17,7 +17,7 @@ import (
 // document, add a test that decodes a minimal document of the previous
 // version, and update the shipped maps. Never add a silent runtime default
 // in place of a migration.
-const CitySchemaVersion = 11
+const CitySchemaVersion = 16
 
 // cityMigration upgrades a raw city document by exactly one version.
 // cityMigrations[i] upgrades version i+1 to i+2.
@@ -67,6 +67,188 @@ var cityMigrations = []cityMigration{
 	migrateChargingToInfrastructure,
 	// v10 -> v11: street works use the single disruption scheduler.
 	migrateClosuresToDisruptions,
+	// v11 -> v12: every city has a ladder; a tierless document gains a tier 0
+	// that unlocks exactly the mechanics it used to enable implicitly.
+	migrateTierlessCityToLadder,
+	// v12 -> v13: assignment is always manual, so the dispatcher mechanic and
+	// its rule knobs are gone.
+	migrateRemoveDispatcher,
+	// v13 -> v14: auto-run is sold as its own autopilot licence, priced apart
+	// from the route planner (drive-to).
+	migrateAddAutopilotLicence,
+	// v14 -> v15: the number of chargers a player may build is no longer
+	// capped, so limits.chargers is gone.
+	migrateRemoveChargerLimit,
+	// v15 -> v16: tiers apply themselves for free, so licence prices, council
+	// grace and the forced-fee share are gone from every tier and from the
+	// procedural block.
+	migrateRemoveTierPricing,
+}
+
+// migrateRemoveTierPricing drops the paid-tier knobs: license_price,
+// council_grace_ticks and forced_fee_share per tier, and license_base,
+// license_growth, council_grace_ticks and forced_fee_share from the procedural
+// block. Both structs are decoded strictly, so a document still carrying them
+// would fail to load.
+//
+// The dropped values have no replacement: progression is now gated by the
+// tier's requirements alone.
+func migrateRemoveTierPricing(doc map[string]any) error {
+	dropKeys := func(m map[string]any, keys ...string) {
+		for _, key := range keys {
+			delete(m, key)
+		}
+	}
+	tiers, _ := doc["tiers"].([]any)
+	for _, raw := range tiers {
+		if tier, ok := raw.(map[string]any); ok {
+			dropKeys(tier, "license_price", "council_grace_ticks", "forced_fee_share")
+		}
+	}
+	if procedural, ok := doc["procedural"].(map[string]any); ok {
+		dropKeys(procedural, "license_base", "license_growth", "council_grace_ticks", "forced_fee_share")
+	}
+	return nil
+}
+
+// migrateAddAutopilotLicence prices the autopilot licence for a city that
+// already sells automation. Automation is decoded strictly, so the keys must be
+// present. The defaults sit above the route planner price: an old city's
+// auto-run was part of that licence, and the autopilot is the larger half.
+func migrateAddAutopilotLicence(doc map[string]any) error {
+	automation, ok := doc["automation"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	if _, has := automation["autopilot_price"]; !has {
+		automation["autopilot_price"] = json.Number("1200")
+	}
+	if _, has := automation["autopilot_per_day"]; !has {
+		automation["autopilot_per_day"] = json.Number("12")
+	}
+	return nil
+}
+
+// migrateRemoveChargerLimit drops infrastructure.limits.chargers, which strict
+// decoding would otherwise reject. A cap of 0 used to switch charger purchases
+// off, so such a city loses the charging_purchase unlock to stay switched off.
+func migrateRemoveChargerLimit(doc map[string]any) error {
+	infra, _ := doc["infrastructure"].(map[string]any)
+	limits, _ := infra["limits"].(map[string]any)
+	limit, has := limits["chargers"]
+	if !has {
+		return nil
+	}
+	delete(limits, "chargers")
+	if n, ok := limit.(json.Number); !ok || n.String() != "0" {
+		return nil
+	}
+	tiers, _ := doc["tiers"].([]any)
+	for _, raw := range tiers {
+		tier, _ := raw.(map[string]any)
+		unlocks, ok := tier["unlocks"].([]any)
+		if !ok {
+			continue
+		}
+		kept := unlocks[:0]
+		for _, u := range unlocks {
+			if u != string(MechChargingPurchase) {
+				kept = append(kept, u)
+			}
+		}
+		tier["unlocks"] = kept
+	}
+	return nil
+}
+
+// migrateRemoveDispatcher drops the retired dispatcher automation: its three
+// automation knobs and its mechanic from every tier's unlocks. Deleting the
+// knobs is required, not cosmetic: automation is decoded strictly, so a
+// document that still carries max_rules/dispatcher_price/dispatcher_per_day
+// would fail to load.
+func migrateRemoveDispatcher(doc map[string]any) error {
+	if automation, ok := doc["automation"].(map[string]any); ok {
+		delete(automation, "max_rules")
+		delete(automation, "dispatcher_price")
+		delete(automation, "dispatcher_per_day")
+	}
+	tiers, _ := doc["tiers"].([]any)
+	for _, raw := range tiers {
+		tier, _ := raw.(map[string]any)
+		unlocks, ok := tier["unlocks"].([]any)
+		if !ok {
+			continue
+		}
+		kept := unlocks[:0]
+		for _, rawUnlock := range unlocks {
+			if name, _ := rawUnlock.(string); name != "dispatcher" {
+				kept = append(kept, rawUnlock)
+			}
+		}
+		// Assigning the reslice keeps an emptied list as a present [] rather
+		// than dropping the key, which the tier validator reads as authored.
+		tier["unlocks"] = kept
+	}
+	return nil
+}
+
+// migrateTierlessCityToLadder gives a city without a tiers list the free
+// starting rung it would have had while tierless cities were legal.
+//
+// The unlock list comes from FreeStartTier on the document decoded as a
+// CityConfig, so there is one definition of "what this city opens with" and the
+// migration cannot drift from the fixtures that use the same helper. Blocks the
+// document authored keep working; nothing it did not author appears.
+func migrateTierlessCityToLadder(doc map[string]any) error {
+	if tiers, authored := doc["tiers"].([]any); authored && len(tiers) > 0 {
+		return nil
+	}
+	// The config decoder no longer knows limits.chargers, which a document older
+	// than v15 still carries until migrateRemoveChargerLimit runs, so decode a
+	// copy without it. The document itself keeps the key for that later step.
+	var lenient map[string]any
+	{
+		first, err := json.Marshal(doc)
+		if err != nil {
+			return err
+		}
+		dec := json.NewDecoder(bytes.NewReader(first))
+		dec.UseNumber()
+		if err := dec.Decode(&lenient); err != nil {
+			return err
+		}
+		infra, _ := lenient["infrastructure"].(map[string]any)
+		limits, _ := infra["limits"].(map[string]any)
+		delete(limits, "chargers")
+	}
+	raw, err := json.Marshal(lenient)
+	if err != nil {
+		return err
+	}
+	// Lenient decode: this document is already at the target schema shape, and
+	// only its config blocks matter here. Strictness lives in DecodeCityConfig,
+	// which runs after the migration.
+	var cfg CityConfig
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return err
+	}
+	tier := FreeStartTier(&cfg)
+	unlocks := make([]any, 0, len(tier.Unlocks))
+	for _, mechanic := range tier.Unlocks {
+		unlocks = append(unlocks, mechanic)
+	}
+	doc["tiers"] = []any{map[string]any{
+		"id":                  tier.ID,
+		"title":               tier.Title,
+		"description":         "The city as it opens.",
+		"license_price":       json.Number("0"),
+		"requires":            map[string]any{},
+		"council_grace_ticks": json.Number("0"),
+		"forced_fee_share":    json.Number("0"),
+		"effects":             []any{},
+		"unlocks":             unlocks,
+	}}
+	return nil
 }
 
 func migrateClosuresToDisruptions(doc map[string]any) error {
@@ -680,7 +862,8 @@ func migrateGrowthToTiers(doc map[string]any) error {
 	}
 	stages, _ := growth.([]any)
 	if !has || len(stages) == 0 {
-		// No growth means no ladder: a legacy city with nothing to gate.
+		// No growth stages to convert. The document stays tierless here; the
+		// v11→v12 step gives it the free tier 0 it needs.
 		return nil
 	}
 	tiers := []any{map[string]any{

@@ -28,6 +28,7 @@ func BenchmarkAdvance(b *testing.B) {
 				for _, car := range w.Cars {
 					car.AutoRun = true
 				}
+				assignBenchOrders(w)
 				w.Advance()
 				traceTicks++
 			}
@@ -45,15 +46,13 @@ func benchmarkAdvanceWorld(tb testing.TB, proceduralTiers int) *World {
 		tb.Fatal(err)
 	}
 	cfg.Automation = &AutomationConfig{
-		RoutePlannerPrice: 1, DispatcherPrice: 1, RechargeTo: 0.9,
-		ChargeMargin: 1, IdleReturnDepot: true, MaxRules: 8,
+		RoutePlannerPrice: 1, AutopilotPrice: 1, RechargeTo: 0.9,
+		ChargeMargin: 1, IdleReturnDepot: true,
 	}
 	cfg.Procedural = proceduralTestConfig()
 	cfg.Procedural.Kitchens.MenuMax = min(2, len(city.Items))
-	if len(cfg.Tiers) > 0 {
-		cfg.Tiers[0].Unlocks = append(cfg.Tiers[0].Unlocks,
-			string(MechRoutePlanner), string(MechDispatcher), string(MechProcedural))
-	}
+	cfg.Tiers[0].Unlocks = append(cfg.Tiers[0].Unlocks,
+		string(MechRoutePlanner), string(MechProcedural))
 	w, err := NewWorldSeeded(city, cfg, 55)
 	if err != nil {
 		tb.Fatal(err)
@@ -64,7 +63,7 @@ func benchmarkAdvanceWorld(tb testing.TB, proceduralTiers int) *World {
 		tb.Fatal(err)
 	}
 	for range proceduralTiers {
-		if err := w.applyTier(len(w.TierLog), tierApplyOpts{forced: true, quiet: true}); err != nil {
+		if err := w.applyTier(len(w.TierLog), tierApplyOpts{quiet: true}); err != nil {
 			tb.Fatal(err)
 		}
 	}
@@ -72,11 +71,10 @@ func benchmarkAdvanceWorld(tb testing.TB, proceduralTiers int) *World {
 	if next := len(w.TierLog); next < len(w.tiers) {
 		w.tiers[next].Requires.MinTick = math.MaxInt64
 	}
-	if err := w.BuyLicense(LicenseRoutePlanner); err != nil {
-		tb.Fatal(err)
-	}
-	if err := w.BuyLicense(LicenseDispatcher); err != nil {
-		tb.Fatal(err)
+	for _, l := range []License{LicenseRoutePlanner, LicenseAutopilot} {
+		if err := w.BuyLicense(l); err != nil {
+			tb.Fatal(err)
+		}
 	}
 	for len(w.Cars) < 30 {
 		class := "truck"
@@ -92,13 +90,24 @@ func benchmarkAdvanceWorld(tb testing.TB, proceduralTiers int) *World {
 			tb.Fatal(err)
 		}
 	}
-	for _, rule := range []DispatchRule{
-		{Enabled: true, Priority: 0, MaxBoxes: 4, Classes: []string{"scooter"}, Pick: "nearest"},
-		{Enabled: true, Priority: 1, Classes: []string{"truck"}, Pick: "least_loaded"},
-	} {
-		if err := w.UpsertRule(rule); err != nil {
-			tb.Fatal(err)
+	return w
+}
+
+// assignBenchOrders stands in for the client's manual dispatch so the benchmark
+// measures a fleet under load rather than 30 idle cars: every unclaimed order
+// goes to the first auto-run car that can physically take it.
+func assignBenchOrders(w *World) {
+	for _, order := range w.Orders {
+		if order.State != OrderPending || order.Expired(w.Tick) {
+			continue
+		}
+		for _, car := range w.Cars {
+			if !car.AutoRun || car.Class.Capacity < order.Boxes() {
+				continue
+			}
+			if w.AssignOrder(order.ID, car.ID) == nil {
+				break
+			}
 		}
 	}
-	return w
 }

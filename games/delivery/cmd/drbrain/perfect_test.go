@@ -13,13 +13,16 @@ import (
 // the engine accepts (no blocked moves, so no head-on swap or double booking was
 // ever planned), cars almost never need a tow, and nearly every order lands.
 //
-// The floors sit well under what it does today (277 to 280 delivered, 0 to 2
-// expired, all of them avoidable, on these seeds) but far above the pacing bot's
-// worst seeds (about 200 delivered), so they fail on a planner regression,
-// not on seed noise. Seed 1 is here because it is where the pacing bot's
-// head-on lock showed up. Expiries the fleet could not have prevented are
-// classified and excluded from the avoidable count; the shipped cities no longer
-// raise any (see TestShippedCitiesDoNotAskForWhatTheStartingFleetCannotCarry).
+// The floors sit under what it does today (about 315 delivered and 6 to 9
+// expired on these seeds) but far above the pacing bot's worst seeds (about 200
+// delivered), so they fail on a planner regression, not on seed noise. Seed 1
+// is here because it is where the pacing bot's head-on lock showed up. Expiries
+// the fleet could not have prevented are classified and excluded from the
+// avoidable count; the shipped cities no longer raise any (see
+// TestShippedCitiesDoNotAskForWhatTheStartingFleetCannotCarry). The shipped
+// orders.deadhead_slack (1.2) quotes the approach leg at about the ticks it
+// takes instead of 3.2×, so a few more orders expire than the 0 to 2 the
+// planner saw when the approach earned full slack.
 func TestPerfectPlayerKeepsItsPlans(t *testing.T) {
 	city := cliCity(t)
 	for _, seed := range []uint64{1, 99, 0x5eed5eed} {
@@ -46,8 +49,8 @@ func TestPerfectPlayerKeepsItsPlans(t *testing.T) {
 			if l.ExpiredOrders > 12 {
 				t.Errorf("expired %d, want <= 12 (%v)", l.ExpiredOrders, pl.expiries)
 			}
-			if got := pl.avoidable(); got > 4 {
-				t.Errorf("%d avoidable expiries, want <= 4 (%v)", got, pl.expiries)
+			if got := pl.avoidable(); got > 10 {
+				t.Errorf("%d avoidable expiries, want <= 10 (%v)", got, pl.expiries)
 			}
 			if pl.blocked != 0 {
 				t.Errorf("%d moves were refused by the engine: a planned step was illegal", pl.blocked)

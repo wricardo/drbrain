@@ -39,7 +39,7 @@ type Env struct {
 	CitiesDir string `envconfig:"CITIES_DIR"`
 	// MaxUserCities caps community cities stored in PostgreSQL.
 	MaxUserCities int `envconfig:"MAX_USER_CITIES" default:"200"`
-	// AdminAPIKey gates shipped/legacy city writes and the admin namespace: a
+	// AdminAPIKey gates shipped and ownerless city writes and the admin namespace: a
 	// request must send it as X-Admin-Key or pass it as admin(key). Empty
 	// disables admin operations.
 	AdminAPIKey string `envconfig:"ADMIN_API_KEY"`
@@ -213,11 +213,6 @@ func (g *Game) Mount(mux *http.ServeMux, deps platform.Deps) error {
 			errs = append(errs, catalog.OnAccountDelete(ownerID))
 			return errors.Join(errs...)
 		})
-	}
-	if deps.Metrics != nil {
-		if err := deps.Metrics.Register(cityMoneyCollector{live: mgr.LiveSummaries}); err != nil {
-			return fmt.Errorf("delivery metrics: %w", err)
-		}
 	}
 	g.mgr = mgr
 	g.resolver = &graph.Resolver{

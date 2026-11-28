@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"strconv"
 )
 
 // newsession.go starts a session when the player is run without PLAY_ID and
@@ -28,12 +29,14 @@ func (c *Client) CreateSession(ctx context.Context, cityID string, seed int, nam
 		cityID = ids[rand.IntN(len(ids))]
 	}
 	if seed == 0 {
-		// GraphQL Int is 32-bit signed.
+		// Any positive label; seeds are strings on the wire because a uint64
+		// does not survive a JSON number, and a numeric label keeps its numeric
+		// meaning, so this replays exactly.
 		seed = 1 + rand.IntN(1<<31-1)
 	}
 	raw, err := c.post(ctx,
-		`mutation($seed: Int, $city: ID, $name: String) { deliveryCreateSession(seed: $seed, cityId: $city, displayName: $name) { ownerToken session { id } } }`,
-		map[string]any{"seed": seed, "city": cityID, "name": name})
+		`mutation($seed: String, $city: ID, $name: String) { deliveryCreateSession(seed: $seed, cityId: $city, displayName: $name) { ownerToken session { id } } }`,
+		map[string]any{"seed": strconv.Itoa(seed), "city": cityID, "name": name})
 	if err != nil {
 		return "", 0, fmt.Errorf("createSession on %s: %w", cityID, err)
 	}

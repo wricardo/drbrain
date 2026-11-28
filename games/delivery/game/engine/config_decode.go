@@ -97,32 +97,26 @@ func (c *CreditConfig) UnmarshalJSON(raw []byte) error {
 }
 
 // UnmarshalJSON records missing knobs for the loader. Required:
-// route_planner_price, route_planner_per_day, recharge_to, idle_return_depot,
-// charge_margin. An explicit false is a valid authored value for
+// route_planner_price, route_planner_per_day, autopilot_price,
+// autopilot_per_day, recharge_to, idle_return_depot, charge_margin. An explicit false is a valid authored value for
 // idle_return_depot, so it too must be present rather than omitted.
 func (c *AutomationConfig) UnmarshalJSON(raw []byte) error {
 	type plain AutomationConfig
 	var value plain
-	missing, err := decodeRequiredConfig(raw, &value, "route_planner_price", "route_planner_per_day", "recharge_to", "idle_return_depot", "charge_margin")
-	if err == nil && value.MaxRules > 0 {
-		var more []string
-		more, err = decodeRequiredConfig(raw, &value, "dispatcher_price", "dispatcher_per_day", "max_rules")
-		missing = append(missing, more...)
-	}
+	missing, err := decodeRequiredConfig(raw, &value, "route_planner_price", "route_planner_per_day", "autopilot_price", "autopilot_per_day", "recharge_to", "idle_return_depot", "charge_margin")
 	*c = AutomationConfig(value)
 	c.missing = missing
 	return err
 }
 
 // UnmarshalJSON records missing knobs for the loader. Required: chunk_size,
-// chunks_per_tier, license_base, license_growth, min_ticks_in_tier,
-// council_grace_ticks, forced_fee_share, water_from_tier, max_attempts and the
+// chunks_per_tier, min_ticks_in_tier, water_from_tier, max_attempts and the
 // three nested blocks (customers, kitchens, chargers), which are then decoded
 // with their own presence checks.
 func (c *ProceduralConfig) UnmarshalJSON(raw []byte) error {
 	type plain ProceduralConfig
 	var value plain
-	missing, err := decodeRequiredConfig(raw, &value, "chunk_size", "chunks_per_tier", "license_base", "license_growth", "min_ticks_in_tier", "council_grace_ticks", "forced_fee_share", "customers", "kitchens", "chargers", "water_from_tier", "max_attempts")
+	missing, err := decodeRequiredConfig(raw, &value, "chunk_size", "chunks_per_tier", "min_ticks_in_tier", "customers", "kitchens", "chargers", "water_from_tier", "max_attempts")
 	*c = ProceduralConfig(value)
 	c.missing = missing
 	return err
@@ -162,7 +156,7 @@ func (c *ProceduralChargersConfig) UnmarshalJSON(raw []byte) error {
 
 func missingConfigSuggestion(prefix, field string) string {
 	switch field {
-	case "credit_base", "route_planner_price":
+	case "credit_base", "route_planner_price", "autopilot_price":
 		return "500"
 	case "credit_per_tier":
 		return "250"
@@ -176,16 +170,8 @@ func missingConfigSuggestion(prefix, field string) string {
 		return "3"
 	case "chunk_size":
 		return "11"
-	case "license_base":
-		return "4000"
-	case "license_growth":
-		return "1.35"
 	case "min_ticks_in_tier":
 		return "2400"
-	case "council_grace_ticks":
-		return "4800"
-	case "forced_fee_share":
-		return "0.5"
 	case "customers":
 		return `{"min":3,"max":6,"interval_min":45,"interval_max":80,"jitter":15}`
 	case "kitchens":
@@ -223,7 +209,7 @@ func missingConfigSuggestion(prefix, field string) string {
 			return "6"
 		}
 		return "1"
-	case "route_planner_per_day", "weight.per_p":
+	case "route_planner_per_day", "autopilot_per_day", "weight.per_p":
 		return "0"
 	default:
 		return "1"

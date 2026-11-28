@@ -12,15 +12,17 @@ import (
 // actions. Jev never emits free-form instructions: each field is an answer to
 // a typed question or the default when the answer was missing or too unsure.
 type Decision struct {
-	Stance          string       // expand | serve | conserve | recover
-	FleetTarget     int          // fleet size to hold; 0 keeps the current size
-	BuyClass        string       // "" or scooter|van|truck
-	TakeOrders      []string     // orders Jev accepted, most confident first
-	SellCar         string       // "" or car id
-	BuildOption     *BuildOption // quoted infrastructure kind and coordinates
-	BuyTier         bool         // buy the next tier's licence
-	AcceptContract  string       // contract offer id, "" for none
-	WinBackCustomer string       // churned customer id, "" for none
+	Stance          string         // expand | serve | conserve | recover
+	FleetTargets    map[string]int // class -> desired count; absent keeps the current count
+	TakeOrders      []string       // orders Jev accepted, most confident first
+	BuildOption     *BuildOption   // quoted infrastructure kind and coordinates
+	BuyLicense      string         // "" , ROUTE_PLANNER or AUTOPILOT
+	AutoRunPolicy   string         // "" (no change), none, all or a car id
+	DriveTarget     string         // "" or "<car>@<x>,<y>" engine destination
+	Transfer        string         // "" or "<order>>><car>" picked cargo to move
+	Retire          bool           // end the run and bank the score
+	AcceptContract  string         // contract offer id, "" for none
+	WinBackCustomer string         // churned customer id, "" for none
 	Urgent          bool
 	Bottleneck      bool
 	LossIsExpiry    bool
@@ -43,16 +45,18 @@ func (d Decision) String() string {
 	if d.BuildOption != nil {
 		spot = d.BuildOption.key()
 	}
-	fleet := "keep"
-	if d.FleetTarget > 0 {
-		fleet = strconv.Itoa(d.FleetTarget)
+	var targets []string
+	for class, n := range d.FleetTargets {
+		targets = append(targets, fmt.Sprintf("%s=%d", class, n))
 	}
-	return fmt.Sprintf("stance=%s fleet=%s buy=%s take=%s sell=%s build=%s tier=%t contract=%s winback=%s urgent=%t bottleneck=%t",
-		d.Stance, fleet, or(d.BuyClass), or(strings.Join(d.TakeOrders, ",")), or(d.SellCar), spot, d.BuyTier, or(d.AcceptContract), or(d.WinBackCustomer), d.Urgent, d.Bottleneck)
+	sort.Strings(targets)
+	return fmt.Sprintf("stance=%s fleet={%s} take=%s build=%s licence=%s autorun=%s drive=%s transfer=%s retire=%t contract=%s winback=%s urgent=%t bottleneck=%t",
+		d.Stance, strings.Join(targets, ","), or(strings.Join(d.TakeOrders, ",")), spot,
+		or(d.BuyLicense), or(d.AutoRunPolicy), or(d.DriveTarget), or(d.Transfer), d.Retire,
+		or(d.AcceptContract), or(d.WinBackCustomer), d.Urgent, d.Bottleneck)
 }
 
 const maxTakeQuestions = 16
-const maxSellChoices = 8
 
 // Decide turns the current snapshot (plus the previous one for deltas) into
 // typed Jev questions and maps the answers to actions. The planner supplies
@@ -76,7 +80,7 @@ func (j *JevClient) Decide(ctx context.Context, game *Client, s, prev *Snapshot,
 	}
 	// The questions and answers themselves are info.
 	logQuestions(qs, takes, res)
-	d := &Decision{Stance: "serve", FleetTarget: len(s.Cars)}
+	d := &Decision{Stance: "serve"}
 
 	if c, err := ChoiceOf(res, "stance"); err == nil {
 		switch c.Choice {
@@ -85,24 +89,6 @@ func (j *JevClient) Decide(ctx context.Context, game *Client, s, prev *Snapshot,
 		}
 		d.Notes = append(d.Notes, fmt.Sprintf("stance=%s p=%.2f", c.Choice, c.Prob(c.Choice)))
 	}
-
-	// The fleet target is the only answer with memory: it is read before the
-	// buy and sell questions, and a trade that does not move the fleet toward
-	// it is dropped. Without it the two answers oscillate — a car between jobs
-	// reads as surplus on one snapshot and as a shortage on the next — and the
-	// player pays 30% on every flip.
-	if c, err := ChoiceOf(res, "fleet_target"); err == nil {
-		switch {
-		case c.Choice == "keep":
-			d.Notes = append(d.Notes, fmt.Sprintf("fleet target keep(%d) p=%.2f", len(s.Cars), c.Prob(c.Choice)))
-		default:
-			if n, perr := strconv.Atoi(c.Choice); perr == nil && n > 0 {
-				d.FleetTarget = n
-				d.Notes = append(d.Notes, fmt.Sprintf("fleet target %d p=%.2f", n, c.Prob(c.Choice)))
-			}
-		}
-	}
-	fleet.setTarget(d.FleetTarget)
 
 	type taken struct {
 		id string
@@ -124,19 +110,26 @@ func (j *JevClient) Decide(ctx context.Context, game *Client, s, prev *Snapshot,
 		d.TakeOrders = append(d.TakeOrders, t.id)
 	}
 
-	// The answer is the decision. Jev's probability is a diagnostic, not a
-	// veto: only an impossible answer (locked class, recover stance) is
-	// dropped, and execution re-checks what the game can actually refuse.
-	if c, err := ChoiceOf(res, "buy_class"); err == nil && c.Choice != "none" {
-		cls := s.ClassByName(c.Choice)
+	// One quantity answer per class. The harness trades only the difference, so
+	// a steady target produces no trades and a change moves the fleet once.
+	d.FleetTargets = map[string]int{}
+	for _, cls := range s.CarClasses {
+		if !cls.Unlocked {
+			continue
+		}
+		c, err := ChoiceOf(res, "fleet_"+cls.ClassName)
+		if err != nil || c.Choice == "keep" {
+			continue
+		}
+		n, perr := strconv.Atoi(c.Choice)
 		switch {
-		case cls == nil || !cls.Unlocked:
-			d.Notes = append(d.Notes, fmt.Sprintf("buy=%s ignored (locked/unknown)", c.Choice))
-		case d.Stance == "recover":
-			d.Notes = append(d.Notes, "buy dropped: recover stance")
+		case perr != nil || n < 0:
+			d.Notes = append(d.Notes, fmt.Sprintf("fleet %s=%s ignored (not a count)", cls.ClassName, c.Choice))
+		case d.Stance == "recover" && n > classCount(s, cls.ClassName):
+			d.Notes = append(d.Notes, fmt.Sprintf("fleet %s=%d dropped: no growth while recovering", cls.ClassName, n))
 		default:
-			d.BuyClass = c.Choice
-			d.Notes = append(d.Notes, fmt.Sprintf("buy=%s p=%.2f", c.Choice, c.Prob(c.Choice)))
+			d.FleetTargets[cls.ClassName] = n
+			d.Notes = append(d.Notes, fmt.Sprintf("fleet %s=%d p=%.2f", cls.ClassName, n, c.Prob(c.Choice)))
 		}
 	}
 
@@ -151,27 +144,36 @@ func (j *JevClient) Decide(ctx context.Context, game *Client, s, prev *Snapshot,
 		}
 	}
 
-	// A tier licence is permanent and makes the city harder: same bar as a
-	// purchase, and never while recovering. A tier the council is about to
-	// force at no lower a price is bought regardless of the answer.
-	switch {
-	case councilImminent(s, nextTicks):
-		if _, ok := tierAllowed(s, d.Stance); ok {
-			d.BuyTier = true
-			d.Notes = append(d.Notes, "tier: council applies it this chunk at no lower a price, buying first")
-		}
-	default:
-		if v, p, err := NoulOf(res, "buy_tier"); err == nil {
-			switch {
-			case !v:
-				d.Notes = append(d.Notes, fmt.Sprintf("tier=no p=%.2f", p))
-			case d.Stance == "recover":
-				d.Notes = append(d.Notes, fmt.Sprintf("tier=yes dropped: recover stance p=%.2f", p))
-			default:
-				d.BuyTier = true
-				d.Notes = append(d.Notes, fmt.Sprintf("tier=yes p=%.2f", p))
+	// Automation is permanent spending with a daily fee: the answer stands, and
+	// execution rechecks the mechanic unlock, owned licences and cash.
+	if c, err := ChoiceOf(res, "buy_license"); err == nil && c.Choice != "none" && d.Stance != "recover" {
+		d.BuyLicense = c.Choice
+		d.Notes = append(d.Notes, fmt.Sprintf("licence=%s p=%.2f", c.Choice, c.Prob(c.Choice)))
+	}
+	if c, err := ChoiceOf(res, "auto_run"); err == nil {
+		switch c.Choice {
+		case "keep":
+		case "none", "all":
+			d.AutoRunPolicy = c.Choice
+			d.Notes = append(d.Notes, fmt.Sprintf("auto_run=%s p=%.2f", c.Choice, c.Prob(c.Choice)))
+		default:
+			if s.CarByID(c.Choice) != nil {
+				d.AutoRunPolicy = c.Choice
+				d.Notes = append(d.Notes, fmt.Sprintf("auto_run=%s p=%.2f", c.Choice, c.Prob(c.Choice)))
 			}
 		}
+	}
+	if c, err := ChoiceOf(res, "reposition"); err == nil && c.Choice != "none" {
+		d.DriveTarget = c.Choice
+		d.Notes = append(d.Notes, fmt.Sprintf("reposition=%s p=%.2f", c.Choice, c.Prob(c.Choice)))
+	}
+	if c, err := ChoiceOf(res, "transfer"); err == nil && c.Choice != "none" {
+		d.Transfer = c.Choice
+		d.Notes = append(d.Notes, fmt.Sprintf("transfer=%s p=%.2f", c.Choice, c.Prob(c.Choice)))
+	}
+	if v, p, err := NoulOf(res, "retire"); err == nil && v && d.Stance != "expand" {
+		d.Retire = true
+		d.Notes = append(d.Notes, fmt.Sprintf("retire=yes p=%.2f", p))
 	}
 
 	// Contracts and win-backs are opt-in spending with a penalty attached: the
@@ -183,16 +185,6 @@ func (j *JevClient) Decide(ctx context.Context, game *Client, s, prev *Snapshot,
 	if c, err := ChoiceOf(res, "win_back"); err == nil && c.Choice != "none" && d.Stance != "recover" {
 		d.WinBackCustomer = c.Choice
 		d.Notes = append(d.Notes, fmt.Sprintf("win_back=%s p=%.2f", c.Choice, c.Prob(c.Choice)))
-	}
-
-	// A sale is irreversible: the answer stands, and the planner still refuses
-	// cargo, assignments and the last car.
-	if c, err := ChoiceOf(res, "sell_car"); err == nil && c.Choice != "none" {
-		ok, note := resolveSell(c.Choice, d.BuyClass, s)
-		d.Notes = append(d.Notes, note)
-		if ok {
-			d.SellCar = c.Choice
-		}
 	}
 
 	if v, p, err := NoulOf(res, "urgent"); err == nil {
@@ -219,18 +211,63 @@ func (j *JevClient) Decide(ctx context.Context, game *Client, s, prev *Snapshot,
 // means the map authored no limit.
 func depotBays(s *Snapshot) int { return s.Depot().ChargeSlots }
 
-// resolveSell decides whether Jev's sale answer stands, returning the reason
-// for the note. The answer is the decision: only an unknown car or a
-// contradicting same-cycle purchase drops it. The remaining planner refusals
-// (cargo, live assignment, last car, cooldowns) are rechecked at execution time.
-func resolveSell(choice, buyClass string, s *Snapshot) (bool, string) {
-	switch {
-	case s.CarByID(choice) == nil:
-		return false, fmt.Sprintf("sell=%s ignored (unknown car)", choice)
-	case buyClass != "":
-		return false, fmt.Sprintf("sell=%s dropped: buy=%s this cycle", choice, buyClass)
+// classCount is the number of cars of one class in the current fleet.
+func classCount(s *Snapshot, class string) int {
+	n := 0
+	for _, car := range s.Cars {
+		if car.ClassName == class {
+			n++
+		}
 	}
-	return true, fmt.Sprintf("sell=%s", choice)
+	return n
+}
+
+// maxFleetChoice bounds the count menu, not the fleet: a larger fleet can be
+// reached over several cycles, and the harness never refuses a target for size.
+const maxFleetChoice = 20
+
+// fleetTargetQuestion is the single quantity decision for one class. The
+// harness trades only the difference toward the answer, so a steady target
+// produces no trades and the buy-one/sell-one churn cannot happen.
+func fleetTargetQuestion(s *Snapshot, fleet *fleetLedger, cls Class) Choice {
+	current := classCount(s, cls.ClassName)
+	limit := max(maxFleetChoice, current)
+	crit := map[string]string{"keep": fmt.Sprintf("Keep %d %s.", current, cls.ClassName)}
+	for n := 0; n <= limit; n++ {
+		if n == current {
+			continue
+		}
+		if n > current {
+			crit[strconv.Itoa(n)] = fmt.Sprintf("%d %s: buy %d more at $%.0f each while cash/credit allows; about %d boxes and %d spare now",
+				n, cls.ClassName, n-current, cls.Price, n*cls.Capacity, (n-current)*cls.Capacity)
+			continue
+		}
+		refund := 0
+		counted := current - n
+		for _, car := range s.Cars {
+			if counted == 0 {
+				break
+			}
+			if car.ClassName != cls.ClassName || car.Load > 0 || len(s.LiveOrdersFor(car.ID)) > 0 {
+				continue
+			}
+			refund += car.ResaleValue
+			counted--
+		}
+		crit[strconv.Itoa(n)] = fmt.Sprintf("%d %s: sell %d redundant car(s), about $%d back at current quotes",
+			n, cls.ClassName, current-n, refund)
+	}
+	idle := 0
+	for _, car := range s.Cars {
+		if car.ClassName == cls.ClassName && len(s.LiveOrdersFor(car.ID)) == 0 && car.Load == 0 {
+			idle++
+		}
+	}
+	return Choice{
+		Instructions: fmt.Sprintf("How many %s cars should the fleet hold after this cycle? This is the only fleet-quantity decision: pick a count and the harness sells redundant cars and buys the difference at the depot, while cash/credit allows. Current %d %s (%d idle and free), cash $%.0f. Choose keep while the count is right; a changed target trades only the difference once.",
+			cls.ClassName, current, cls.ClassName, idle, s.Ledger.Money),
+		Criteria: crit,
+	}
 }
 
 // questions builds the typed questions and returns, alongside them, the order
@@ -245,14 +282,6 @@ func questions(s *Snapshot, an *Analysis, nextTicks int, fleet *fleetLedger) (ma
 				"conserve": "Operating costs matter more than growth right now; avoid spending.",
 				"recover":  "Cars are stranded, batteries are critically low, or reputational damage is accumulating.",
 			},
-		},
-		"fleet_target": Choice{
-			Instructions: "How many cars should the fleet hold over the next ~150 ticks? The fleet moves at most one car per cycle toward your target. When economy is active, holding incurs wages (reduced by the configured parked share at depots), maintenance on moved days, and configured rents. Sales use the quoted value, including configured mileage aging. Choose keep unless a shortage or surplus will last.",
-			Criteria:     targetCriteria(s, an),
-		},
-		"buy_class": Choice{
-			Instructions: "Which vehicle class, if any, should be bought at the depot right now? Only used when the fleet target is above the current size. Buy when pending orders cannot be carried by any current car (boxes) or when idle orders exceed what the fleet can serve, and cash above a small reserve covers the price. Truck capacity is only useful when large orders exist.",
-			Criteria:     buyCriteria(s, an),
 		},
 		"urgent": Noul{
 			Instructions: "At least one servable order will expire before a car can deliver it unless it is assigned right now.",
@@ -275,21 +304,16 @@ func questions(s *Snapshot, an *Analysis, nextTicks int, fleet *fleetLedger) (ma
 		}
 		qs["take_"+id] = Noul{
 			Instructions: fmt.Sprintf("Should order %s (%d boxes of %s from %s to %s, district %q, %s, %d ticks left; %s) be assigned to a car now? The planner says the complete reservation is servable by %s (all drops in about %d ticks including %d charging stops) without making that car's other orders late.%s Answer yes unless the car is clearly better used on a different order: an order nobody takes expires and costs reputation.",
-				id, o.Quantity, o.ItemName, o.KitchenName, o.CustomerName, o.District, rewardLine(o), o.TicksLeft, orderTerms(s, o), f.A.CarID, f.A.Ticks, f.A.ChargeStops, pressure),
+				id, o.Quantity, o.ItemName, o.Kitchen.Name, o.Customer.Name, o.District, rewardLine(o), o.TicksLeft, orderTerms(s, o), f.A.CarID, f.A.Ticks, f.A.ChargeStops, pressure),
 		}
 	}
-	// A sale is offered only while the fleet is above the target Jev set last
-	// cycle. The target is a ~150-tick commitment answered in the same request,
-	// so this cycle's answer cannot gate this cycle's question; the one-cycle
-	// lag is the price of not asking Jev twice per decision.
-	if fleet.wantsFewer(len(s.Cars)) {
-		qs["sell_car"] = Choice{
-			Instructions: "Which car, if any, should be sold now? You set the fleet target below its current size. Use the quoted sale value and operating costs, not a fixed resale percentage. Never sell a car carrying cargo or holding an order; prefer sustained low utilization. Choose none when the fleet is fully used.",
-			Criteria:     sellCriteria(s, fleet, an),
+	// One quantity decision per unlocked class. A steady answer means no trades;
+	// the harness moves the fleet only by the difference.
+	for _, cls := range s.CarClasses {
+		if !cls.Unlocked {
+			continue
 		}
-	}
-	if q, ok := tierQuestion(s); ok {
-		qs["buy_tier"] = q
+		qs["fleet_"+cls.ClassName] = fleetTargetQuestion(s, fleet, cls)
 	}
 	if len(s.BuildOptions) > 0 {
 		crit := map[string]string{"none": "Do not build infrastructure this cycle."}
@@ -298,8 +322,8 @@ func questions(s *Snapshot, an *Analysis, nextTicks int, fleet *fleetLedger) (ma
 				option.Kind, option.P.X, option.P.Y, option.Price, option.Benefit)
 		}
 		qs["build"] = Choice{
-			Instructions: fmt.Sprintf("Which infrastructure should be built now, if any? Choose a quoted kind and coordinate only when its benefit justifies the upfront price and configured monthly rent. Roads and bridges connect routes; depots add free charging bays; charging hubs serve multiple cars. Charger charging costs $%d per tick; the purchase depot has %d bays. Cash is $%.0f. Never build speculatively while recovering.",
-				rates.Price, depotBays(s), s.Ledger.Money),
+			Instructions: fmt.Sprintf("Which infrastructure should be built now, if any? Choose a quoted kind and coordinate only when its benefit justifies the upfront price and configured monthly rent. Roads and bridges connect routes; depots add charging bays with the cheapest energy; charging hubs serve multiple cars. Charger charging costs $%d per tick, depot charging $%d per tick; the purchase depot has %d bays. Cash is $%.0f. Never build speculatively while recovering.",
+				rates.Price, rates.DepotPrice, depotBays(s), s.Ledger.Money),
 			Criteria: crit,
 		}
 	}
@@ -334,7 +358,147 @@ func questions(s *Snapshot, an *Analysis, nextTicks int, fleet *fleetLedger) (ma
 			Criteria:     crit,
 		}
 	}
+	if a := automationRules(); a != nil {
+		crit := map[string]string{"none": "Buy no automation licence this cycle."}
+		if s.Unlocked("route_planner") && !s.OwnsLicense("ROUTE_PLANNER") {
+			crit["ROUTE_PLANNER"] = fmt.Sprintf("Buy the route-planner licence for $%d, then $%d per billing day. Enables drive-to destinations for every car (repositioning idle cars) but does NOT deliver assigned orders. It is also the prerequisite of the autopilot licence, so buying it first is not wasted when you plan to buy both. The engine plans closure-aware routes but ignores traffic and forecast, and never assigns work.", a.RoutePlannerPrice, a.RoutePlannerPerDay)
+		}
+		if s.Unlocked("route_planner") && s.OwnsLicense("ROUTE_PLANNER") && !s.OwnsLicense("AUTOPILOT") {
+			crit["AUTOPILOT"] = fmt.Sprintf("Buy the autopilot licence for $%d, then $%d per billing day. Enables engine auto-run for every car: assigning an order is then the whole instruction and the engine drives the pickup and delivery and charges; it ignores traffic and forecast, and never assigns work. It requires the route planner licence, which you own. This is the licence that pays for itself: it removes the per-step driving and charging work for every assigned order.", a.AutopilotPrice, a.AutopilotPerDay)
+		}
+		if len(crit) > 1 {
+			qs["buy_license"] = Choice{
+				Instructions: fmt.Sprintf("Which automation licence, if any, should be bought now? Licence fees are billed every billing day while owned, whether used or not. Cash is $%.0f (credit limit $%d).", s.Ledger.Money, s.CreditLimit),
+				Criteria:     crit,
+			}
+		}
+		if s.OwnsLicense("AUTOPILOT") {
+			run := map[string]string{
+				"keep": "Leave every car's current auto-run setting unchanged.",
+				"none": "Drive every car manually (the planner in this player takes over).",
+				"all":  "Hand every car to engine auto-run; the engine drives assigned work and charges.",
+			}
+			for _, c := range s.Cars {
+				state, action := "manual", "turn auto-run ON"
+				if c.AutoRun {
+					state, action = "engine auto-run", "turn auto-run OFF (manual planner takes over)"
+				}
+				run[c.ID] = fmt.Sprintf("%s %s at (%d,%d), battery %d/%d, load %d/%d, currently %s: choosing it %s.", c.ID, c.ClassName, c.X, c.Y, c.Battery, c.MaxBattery, c.Load, c.Capacity, state, action)
+			}
+			qs["auto_run"] = Choice{
+				Instructions: "Should any car be driven by the engine autopilot rather than this player's manual planner? Choosing a car TOGGLES it (manual becomes auto-run, auto-run becomes manual); `all` switches every car to auto-run and `none` switches every car to manual. Note that assigning an order to a manual car while the autopilot licence is owned turns auto-run on automatically; answer `none` to reclaim the whole fleet. Auto-run follows assigned pickups/dropoffs and charging but ignores traffic and forecasts; the manual planner is better on a known map, the engine scales better with many cars.",
+				Criteria:     run,
+			}
+		}
+		if s.OwnsLicense("ROUTE_PLANNER") {
+			// Engine destinations are the planner's positioning tool for an idle
+			// car: wait where the next order is likely to start.
+			reposition := map[string]string{"none": "Leave every idle car where it is."}
+			type target struct {
+				p    Point
+				name string
+				cost int
+			}
+			for _, c := range s.Cars {
+				if c.AutoRun || len(c.Stops) > 0 || len(s.LiveOrdersFor(c.ID)) > 0 {
+					continue
+				}
+				from := Point{X: c.X, Y: c.Y}
+				var ts []target
+				for _, k := range s.City.Kitchens {
+					ts = append(ts, target{k, "kitchen " + k.Name, an.R.cost(from, k)})
+				}
+				for _, cu := range s.City.Customers {
+					ts = append(ts, target{cu, "customer " + cu.Name, an.R.cost(from, cu)})
+				}
+				sort.Slice(ts, func(i, j int) bool { return ts[i].cost < ts[j].cost })
+				for _, t := range ts[:min(3, len(ts))] {
+					reposition[fmt.Sprintf("%s@%d,%d", c.ID, t.p.X, t.p.Y)] = fmt.Sprintf("Send %s (%s, battery %d/%d) to %s at (%d,%d), about %d battery units of travel. The engine plans the route; a manual plan resumes when it arrives.",
+						c.ID, c.ClassName, c.Battery, c.MaxBattery, t.name, t.p.X, t.p.Y, t.cost)
+				}
+				if len(reposition) >= 9 {
+					break
+				}
+			}
+			if len(reposition) > 1 {
+				qs["reposition"] = Choice{
+					Instructions: "Should an idle car be sent to a likely next pickup with the engine route planner? Repositioning trades a few empty steps now for a shorter first leg when demand arrives; do it around known rush hours or before a strike/closure changes the map.",
+					Criteria:     reposition,
+				}
+			}
+		}
+	}
+	if s.Unlocked("transfer") {
+		crit := map[string]string{"none": "Do not transfer cargo this cycle."}
+		for _, o := range s.OpenOrders {
+			if o.State != "PICKED_UP" {
+				continue
+			}
+			from := s.CarByID(o.AssignedCar)
+			if from == nil || !atDepot(s, from.X, from.Y) {
+				continue
+			}
+			for _, to := range s.Cars {
+				if to.ID == from.ID || to.X != from.X || to.Y != from.Y || to.FreeBoxes < o.Quantity {
+					continue
+				}
+				crit[o.ID+">"+to.ID] = fmt.Sprintf("Move %s (%d boxes, %s, district %q, %d ticks left) from %s to %s on depot %s; gives %s free boxes and %s the cargo.",
+					o.ID, o.Quantity, o.ItemName, o.District, o.TicksLeft, from.ID, to.ID, depotAt(s, from.X, from.Y), to.ID, from.ID)
+			}
+			if len(crit) >= 9 {
+				break
+			}
+		}
+		if len(crit) > 1 {
+			qs["transfer"] = Choice{
+				Instructions: "Should carried cargo move between two cars standing on the same depot? Cargo transfer is how a hub consolidates work: hand boxes to a car with a better route or battery, or free a car for another job. Only picked-up orders move and both cars must share the depot tile.",
+				Criteria:     crit,
+			}
+		}
+	}
+	if s.BankruptcyRisk {
+		qs["retire"] = Noul{
+			Instructions: fmt.Sprintf("The run is heading below its credit limit at a month boundary (cash $%.0f, credit limit $%d, interest estimate $%d). Should the run be retired now, banking the score while it is still positive? Answer no while the business can still recover.", s.Ledger.Money, s.CreditLimit, s.InterestDueEstimate),
+		}
+	}
 	return qs, takes
+}
+
+// autoRunCars lists the cars the engine drives, for the state text.
+func autoRunCars(s *Snapshot) string {
+	var ids []string
+	for _, c := range s.Cars {
+		if c.AutoRun {
+			ids = append(ids, c.ID)
+		}
+	}
+	return strings.Join(ids, ", ")
+}
+
+// automationRules is the configured automation block, or nil.
+func automationRules() *AutomationRules {
+	if cityRules == nil {
+		return nil
+	}
+	return cityRules.Automation
+}
+
+func atDepot(s *Snapshot, x, y int) bool {
+	for _, d := range s.City.Depots {
+		if d.X == x && d.Y == y {
+			return true
+		}
+	}
+	return false
+}
+
+func depotAt(s *Snapshot, x, y int) string {
+	for _, d := range s.City.Depots {
+		if d.X == x && d.Y == y {
+			return d.ID
+		}
+	}
+	return fmt.Sprintf("%d,%d", x, y)
 }
 
 // contractTerms renders a contract's promise in one line.
@@ -359,119 +523,6 @@ func contractTerms(o Contract) string {
 		terms += fmt.Sprintf(" plus $%d per failure", o.PenaltyEach)
 	}
 	return terms
-}
-
-// maxFleetTarget caps the fleet sizes offered to Jev.
-const maxFleetTarget = 10
-
-// targetCriteria offers fleet sizes as a value to hold rather than a per-cycle
-// reaction. Churn came from answering buy and sell independently: a car that
-// just delivered has no live order yet and reads as surplus, while the next
-// snapshot reads as short. A target survives that gap.
-func targetCriteria(s *Snapshot, an *Analysis) map[string]string {
-	pending, inFlight, blocked := len(s.PendingOrders()), 0, 0
-	for _, o := range s.OpenOrders {
-		if o.State == "ASSIGNED" || o.State == "PICKED_UP" {
-			inFlight++
-		}
-	}
-	for _, f := range an.Facts {
-		if !f.A.OK {
-			blocked++
-		}
-	}
-	cap := 0
-	for _, c := range s.Cars {
-		cap += c.Capacity
-	}
-	avg := 0
-	if len(s.Cars) > 0 {
-		avg = cap / len(s.Cars)
-	}
-	out := map[string]string{
-		"keep": fmt.Sprintf("Hold the fleet at %d cars (current size, %d boxes): %d in flight, %d pending, %d unservable as the fleet stands.",
-			len(s.Cars), cap, inFlight, pending, blocked),
-	}
-	for n := 1; n <= maxFleetTarget; n++ {
-		if n == len(s.Cars) {
-			continue
-		}
-		verb := "buy one car and hold there"
-		if n < len(s.Cars) {
-			verb = "sell one car and hold there"
-		}
-		out[strconv.Itoa(n)] = fmt.Sprintf("%d cars: %s; about %d boxes at the current mix; %d in flight, %d pending, %d unservable now.",
-			n, verb, avg*n, inFlight, pending, blocked)
-	}
-	return out
-}
-
-func buyCriteria(s *Snapshot, an *Analysis) map[string]string {
-	out := map[string]string{"none": "Do not buy a vehicle this cycle."}
-	classes := append([]Class(nil), s.CarClasses...)
-	sort.SliceStable(classes, func(i, j int) bool { return classes[i].Price < classes[j].Price })
-	for _, c := range classes {
-		if !c.Unlocked {
-			continue
-		}
-		afford := "not affordable"
-		if c.Affordable || s.Ledger.Money >= c.Price {
-			afford = "affordable"
-		}
-		out[c.ClassName] = fmt.Sprintf("%s: $%.0f, carries %d boxes, battery %d, %s (cash $%.0f); would make %d currently unservable pending orders servable",
-			c.ClassName, c.Price, c.Capacity, c.MaxBattery, afford, s.Ledger.Money, an.ClassUnlocks[c.ClassName])
-	}
-	return out
-}
-
-// sellCriteria offers every car a sale could legally take. Cars carrying cargo
-// or holding a live order are omitted because the engine refuses to sell them;
-// everything else is Jev's to sell, annotated with the facts that make the call
-// — age, idle time, and whether the rest of the fleet could still serve a
-// pending order without it. The planner states the warning; it does not refuse
-// the answer.
-func sellCriteria(s *Snapshot, fleet *fleetLedger, an *Analysis) map[string]string {
-	out := map[string]string{"none": "Do not sell a vehicle this cycle."}
-	if len(s.Cars) <= 1 {
-		return map[string]string{"none": "Only one car exists; selling it would leave no fleet."}
-	}
-	n := 0
-	for _, car := range s.Cars {
-		if n >= maxSellChoices {
-			break
-		}
-		if car.Load > 0 || len(s.LiveOrdersFor(car.ID)) > 0 {
-			continue
-		}
-		age := ""
-		if at, ok := fleet.bought[car.ID]; ok {
-			age = fmt.Sprintf(", owned %d ticks", s.Tick-at)
-		}
-		idleNote := ""
-		if idle := fleet.idleFor(car.ID, s.Tick); idle >= 0 {
-			idleNote = fmt.Sprintf(", idle %d ticks", idle)
-		}
-		refund := fmt.Sprintf(", quoted sale $%d", car.ResaleValue)
-		if s.Economy != nil {
-			for _, cost := range s.Economy.CarCosts {
-				if cost.CarID == car.ID {
-					refund = fmt.Sprintf(", quoted sale $%d, wage $%.0f/day, maintenance $%.0f/moved day, odometer %d", cost.SaleValue, cost.WagePerDay, cost.MaintenancePerDay, cost.Odometer)
-					break
-				}
-			}
-		}
-		warn := ""
-		if why, harms := an.sellHarms(s, car.ID); harms {
-			warn = ", warning: " + why
-		}
-		out[car.ID] = fmt.Sprintf("%s %s at (%d,%d), battery %d/%d, state %s%s%s%s%s",
-			car.ID, car.ClassName, car.X, car.Y, car.Battery, car.MaxBattery, car.State, age, idleNote, refund, warn)
-		n++
-	}
-	if len(out) == 1 {
-		out["none"] = "No car can be sold: every car is carrying cargo or holds a live order."
-	}
-	return out
 }
 
 // BuildState renders the compact text Jev classifies. Everything the questions
@@ -530,6 +581,10 @@ func BuildState(s, prev *Snapshot, an *Analysis, cycle, nextTicks int) string {
 			c.Load, c.Capacity, c.FreeBoxes, len(c.QueuedMoves), c.State, c.LastReject, c.AutoRun, c.Stops, job)
 	}
 
+	if len(s.Licenses) > 0 {
+		fmt.Fprintf(&b, "Automation: owned licences %v; engine auto-run cars %s. Assignment is always yours; auto-run only drives what you assigned.\n", s.Licenses, orNone(autoRunCars(s)))
+	}
+
 	pending := s.PendingOrders()
 	inFlight := 0
 	for _, o := range s.OpenOrders {
@@ -573,7 +628,7 @@ func BuildState(s, prev *Snapshot, an *Analysis, cycle, nextTicks int) string {
 				}
 			}
 			fmt.Fprintf(&b, "- %s: %d boxes, %s -> %s, district %q, %s, %d ticks left; %s. %s.\n",
-				o.ID, o.Quantity, o.KitchenName, o.CustomerName, o.District, rewardLine(o), o.TicksLeft, orderTerms(s, o), verdict)
+				o.ID, o.Quantity, o.Kitchen.Name, o.Customer.Name, o.District, rewardLine(o), o.TicksLeft, orderTerms(s, o), verdict)
 		}
 	}
 	if len(an.ClassUnlocks) > 0 {
@@ -606,15 +661,15 @@ func BuildState(s, prev *Snapshot, an *Analysis, cycle, nextTicks int) string {
 	if cityRules == nil {
 		fmt.Fprintf(&b, "Charging config unavailable: route calculations assume depot %d / charger %d battery per tick; charging fees are unknown. %d chargers on the map.\n", rates.Depot, rates.Charger, len(s.City.Chargers))
 	} else {
-		fmt.Fprintf(&b, "Charging: depot %d battery/tick, free%s; standalone chargers %d battery/tick at $%d/tick; %d chargers on the map.\n",
-			rates.Depot, bays, rates.Charger, rates.Price, len(s.City.Chargers))
+		fmt.Fprintf(&b, "Charging (every unit paid by energy delivered): depot %d battery/tick at $%d/tick%s; standalone chargers %d battery/tick at $%d/tick; %d chargers on the map. Every tile driven burns the class's battery per step and must be bought back, so far cars and big vehicles cost more to run.\n",
+			rates.Depot, rates.DepotPrice, bays, rates.Charger, rates.Price, len(s.City.Chargers))
 	}
-	b.WriteString(tierState(s))
+	b.WriteString(tierNote(s))
 	if infra := s.Infrastructure; infra != nil {
-		fmt.Fprintf(&b, "Infrastructure: enabled=%t; allowed kinds %s; current scaled prices charger $%d, road ground $%d, road demolition $%d, bridge $%d, depot $%d, charging hub $%d; charger limit %d, hub levels per depot %d. Exact tile price and validity come from build quotes.\n",
+		fmt.Fprintf(&b, "Infrastructure: enabled=%t; allowed kinds %s; current scaled prices charger $%d, road ground $%d, road demolition $%d, bridge $%d, depot $%d, charging hub $%d; hub levels per depot %d; the number of chargers is not capped. Exact tile price and validity come from build quotes.\n",
 			infra.Enabled, strings.Join(infra.AllowedKinds, ", "), infra.Prices.Charger, infra.Prices.RoadGround,
 			infra.Prices.RoadDemolish, infra.Prices.Bridge, infra.Prices.Depot, infra.Prices.ChargingHub,
-			infra.Limits.Chargers, infra.Limits.HubLevels)
+			infra.Limits.HubLevels)
 	}
 
 	if len(s.CarClasses) > 0 {

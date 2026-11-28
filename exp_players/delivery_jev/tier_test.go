@@ -42,58 +42,20 @@ func TestUnlockedFollowsAppliedTiers(t *testing.T) {
 	}
 }
 
-func TestTierAllowed(t *testing.T) {
-	cases := []struct {
-		name   string
-		next   Tier
-		money  float64
-		stance string
-		ok     bool
-		why    string
-	}{
-		{"not eligible", Tier{Unmet: []string{"needs tick 1500 (now 1000)"}}, 5000, "expand", false, "needs tick"},
-		{"free tier needs no cash", Tier{Eligible: true}, 0, "serve", true, ""},
-		{"cash short of licence", Tier{Eligible: true, LicensePrice: 800}, 900, "serve", false, "cash"},
-		{"licence plus serve reserve", Tier{Eligible: true, LicensePrice: 800}, 1000, "serve", true, ""},
-		{"conserve demands a bigger reserve", Tier{Eligible: true, LicensePrice: 800}, 1000, "conserve", false, "reserve"},
+func TestNextTierSummaryDescribesRequirements(t *testing.T) {
+	s := ladder(1, Tier{Title: "Harbour Gate", Unmet: []string{"needs tick 1500 (now 1000)"}})
+	if got := nextTierSummary(s); !strings.Contains(got, "Harbour Gate") || !strings.Contains(got, "not yet available") {
+		t.Fatalf("summary = %q, want the title and the unmet requirement", got)
 	}
-	for _, c := range cases {
-		s := ladder(1, c.next)
-		s.Ledger.Money = c.money
-		why, ok := tierAllowed(s, c.stance)
-		if ok != c.ok || (!ok && !strings.Contains(why, c.why)) {
-			t.Errorf("%s: allowed=%v why=%q, want allowed=%v containing %q", c.name, ok, why, c.ok, c.why)
-		}
+	s.Tiers[1].Eligible = true
+	s.Tiers[1].Unmet = nil
+	if got := nextTierSummary(s); !strings.Contains(got, "opens next tick") {
+		t.Fatalf("summary = %q, want it to say the tier opens itself", got)
 	}
 	top := ladder(1, Tier{})
 	top.Tiers[1].Applied = true
-	if _, ok := tierAllowed(top, "expand"); ok {
-		t.Error("tier bought past the top of the ladder")
-	}
-}
-
-// The council forcing a tier at a fee no lower than the licence makes buying
-// first weakly better; a cheaper forced fee makes waiting the better deal.
-func TestCouncilImminent(t *testing.T) {
-	old := tierFeeShare
-	defer func() { tierFeeShare = old }()
-	due := 1004
-	s := ladder(1, Tier{ID: "next", Eligible: true, LicensePrice: 500, CouncilDueTick: &due})
-
-	tierFeeShare = map[string]float64{"next": 1.5}
-	if !councilImminent(s, 10) {
-		t.Error("forced fee above licence and due this chunk should buy first")
-	}
-	if councilImminent(s, 3) {
-		t.Error("council due after this chunk is not imminent")
-	}
-	tierFeeShare = map[string]float64{"next": 0.5}
-	if councilImminent(s, 10) {
-		t.Error("a cheaper forced fee should be waited for")
-	}
-	tierFeeShare = map[string]float64{}
-	if councilImminent(s, 10) {
-		t.Error("unknown fee must not trigger a purchase")
+	if got := nextTierSummary(top); !strings.Contains(got, "top of the ladder") {
+		t.Fatalf("summary = %q, want the top-of-ladder text", got)
 	}
 }
 
@@ -107,14 +69,10 @@ func TestNoChargerSpotsWhileLocked(t *testing.T) {
 }
 
 func TestStateTextShowsNextTier(t *testing.T) {
-	old := tierFeeShare
-	defer func() { tierFeeShare = old }()
-	tierFeeShare = map[string]float64{"harbour": 2}
-	due := 1040
-	s := ladder(1, Tier{ID: "harbour", Title: "Harbour Gate", Description: "opens the harbour", Eligible: true,
-		LicensePrice: 300, CouncilDueTick: &due, Unlocks: []string{"x"}})
-	got := tierState(s)
-	for _, want := range []string{"Harbour Gate", "licence $300", "40 ticks", "$600", "opens the harbour"} {
+	s := ladder(1, Tier{ID: "harbour", Title: "Harbour Gate", Description: "opens the harbour",
+		Eligible: true, Unlocks: []string{"x"}})
+	got := tierNote(s)
+	for _, want := range []string{"Harbour Gate", "opens next tick", "opens the harbour", "no purchase is needed"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("state text missing %q:\n%s", want, got)
 		}

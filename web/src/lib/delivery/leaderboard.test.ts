@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { leaderboardFilters, leaderboardHref } from './leaderboard';
-import { seedLiteral } from './operations';
+import { unsignedSeed } from './operations';
 
 const parse = (query: string, fallback = '') => leaderboardFilters(new URLSearchParams(query), fallback);
 
@@ -16,14 +16,14 @@ describe('leaderboard URL filters', () => {
 		expect(url.searchParams.get('seed')).toBe('18446744073709551615');
 	});
 	it.each([
-		['0', '0'], ['9007199254740993', '9007199254740993'],
-		['9223372036854775807', '9223372036854775807'],
-		['9223372036854775808', '-9223372036854775808'], ['18446744073709551615', '-1']
-	])('keeps seed %s exact through URL and signed GraphQL transport', (seed, literal) => {
+		'0', '9007199254740993', '9223372036854775807',
+		'9223372036854775808', '18446744073709551615'
+	])('keeps seed %s exact through the URL and the string transport', (seed) => {
 		const filters = parse(`city=city&seed=${seed}`);
 		const roundTrip = new URL(leaderboardHref(filters), 'https://example.test');
 		expect(roundTrip.searchParams.get('seed')).toBe(seed);
-		expect(seedLiteral(leaderboardFilters(roundTrip.searchParams).seed)).toBe(literal);
+		// The wire form is the decimal string itself, so read-back equals input.
+		expect(unsignedSeed(leaderboardFilters(roundTrip.searchParams).seed)).toBe(seed);
 	});
 	it('caps even extremely large positive limits without numeric rounding', () => {
 		for (const limit of ['101', '9999999999999999999999999999999']) {
@@ -31,8 +31,13 @@ describe('leaderboard URL filters', () => {
 		}
 		expect(parse('city=city&limit=1').limit).toBe(1);
 	});
-	it.each(['-1', '1.5', '1e3', '18446744073709551616', '1) { injected }'])('rejects invalid seed %s', (seed) => {
-		expect(() => parse(new URLSearchParams({ city: 'city', seed }).toString())).toThrow();
+	it.each(['-1', '1.5', '1e3', 'euaeuaeu', '1) { injected }'])('accepts seed label %s as text', (seed) => {
+		// A seed names a world, so any text works; it reaches the server as a
+		// String variable and is never parsed into the document.
+		expect(parse(new URLSearchParams({ city: 'city', seed }).toString()).seed).toBe(seed);
+	});
+	it('rejects an oversized seed label', () => {
+		expect(() => parse(new URLSearchParams({ city: 'city', seed: 'x'.repeat(65) }).toString())).toThrow();
 	});
 	it.each(['city=', 'city=city&mode=OTHER', 'city=city&finishedOnly=0', 'city=city&limit=0', 'city=city&limit=-1', 'city=city&limit=1.5', 'city=city&limit=Infinity'])('rejects invalid filters %s', (query) => {
 		expect(() => parse(query)).toThrow();

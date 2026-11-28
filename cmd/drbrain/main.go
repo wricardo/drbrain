@@ -70,6 +70,7 @@ func builtinGraphQL(cfg config.Config) host.GraphQLBuilder {
 			Introspection:  true,
 			Playground:     true,
 			Auth:           b.Authn,
+			Metrics:        b.Metrics,
 		}))
 		mux.Handle("/graphql/playground", graph.Playground())
 		return mux, nil

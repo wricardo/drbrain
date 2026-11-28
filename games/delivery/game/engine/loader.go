@@ -7,6 +7,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
 )
 
@@ -62,6 +64,13 @@ func DecodeCityConfig(raw []byte) (*CityConfig, error) {
 	return &cfg, nil
 }
 
+// tierZeroUnlocks reports whether tier 0 unlocks mechanic m. It tolerates a
+// config with no tiers so validation reports the missing ladder as a problem
+// instead of panicking on the index.
+func tierZeroUnlocks(cfg *CityConfig, m Mechanic) bool {
+	return len(cfg.Tiers) > 0 && slices.Contains(cfg.Tiers[0].Unlocks, string(m))
+}
+
 // validate reports every missing or out-of-range knob in one error. It applies
 // no fallbacks: the map file is the only source of truth, and a missing value
 // must fail the load rather than silently run with zero. Fields whose zero is
@@ -107,6 +116,9 @@ func (cfg *CityConfig) validate() error {
 	positiveFloat(cfg.MaxReputation, "max_reputation", 5)
 	positiveInt(cfg.AutosaveTicks, "autosave_ticks", 60)
 	nonNegativeInt(cfg.StartMoney, "starting_money", 0)
+	if len(cfg.Tiers) == 0 {
+		problems = append(problems, "tiers must contain at least tier 0 (suggested: a free tier 0 with no requirements)")
+	}
 
 	o := &cfg.Orders
 	positiveInt(o.MinSpawnGapTicks, "orders.min_spawn_gap_ticks", 12)
@@ -119,6 +131,9 @@ func (cfg *CityConfig) validate() error {
 	nonNegativeInt(o.DistanceBonusPerTile, "orders.distance_bonus_per_tile", 3)
 	fraction(o.LatePayMultiplier, "orders.late_pay_multiplier", 0.6)
 	nonNegativeInt(o.ForceFirstOrderAtTick, "orders.force_first_order_at_tick", 0)
+	if math.IsNaN(o.DeadheadSlack) || math.IsInf(o.DeadheadSlack, 0) || (o.DeadheadSlack != 0 && o.DeadheadSlack < 1) {
+		problems = append(problems, "orders.deadhead_slack must be omitted (0) or finite and >= 1 (suggested 1.2)")
+	}
 	requiredFields := func(prefix string, fields []string) {
 		for _, field := range fields {
 			problems = append(problems, fmt.Sprintf("%s.%s is required (suggested %s)", prefix, field, missingConfigSuggestion(prefix, field)))
@@ -205,27 +220,20 @@ func (cfg *CityConfig) validate() error {
 		nonNegativeInt(c.CreditPerTier, "credit.credit_per_tier", 250)
 		finiteRange(c.InterestRate, 0, 1, "credit.interest_rate", 0.05)
 	}
-	calendarInitiallyUnlocked := cfg.Calendar != nil && len(cfg.Tiers) == 0
-	if cfg.Calendar != nil && len(cfg.Tiers) > 0 {
-		for _, mechanic := range cfg.Tiers[0].Unlocks {
-			if mechanic == "calendar" {
-				calendarInitiallyUnlocked = true
-			}
-		}
-	}
+	calendarInitiallyUnlocked := cfg.Calendar != nil && tierZeroUnlocks(cfg, "calendar")
 	if a := cfg.Automation; a != nil {
 		requiredFields("automation", a.missing)
 		nonNegativeInt(a.RoutePlannerPrice, "automation.route_planner_price", 500)
 		nonNegativeInt(a.RoutePlannerPerDay, "automation.route_planner_per_day", 10)
+		nonNegativeInt(a.AutopilotPrice, "automation.autopilot_price", 1200)
+		nonNegativeInt(a.AutopilotPerDay, "automation.autopilot_per_day", 12)
 		fraction(a.RechargeTo, "automation.recharge_to", 0.9)
 		nonNegativeInt(a.ChargeMargin, "automation.charge_margin", 3)
-		nonNegativeInt(a.MaxRules, "automation.max_rules", 12)
-		if a.MaxRules > 0 {
-			nonNegativeInt(a.DispatcherPrice, "automation.dispatcher_price", 1500)
-			nonNegativeInt(a.DispatcherPerDay, "automation.dispatcher_per_day", 20)
-			if a.DispatcherPerDay > 0 && !calendarInitiallyUnlocked && (cfg.Economy == nil || cfg.Economy.BillingDayTicks <= 0) {
-				problems = append(problems, "automation.dispatcher_per_day requires an always-unlocked calendar or economy.billing_day_ticks > 0 (suggested economy.billing_day_ticks 120)")
-			}
+		if math.IsNaN(a.ChargeTickValue) || math.IsInf(a.ChargeTickValue, 0) || a.ChargeTickValue < 0 {
+			problems = append(problems, "automation.charge_tick_value must be finite and >= 0 (suggested 1)")
+		}
+		if a.AutopilotPerDay > 0 && !calendarInitiallyUnlocked && (cfg.Economy == nil || cfg.Economy.BillingDayTicks <= 0) {
+			problems = append(problems, "automation.autopilot_per_day requires an always-unlocked calendar or economy.billing_day_ticks > 0 (suggested economy.billing_day_ticks 120)")
 		}
 		if a.RoutePlannerPerDay > 0 && !calendarInitiallyUnlocked && (cfg.Economy == nil || cfg.Economy.BillingDayTicks <= 0) {
 			problems = append(problems, "automation.route_planner_per_day requires an always-unlocked calendar or economy.billing_day_ticks > 0 (suggested economy.billing_day_ticks 120)")
@@ -236,22 +244,11 @@ func (cfg *CityConfig) validate() error {
 		requiredFields("procedural.customers", p.Customers.missing)
 		requiredFields("procedural.kitchens", p.Kitchens.missing)
 		requiredFields("procedural.chargers", p.Chargers.missing)
-		if len(cfg.Tiers) == 0 {
-			problems = append(problems, "procedural requires an authored tiers ladder (suggested: add a free tier 0)")
-		}
 		if p.ChunkSize < 4 || p.ChunkSize > MaxDimension {
 			problems = append(problems, fmt.Sprintf("procedural.chunk_size must be in [4, %d] (suggested 11)", MaxDimension))
 		}
 		positiveInt(p.ChunksPerTier, "procedural.chunks_per_tier", 1)
-		nonNegativeInt(p.LicenseBase, "procedural.license_base", 4000)
-		if math.IsNaN(p.LicenseGrowth) || math.IsInf(p.LicenseGrowth, 0) || p.LicenseGrowth < 1 {
-			problems = append(problems, "procedural.license_growth must be finite and >= 1 (suggested 1.35)")
-		}
 		positiveInt64(p.MinTicksInTier, "procedural.min_ticks_in_tier", 2400)
-		if p.CouncilGraceTicks < 0 {
-			problems = append(problems, "procedural.council_grace_ticks must be >= 0 (suggested 4800)")
-		}
-		finiteRange(p.ForcedFeeShare, 0, 1, "procedural.forced_fee_share", 0.5)
 		nonNegativeInt(p.Customers.Min, "procedural.customers.min", 3)
 		nonNegativeInt(p.Customers.Max, "procedural.customers.max", 6)
 		if p.Customers.Max < p.Customers.Min {
@@ -388,14 +385,7 @@ func (cfg *CityConfig) validate() error {
 		if math.IsNaN(e.ResaleLifeFactor) || math.IsInf(e.ResaleLifeFactor, 0) || e.ResaleLifeFactor <= 0 {
 			problems = append(problems, "economy.resale_life_factor must be finite and > 0 (suggested 4)")
 		}
-		calendarInitiallyUnlocked := len(cfg.Tiers) == 0
-		if len(cfg.Tiers) > 0 {
-			for _, mechanic := range cfg.Tiers[0].Unlocks {
-				if mechanic == "calendar" {
-					calendarInitiallyUnlocked = true
-				}
-			}
-		}
+		calendarInitiallyUnlocked := tierZeroUnlocks(cfg, "calendar")
 		if cfg.Calendar == nil || !calendarInitiallyUnlocked || e.BillingDayTicks != 0 {
 			positiveInt64(e.BillingDayTicks, "economy.billing_day_ticks", 120)
 		}
@@ -508,6 +498,7 @@ func (cfg *CityConfig) validate() error {
 	positiveInt(cfg.Charging.DepotRate, "charging.depot_rate", 6)
 	positiveInt(cfg.Charging.ChargerRate, "charging.charger_rate", 2)
 	nonNegativeInt(cfg.Charging.ChargerPricePerTick, "charging.charger_price_per_tick", 1)
+	nonNegativeInt(cfg.Charging.DepotPricePerTick, "charging.depot_price_per_tick", 2)
 	for i, ch := range cfg.Chargers {
 		prefix := fmt.Sprintf("chargers[%d]", i)
 		positiveInt(ch.Capacity, prefix+".capacity", 1)
@@ -564,6 +555,109 @@ func (cfg *CityConfig) validate() error {
 	return nil
 }
 
+// depotAccessProblems catches a depot that a configured car class can never
+// leave under its entry restrictions. Shipping a truck that cannot step off the
+// purchase depot makes the purchase useless and only shows up as an autopilot
+// "assigned work is unreachable" event, so it is a load-time error instead.
+// Peak bans are temporal and skipped; only permanent terrain restrictions and
+// lane access can trap a class on a depot forever.
+func (cfg *CityConfig) depotAccessProblems() []string {
+	if len(cfg.Legend) == 0 || cfg.Width <= 0 || cfg.Height <= 0 {
+		return nil
+	}
+	if len(cfg.Layout) != cfg.Height {
+		return nil
+	}
+	grid := make([][]CellType, cfg.Height)
+	for y, row := range cfg.Layout {
+		if len(row) != cfg.Width {
+			return nil
+		}
+		grid[y] = make([]CellType, cfg.Width)
+		for x := range cfg.Width {
+			terrain, ok := cfg.Legend[string(row[x])]
+			if !ok {
+				return nil // parseCity reports the unknown glyph
+			}
+			grid[y][x] = CellType(terrain)
+		}
+	}
+
+	// Restrictions only exist while vehicle_access is unlocked. A city that
+	// never grants it has unrestricted classes, so its depots need no check.
+	accessOn := false
+	for _, tier := range cfg.Tiers {
+		for _, unlock := range tier.Unlocks {
+			if unlock == string(MechVehicleAccess) {
+				accessOn = true
+			}
+		}
+	}
+	if !accessOn {
+		return nil
+	}
+
+	classes := make([]string, 0, len(cfg.CarClasses))
+	for class := range cfg.CarClasses {
+		classes = append(classes, class)
+	}
+	sort.Strings(classes) // map order must not change which error is reported
+
+	var problems []string
+	for _, depot := range cfg.Depots {
+		for _, class := range classes {
+			vehicle := cfg.CarClasses[class]
+			if len(vehicle.RestrictedTerrain) == 0 {
+				continue // lanes and peak bans still allow roads, and peaks end
+			}
+			if slices.Contains(vehicle.RestrictedTerrain, string(RoadTile)) {
+				// A class banned from roads cannot use the road network at all;
+				// that is a deliberate (if unusable) class, not a depot trap.
+				continue
+			}
+			blocked := make(map[CellType]bool, len(vehicle.RestrictedTerrain))
+			for _, terrain := range vehicle.RestrictedTerrain {
+				blocked[CellType(terrain)] = true
+			}
+			if !reachesRoad(grid, depot.Pos, vehicle.LaneAccess, blocked) {
+				problems = append(problems, fmt.Sprintf(
+					"depots.%s at %s is a dead end for car class %q: no road is reachable while %v is restricted (suggested: pave one exit tile next to the depot)",
+					depot.ID, depot.Pos, class, vehicle.RestrictedTerrain))
+			}
+		}
+	}
+	return problems
+}
+
+// reachesRoad is a breadth-first search from a depot over the tiles a class may
+// enter. It reports whether any road tile can be reached.
+func reachesRoad(grid [][]CellType, start Position, laneAccess bool, blocked map[CellType]bool) bool {
+	type point struct{ x, y int }
+	seen := map[point]bool{{start.X, start.Y}: true}
+	queue := []point{{start.X, start.Y}}
+	dirs := [4][2]int{{0, -1}, {0, 1}, {1, 0}, {-1, 0}}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		for _, d := range dirs {
+			x, y := cur.x+d[0], cur.y+d[1]
+			if x < 0 || y < 0 || y >= len(grid) || x >= len(grid[y]) || seen[point{x, y}] {
+				continue
+			}
+			terrain := grid[y][x]
+			if !terrain.Passable() || blocked[terrain] || (terrain == LaneTile && !laneAccess) {
+				continue
+			}
+			if terrain == RoadTile {
+				return true
+			}
+			seen[point{x, y}] = true
+			queue = append(queue, point{x, y})
+		}
+	}
+	return false
+}
+
 // validateRewardCoverage is the publish/startup half of validation: every item
 // declared in Items needs a positive reward_base, and every reward_base entry
 // must name a real item. Drafts skip this so an author can add an item before
@@ -601,6 +695,9 @@ func CityFromFile(path string) (*City, *CityConfig, error) {
 		return nil, nil, err
 	}
 	if err := cfg.validateRewardCoverage(); err != nil {
+		return nil, nil, fmt.Errorf("city %q: %w", cfg.Name, err)
+	}
+	if err := cfg.validatePlayability(); err != nil {
 		return nil, nil, fmt.Errorf("city %q: %w", cfg.Name, err)
 	}
 	city, err := CityFromConfig(cfg)
@@ -667,8 +764,23 @@ func ValidateCityConfig(cfg *CityConfig) error {
 	if err := cfg.validateRewardCoverage(); err != nil {
 		return err
 	}
+	if err := cfg.validatePlayability(); err != nil {
+		return err
+	}
 	_, err := CityFromConfig(cfg)
 	return err
+}
+
+// validatePlayability is the startup/publish half of acceptance: a city that
+// decodes, validates and prices its rewards may still be unwinnable. Drafts
+// skip this so an author can save a half-built map; publishing or simulating it
+// must pass. Kept separate from cfg.validate because DecodeCityConfig and the
+// draft validator both call that.
+func (cfg *CityConfig) validatePlayability() error {
+	if problems := cfg.depotAccessProblems(); len(problems) > 0 {
+		return fmt.Errorf("city cannot be played:\n  - %s", strings.Join(problems, "\n  - "))
+	}
+	return nil
 }
 
 // applyInitialHiding hides every tile that belongs to a hidden district.

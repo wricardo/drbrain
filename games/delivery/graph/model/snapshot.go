@@ -28,6 +28,10 @@ type Snapshot struct {
 	StartingMoney int
 
 	Tick int
+	// Seq counts state changes, not ticks: a queued move or a purchase bumps it
+	// without moving the clock. Clients drop frames with seq <= the highest they
+	// have rendered.
+	Seq int
 	// Clock multiplier: 0 paused, 1/2/4 running.
 	Speed  int
 	Paused bool
@@ -48,7 +52,8 @@ type Snapshot struct {
 	InterestDueEstimate int
 	BankruptcyRisk      bool
 	Licenses            []License
-	Rules               []*DispatchRule
+	// TMPGEN
+	LicenseOffers []*LicenseOffer
 
 	City *CityView
 	// Customers includes every revealed relationship, even idle or churned.

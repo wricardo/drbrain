@@ -110,7 +110,7 @@ func TestChargerOfferedWhenItUnlocksAnOrder(t *testing.T) {
 		Battery: 3, MaxBattery: 24, Capacity: 4, FreeBoxes: 4,
 	}}
 	s.OpenOrders = []Order{{
-		ID: "ord_1", Quantity: 1, KitchenID: "k1", CustomerID: "c1",
+		ID: "ord_1", Quantity: 1, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"},
 		State: "PENDING", TicksLeft: 100, Reward: 100, PayMultiplier: 1,
 	}}
 	an := analyze(s)

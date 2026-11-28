@@ -49,6 +49,12 @@ type GameService interface {
 	GetGameState(ctx context.Context, sessionID string) (*engine.GameState, error)
 	GetMoveHistory(ctx context.Context, sessionID string, opts HistoryOptions) (*HistoryResponse, error)
 
+	// Analytics
+	// ProgressHistory returns the stored per-move progress series for the
+	// requested sessions and metric. Without a configured progress store it
+	// returns no series rather than an error.
+	ProgressHistory(ctx context.Context, q ProgressQuery) ([]ProgressSeries, error)
+
 	// Map management
 	ListMaps(ctx context.Context) ([]*MapInfo, error)
 	LoadMap(ctx context.Context, mapName string) (*engine.GameConfig, error)

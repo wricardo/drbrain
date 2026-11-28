@@ -204,23 +204,26 @@ func TestVehicleAccessDeadlineDistanceRemainsClassAgnostic(t *testing.T) {
 	}
 }
 
-func TestVehicleAccessLegacyGate(t *testing.T) {
+func TestVehicleAccessGate(t *testing.T) {
 	w := tinyWorld(t)
-	if w.Unlocked(MechVehicleAccess) {
-		t.Fatal("unconfigured legacy city enabled vehicle access")
+	grant(w, MechVehicleAccess)
+	if !w.Unlocked(MechVehicleAccess) {
+		t.Fatal("fixture did not unlock vehicle access")
 	}
 	class := w.carClasses["scooter"]
 	class.LaneAccess = true
 	w.carClasses["scooter"] = class
-	if !w.Unlocked(MechVehicleAccess) {
-		t.Fatal("configured legacy city did not enable vehicle access")
-	}
 	car := w.Cars[0]
 	if !w.vehicleAccessRestricted(car, Position{3, 3}, LaneTile) {
-		t.Fatal("legacy gate did not enforce lane access for other classes")
+		t.Fatal("lane access rule did not apply to other classes")
 	}
 	car.Class.LaneAccess = true
 	if w.vehicleAccessRestricted(car, Position{3, 3}, LaneTile) {
-		t.Fatal("lane_access class denied in legacy city")
+		t.Fatal("lane_access class denied")
+	}
+	w.unlocked = map[Mechanic]bool{}
+	if w.vehicleAccessRestricted(car, Position{3, 3}, LaneTile) ||
+		w.vehicleAccessRestricted(w.Cars[0], Position{3, 3}, LaneTile) {
+		t.Fatal("locked vehicle access still restricted movement")
 	}
 }

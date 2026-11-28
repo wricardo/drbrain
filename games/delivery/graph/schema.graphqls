@@ -42,13 +42,41 @@ A purchased automation licence, separate from the city's tier licences.
 """
 enum License {
 	"""
-	Closure-aware route planning and automatic driving of assigned work.
+	Closure-aware route planning for one explicit destination (deliveryDriveTo).
 	"""
 	ROUTE_PLANNER
 	"""
-	Automatic order assignment through dispatcher rules.
+	Automatic driving of assigned pickups, deliveries and charging (auto-run).
+	Sold separately from, and independent of, the route planner.
 	"""
-	DISPATCHER
+	AUTOPILOT
+}
+"""
+One automation licence this city sells: its terms and whether it is owned.
+"""
+type LicenseOffer {
+	"""
+	Capability being sold. Pass it to deliveryBuyLicense.
+	"""
+	license: License!
+	"""
+	Dollars deliveryBuyLicense charges today for it.
+	"""
+	price: Int!
+	"""
+	Dollars billed each billing day while it is owned, before the pressure
+	cost multiplier. The total charged is economy.automationPerDay.
+	"""
+	perDay: Int!
+	"""
+	True once this session owns it; deliveryBuyLicense then fails with CONFLICT.
+	"""
+	owned: Boolean!
+	"""
+	Licence that must be bought first, or null when there is no prerequisite.
+	AUTOPILOT requires ROUTE_PLANNER.
+	"""
+	requires: License
 }
 """
 Order rule family. Kind selection and sizes are city-configured pressure curves.
@@ -127,7 +155,8 @@ type LeaderboardRow {
 	"""
 	accountName: String
 	"""
-	Original uint64 seed as an exact unsigned decimal string.
+	Seed label the run was created with, exactly as supplied — see
+	`deliveryCreateSession(seed:)`. Pass it back to re-read this board.
 	"""
 	seed: String!
 	"""
@@ -190,6 +219,14 @@ type SessionSummary {
 	On-time deliveries completed.
 	"""
 	deliveries: Int!
+	"""
+	Index of the last applied tier: the same number `session.tier` reports.
+	"""
+	tier: Int!
+	"""
+	Vehicles in the fleet, the number players compare when picking a save.
+	"""
+	carCount: Int!
 	"""
 	The run mode this session was created with.
 	"""
@@ -283,127 +320,65 @@ type SessionClaimResult {
 	status: ClaimStatus!
 }
 """
-Deterministic vehicle selection among eligible automatic cars.
-"""
-enum DispatchPick {
-	"""
-	Shortest current route to the pickup; ties use car ID.
-	"""
-	NEAREST
-	"""
-	Fewest carried and reserved boxes; ties use car ID.
-	"""
-	LEAST_LOADED
-	"""
-	Most current battery units; ties use car ID.
-	"""
-	MOST_BATTERY
-}
-"""
-Create or replace a dispatcher policy. Empty filters match everything.
-"""
-input RuleInput {
-	"""
-	Existing rule ID to edit; omit to create a new rule.
-	"""
-	id: ID
-	"""
-	Non-negative evaluation priority; lower comes first, then rule ID.
-	"""
-	priority: Int!
-	"""
-	Whether this rule participates in dispatch.
-	"""
-	enabled: Boolean!
-	"""
-	Allowed kinds; empty means every kind.
-	"""
-	kinds: [OrderKind!]!
-	"""
-	Allowed customer districts; empty means every district.
-	"""
-	districts: [String!]!
-	"""
-	Maximum order boxes; zero means unlimited.
-	"""
-	maxBoxes: Int!
-	"""
-	Minimum full on-time payment in dollars.
-	"""
-	minPay: Int!
-	"""
-	Allowed vehicle class names; empty means every class.
-	"""
-	classes: [String!]!
-	"""
-	Vehicle selection policy.
-	"""
-	pick: DispatchPick!
-	"""
-	Decline only when no allowed automatic car can feasibly serve the job.
-	"""
-	autoDecline: Boolean!
-}
-"""
-Saved dispatcher policy with counters for the current world month.
-"""
-type DispatchRule {
-	"""
-	Stable generated rule ID.
-	"""
-	id: ID!
-	"""
-	Evaluation priority; lower comes first, then rule ID.
-	"""
-	priority: Int!
-	"""
-	Whether this rule participates in dispatch.
-	"""
-	enabled: Boolean!
-	"""
-	Allowed kinds; empty means every kind.
-	"""
-	kinds: [OrderKind!]!
-	"""
-	Allowed districts; empty means every district.
-	"""
-	districts: [String!]!
-	"""
-	Maximum boxes; zero means unlimited.
-	"""
-	maxBoxes: Int!
-	"""
-	Minimum full on-time payment in dollars.
-	"""
-	minPay: Int!
-	"""
-	Allowed vehicle classes; empty means every class.
-	"""
-	classes: [String!]!
-	"""
-	Vehicle selection policy.
-	"""
-	pick: DispatchPick!
-	"""
-	Whether infeasible matching work is declined.
-	"""
-	autoDecline: Boolean!
-	"""
-	Successful assignments by this rule in the current month.
-	"""
-	assignedThisMonth: Int!
-	"""
-	Successful declines by this rule in the current month.
-	"""
-	declinedThisMonth: Int!
-}
-"""
 The full client view of a session at one tick.
 """
 type BuildQuote {
 	price: Int!
 	valid: Boolean!
 	reason: String!
+}
+"""
+What assigning one order to one car would earn and burn, without changing the game.
+Energy is the battery both legs (car to kitchen, kitchen to customer) burn for the car's
+class, priced at energyUnitPrice: the cheapest unit price any working depot or charger
+charges, because battery already in the car still has to be bought back.
+"""
+type AssignQuote {
+	"""
+	Whether assignOrder would accept it and this car's class can drive both legs.
+	"""
+	valid: Boolean!
+	"""
+	Why not, when valid is false; empty otherwise.
+	"""
+	reason: String!
+	"""
+	On-time settlement at the current district rate and kitchen contract, before tips.
+	A batch member is quoted alone.
+	"""
+	pay: Int!
+	"""
+	Tiles from the car to the kitchen.
+	"""
+	deadheadTiles: Int!
+	"""
+	Tiles from the kitchen to the customer.
+	"""
+	routeTiles: Int!
+	"""
+	Battery units both legs burn for this car's class (step cost, ground, storms).
+	"""
+	energy: Int!
+	"""
+	Cheapest dollars per battery unit at a working depot or charger.
+	"""
+	energyUnitPrice: Float!
+	"""
+	ceil(energy × energyUnitPrice).
+	"""
+	energyCost: Int!
+	"""
+	pay − energyCost. Wages and maintenance are billed daily and are not included.
+	"""
+	margin: Int!
+	"""
+	The car's battery after both legs if it does not charge; negative means it must.
+	"""
+	batteryAfter: Int!
+	"""
+	The deadline this assignment would set (the first assignment re-quotes it).
+	"""
+	deadlineTick: Int!
 }
 type Position {
 	x: Int!
@@ -435,6 +410,12 @@ type Disruption {
 	tiles: [Position!]!
 	district: String!
 	kitchenID: String!
+	"""
+	The struck kitchen as an object: label it with `kitchen.name` instead of
+	printing the id, and read `kitchen.x`/`kitchen.y` to draw the strike on the
+	map. Null for every kind that does not target a kitchen.
+	"""
+	kitchen: PointView
 }
 type ContractOffer {
 	id: String!
@@ -445,6 +426,11 @@ type ContractOffer {
 	offerUntilTick: Int!
 	district: String!
 	kitchenID: String!
+	"""
+	The exclusive kitchen this offer names, or null. Label a
+	`kitchen_exclusive` offer with `kitchen.name` rather than its id.
+	"""
+	kitchen: PointView
 	target: Int!
 	minOnTimeRate: Float!
 	bonus: Int!
@@ -460,6 +446,10 @@ type Contract {
 	offerUntilTick: Int!
 	district: String!
 	kitchenID: String!
+	"""
+	The exclusive kitchen this contract names, or null.
+	"""
+	kitchen: PointView
 	target: Int!
 	minOnTimeRate: Float!
 	bonus: Int!
@@ -489,7 +479,6 @@ type InfrastructurePrices {
 	chargingHub: Int!
 }
 type InfrastructureLimits {
-	chargers: Int!
 	hubLevels: Int!
 }
 type Snapshot {
@@ -514,7 +503,9 @@ type Snapshot {
 	"""
 	displayName: String!
 	"""
-	Exact unsigned 64-bit world seed as a decimal string.
+	Seed label this session was created with, returned verbatim so the run can
+	be replayed with `deliveryCreateSession(seed:)`. Numeric for a numeric seed;
+	any text otherwise. Always non-empty.
 	"""
 	seed: String!
 	"""
@@ -525,6 +516,16 @@ type Snapshot {
 	World tick, monotonically increasing.
 	"""
 	tick: Int!
+	"""
+	State-change counter, independent of `tick`. It increments on every change to
+	the session, including the ones that leave the clock alone — a queued move, a
+	purchase, a rename — so several distinct snapshots can share one tick. A
+	client keeps the highest `seq` it has rendered and drops any frame with
+	`seq <= last seen`: that orders same-tick frames on one stream and rejects a
+	stale frame after a reconnect. It is persisted, so reloading a save with
+	`evictSession` continues the numbering instead of restarting it.
+	"""
+	seq: Int!
 	"""
 	Clock multiplier: 0 paused, 1/2/4 running.
 	"""
@@ -577,9 +578,11 @@ type Snapshot {
 	"""
 	licenses: [License!]!
 	"""
-	Saved dispatcher policies in evaluation order with current-month counters.
+	Every automation licence this city sells, in purchase order (route planner
+	first), with its price, daily fee, prerequisite and owned flag. Empty when
+	the city prices no automation, so a price can be checked before spending.
 	"""
-	rules: [DispatchRule!]!
+	licenseOffers: [LicenseOffer!]!
 	"""
 	Wall-clock length of one tick at 1x, from the city config.
 	"""
@@ -660,15 +663,21 @@ type Snapshot {
 	pressure: Float!
 	"""
 	The progression ladder in order, including the next generated tier when
-	procedural growth is enabled. The player pulls the next tier by buying its
-	licence (deliveryBuyTier); the council applies it for a fee if the player stalls.
+	procedural growth is enabled. Each tier applies itself for free the first
+	tick its requirements are met.
 	"""
 	tiers: [TierView!]!
 	"""
 	The retained event feed, oldest first. Bounded by the city's max_events; see
 	eventCapacity and the events query for the truncation flag.
+	
+	With no arguments this is the whole retained ring, which is what a replay or
+	an audit wants. A live client should narrow it: `sinceTick` keeps events at
+	or after that tick (inclusive, matching the events query) and `limit` keeps
+	the newest N. Selecting the whole ring on every frame is what a stream
+	cannot afford — the ring never shrinks, so the payload grows with the run.
 	"""
-	events: [EventView!]!
+	events(sinceTick: Int, limit: Int): [EventView!]!
 	"""
 	How many events the retained feed can hold. A poller that asks for events
 	older than the oldest retained row has lost those events, and only the
@@ -954,6 +963,10 @@ type ChargingView {
 	Default dollars for one full tick at a standalone charger. Zero is free.
 	"""
 	chargerPricePerTick: Int!
+	"""
+	Dollars for one full tick at a depot, billed by energy delivered. Zero is free.
+	"""
+	depotPricePerTick: Int!
 }
 """
 The outcome of validateCity: valid means the JSON parses into a city; publishable means the
@@ -1025,6 +1038,10 @@ type CarCostView {
 	"""
 	carId: ID!
 	"""
+	Display name of that car, so a cost table does not have to join the fleet.
+	"""
+	name: String!
+	"""
 	Daily wage quote, including the parked share and pressure multiplier.
 	"""
 	wagePerDay: Int!
@@ -1092,6 +1109,13 @@ type PointView {
 	Automatic return tick while churned; null otherwise. Reads never advance returns.
 	"""
 	churnedUntil: Int
+	"""
+	Customer's district name, or "core" outside authored rectangles. Null for
+	places that are not customers (kitchens, depots, chargers), which belong to
+	no district and must not claim "core" — the same rule that keeps kitchen
+	`queueLength` null rather than 0.
+	"""
+	district: String
 }
 """
 One vehicle in the fleet: position, charge, hold and what it is doing.
@@ -1146,6 +1170,13 @@ type CarView {
 	"""
 	cargo: [ID!]!
 	"""
+	The orders those ids name, resolved against the same snapshot: state, pay,
+	deadline and both endpoints. Empty on a `carView` window, which carries
+	`nearbyOrders` instead of each car's cargo, so a client that needs the full
+	detail of what a car holds should read the session snapshot.
+	"""
+	cargoOrders: [OrderView!]!
+	"""
 	Coarse status shown by the UI.
 	"""
 	state: CarState!
@@ -1188,6 +1219,12 @@ type CarView {
 	a car that cost nothing.
 	"""
 	resaleValue: Int!
+	"""
+	Battery spent per road step by this class, before the city's ground surcharge.
+	Read it here rather than joining `carClasses` by `className`: it is a property
+	of the car, and an assignment quote needs it for every candidate.
+	"""
+	stepCost: Int!
 }
 """
 What a car is doing right now.
@@ -1202,8 +1239,8 @@ enum CarState {
 	"""
 	CARRYING
 	"""
-	On a depot or charger with battery below full. Depot charging is free;
-	standalone chargers bill per tick.
+	On a depot or charger with battery below full. Charging bills by the energy
+	delivered at the depot or charger price (zero is free).
 	"""
 	CHARGING
 	"""
@@ -1308,21 +1345,19 @@ type OrderView {
 	"""
 	quantity: Int!
 	"""
-	Kitchen that supplies it.
+	Pickup site: the kitchen that supplies it, with its position and menu
+	pressure. Read `kitchen.x`/`kitchen.y` to route; unlike `city.kitchens` it is
+	always populated, so an order never needs a second lookup to find where it
+	starts.
 	"""
-	kitchenId: ID!
+	kitchen: PointView!
 	"""
-	Kitchen display name.
+	Dropoff site: the customer that placed it, with its position and
+	relationship. Read `customer.x`/`customer.y` to route and `customer.name`
+	to label; unlike `city.customers` it is always populated, so an order never
+	needs a second lookup to find where it goes.
 	"""
-	kitchenName: String!
-	"""
-	Customer that placed it.
-	"""
-	customerId: ID!
-	"""
-	Customer display name.
-	"""
-	customerName: String!
+	customer: PointView!
 	"""
 	Customer's district name, or "core" outside authored rectangles.
 	"""
@@ -1341,6 +1376,12 @@ type OrderView {
 	The car holding or holding-to-be. Kept after DONE, so read it as history once state is terminal.
 	"""
 	assignedCar: ID
+	"""
+	The assigned car as an object: name, hold and position, without a second
+	lookup into `cars`. Null while no car is assigned, and null once a finished
+	order's car has left the fleet — `assignedCar` remains the id that outlives it.
+	"""
+	car: CarView
 	"""
 	Tick the customer raised the order.
 	"""
@@ -2086,6 +2127,29 @@ type ValueSeries {
 	points: [ValuePoint!]!
 }
 """
+One session's per-tick fleet census for one car class.
+"""
+type FleetSeries {
+	"""
+	Session the series belongs to.
+	"""
+	sessionId: ID!
+	"""
+	City the session was created from.
+	"""
+	cityId: ID!
+	"""
+	Catalogue class key ("scooter", "van", …), or the empty string for the
+	whole-fleet total.
+	"""
+	carClass: String!
+	"""
+	Car count at each sampled tick, oldest first. A class that did not exist at
+	a tick has no point there rather than a zero: it was never owned.
+	"""
+	points: [ValuePoint!]!
+}
+"""
 Operational series available from metricHistory: cumulative counters, balances,
 and per-tick order-state levels.
 """
@@ -2137,6 +2201,22 @@ enum AnalyticsMetric {
 	"""
 	OPERATIONS_SPEND
 	"""
+	Driver wages paid alone, as a positive spend magnitude. A breakdown of
+	OPERATIONS_SPEND, which also carries maintenance, rent, automation,
+	interest and legacy upkeep.
+	"""
+	WAGE_SPEND
+	"""
+	Vehicle maintenance paid alone, as a positive spend magnitude. A breakdown
+	of OPERATIONS_SPEND.
+	"""
+	MAINTENANCE_SPEND
+	"""
+	Property rent paid alone, as a positive spend magnitude. A breakdown of
+	OPERATIONS_SPEND.
+	"""
+	RENT_SPEND
+	"""
 	Charging fees paid, as a positive spend magnitude.
 	"""
 	CHARGING_SPEND
@@ -2187,10 +2267,6 @@ type TierView {
 	"""
 	description: String!
 	"""
-	Dollars deliveryBuyTier charges.
-	"""
-	licensePrice: Int!
-	"""
 	True once the tier has applied.
 	"""
 	applied: Boolean!
@@ -2199,23 +2275,15 @@ type TierView {
 	"""
 	appliedTick: Int!
 	"""
-	True when the council applied the tier rather than the player.
-	"""
-	forced: Boolean!
-	"""
 	True when this is the next authored or procedural tier and its requirements
-	are met. Affordability is separate: include available credit when enabled.
+	are met. A tier applies itself for free on the next tick, so this is a
+	preview of what is about to happen rather than something to buy.
 	"""
 	eligible: Boolean!
 	"""
-	Plain-words reasons the tier cannot be bought yet; empty when it can.
+	Plain-words requirements still outstanding; empty when they are met.
 	"""
 	unmet: [String!]!
-	"""
-	Tick at which the council applies the tier anyway; null when its clock is
-	not running (not the next tier, not eligible, or the tier is never forced).
-	"""
-	councilDueTick: Int
 	"""
 	Mechanics the tier unlocks.
 	"""
@@ -2249,51 +2317,6 @@ type EventView {
 	Row of the event, 0 when it has no position.
 	"""
 	y: Int!
-}
-"""
-A stretch of street closed for works.
-"""
-type ClosureView {
-	"""
-	Closure id, used by events and the UI.
-	"""
-	id: ID!
-	"""
-	Why the street is closed, e.g. "street works".
-	"""
-	reason: String!
-	"""
-	Tick the closure begins.
-	"""
-	startTick: Int!
-	"""
-	Tick the closure ends (reopens at this tick).
-	"""
-	endTick: Int!
-	"""
-	Ticks until it reopens; negative when it has already ended.
-	"""
-	ticksLeft: Int!
-	"""
-	The closed tiles, so a client can draw them without guessing.
-	"""
-	tiles: [PointView!]!
-	"""
-	Bounding box of the closed tiles, for camera moves.
-	"""
-	minX: Int!
-	"""
-	Top row of the closure.
-	"""
-	minY: Int!
-	"""
-	Rightmost column of the closure.
-	"""
-	maxX: Int!
-	"""
-	Bottom row of the closure.
-	"""
-	maxY: Int!
 }
 """
 Administrative operations that bypass ownership checks. This object can only be
@@ -2357,6 +2380,12 @@ Delivery reads: cities, saves, live snapshots, event deltas and money history.
 Reads are public; mutations are creator-only.
 """
 type Query {
+	"""
+	Price assigning orderId to carId: on-time pay, the energy both legs burn and its cost,
+	the margin and the deadline it would set. Read-only; refusals are valid=false with the
+	reason, unknown ids are NOT_FOUND.
+	"""
+	assignQuote(id: ID!, orderId: ID!, carId: ID!): AssignQuote!
 	buildQuote(id: ID!, kind: BuildKind!, x: Int!, y: Int!): BuildQuote!
 	"""
 	Liveness probe.
@@ -2429,9 +2458,10 @@ type Query {
 		mode: Mode = STANDARD
 
 		"""
-		Optional exact seed, transported as a signed 64-bit bit pattern.
+		Optional exact-seed filter: the same label a row's `seed` reports, so
+		`seed: row.seed` re-reads that board. Omitted matches every seed.
 		"""
-		seed: Int
+		seed: String
 
 		"""
 		Include only retired or bankrupt runs; defaults to true.
@@ -2451,6 +2481,15 @@ type Query {
 	the same window and downsampling contract.
 	"""
 	metricHistory(metric: AnalyticsMetric!, ids: [ID!], cityId: ID, fromTick: Int, toTick: Int, maxPoints: Int = 500): [ValueSeries!]!
+	"""
+	Per-tick fleet census: one series for the whole fleet (carClass "") and one
+	per car class that existed, read from the per-tick log the tick hook writes.
+	Counts are levels, so the same window and downsampling contract applies, but
+	they are never summed across sessions and a class with no cars at a tick has
+	no point there. There is no backfill: a session recorded before the census
+	existed starts at its first recorded tick after it.
+	"""
+	fleetHistory(ids: [ID!], cityId: ID, fromTick: Int, toTick: Int, maxPoints: Int = 500): [FleetSeries!]!
 	"""
 	Wall-clock seconds from each selected session's first recorded tick to the
 	sampled tick, for the timing chart. Points come from the per-tick log: a
@@ -2530,23 +2569,32 @@ type Mutation {
 	change later. displayName names the save up front, exactly as deliveryRenameSession would, so
 	one mutation is enough; blank or omitted leaves it unnamed (views fall back to the city name).
 	The response carries the secret ownerToken, needed to change the session later, so keep it.
+	
+	`seed` is the seed label — any text, e.g. "7" or "euaeuaeu" — and it is
+	returned verbatim by `session.seed`, so "create, read the seed, replay it"
+	round-trips exactly. Numeric labels keep their numeric meaning, so an existing
+	numeric seed reproduces the same world it always did. Blank is INVALID_ARGUMENT.
 	"""
-	createSession(id: ID, seed: Int, cityId: ID, mode: Mode = STANDARD, displayName: String): CreateSessionResult!
+	createSession(id: ID, seed: String, cityId: ID, mode: Mode = STANDARD, displayName: String): CreateSessionResult!
 	"""
-	Queue one step for one car by appending it to that car's movement queue.
+	Queue a route for one car: append `directions` to that car's movement queue,
+	in order.
 	Does NOT advance the clock: queued steps run one per tick, in order, so a
-	client can preload a route for the running clock. A rejected step (wall,
-	battery, closure, traffic) is spent, not retried. At most 64 steps may be
-	queued per car; the overflow is LIMIT_REACHED. Only the session's
+	client can preload a route for the running clock. Pass one direction for a
+	single step, or a whole path in one call instead of one mutation per tile. A
+	rejected step (wall, battery, closure, traffic) is spent, not retried. At most
+	64 steps may be queued per car, counting the route and any steps already
+	queued; the overflow is LIMIT_REACHED and queues nothing, so a route is
+	all-or-nothing. Only the session's
 	creator may change it: pass the ownerToken from createSession, or be signed in
 	to the account that owns the session (FORBIDDEN otherwise). Sessions created
 	before owner tokens stay open.
 	
-	Returns that car only, with the step appended to `queuedMoves`. Position and
+	Returns that car only, with the steps appended to `queuedMoves`. Position and
 	battery are unchanged until the clock ticks, and `lastReject` still reports
 	the previous tick's move, not this call. Read the world with `session`.
 	"""
-	moveCar(id: ID!, carId: ID!, direction: Direction!, ownerToken: String): CarView!
+	moveCar(id: ID!, carId: ID!, directions: [Direction!]!, ownerToken: String): CarView!
 	"""
 	Drop a car's entire movement queue, including the step for the next tick.
 	Use it to replan: a preloaded route must not keep steering after traffic or
@@ -2560,7 +2608,12 @@ type Mutation {
 	count from the tick when the call starts, at most 1000). The clock must be
 	running: a paused session never advances, so the call fails with
 	INVALID_ARGUMENT instead of hanging, and pausing while it waits ends it the
-	same way. Creator-only, as moveCar.
+	same way. The whole wait must fit in one minute of wall clock at the clock's
+	current speed (about 100 ticks at 1x on a 600 ms tick, 400 at 4x), so a long
+	stretch is several calls rather than one. Creator-only, as moveCar. `events`
+	covers the window the call waited through — from the tick it started on to
+	the one it reached — so a polling loop pays only for what changed. The events
+	query carries older history.
 	"""
 	waitUntil(id: ID!, tick: Int, ticks: Int, ownerToken: String): Snapshot!
 	"""
@@ -2570,7 +2623,11 @@ type Mutation {
 	"""
 	Point an order at a car. Only the first assignment re-quotes its deadline from
 	that car's position; later assignments keep the deadline, so re-assigning
-	cannot outrun expiry. Creator-only, as moveCar.
+	cannot outrun expiry. With the autopilot licence owned, the first
+	assignment to a car that is not already in auto-run enables auto-run and plans
+	the pickup, so assigning is the whole instruction; a car already driving its
+	assigned work is not interrupted. Without the licence the car stays manual.
+	Creator-only, as moveCar.
 	"""
 	assignOrder(id: ID!, orderId: ID!, carId: ID!, ownerToken: String): Snapshot!
 	"""
@@ -2649,7 +2706,7 @@ type Mutation {
 	"""
 	Buy a vehicle at a depot. Creator-only, as moveCar.
 	"""
-	buyCar(id: ID!, className: String!, depotId: String! = "d_main", ownerToken: String): Snapshot!
+	buyCar(id: ID!, className: String!, depotId: ID! = "d_main", ownerToken: String): Snapshot!
 	build(id: ID!, kind: BuildKind!, x: Int!, y: Int!, ownerToken: String): Snapshot!
 	acceptContract(id: ID!, offerID: ID!, ownerToken: String): Snapshot!
 	"""
@@ -2658,12 +2715,6 @@ type Mutation {
 	assigned, so an order can never be orphaned. Creator-only, as moveCar.
 	"""
 	sellCar(id: ID!, carId: ID!, ownerToken: String): Snapshot!
-	"""
-	Buy the next tier's licence and apply the tier. Refused unless the tier is
-	eligible (see Delivery_TierView.unmet) and affordable. Creator-only, as
-	moveCar.
-	"""
-	buyTier(id: ID!, ownerToken: String): Snapshot!
 	"""
 	Buy an unlocked automation licence. A one-time licence price is charged now;
 	daily automation fees are billed while owned. Creator-only; CONFLICT when
@@ -2686,66 +2737,8 @@ type Mutation {
 		ownerToken: String
 	): Snapshot!
 	"""
-	Create or edit a first-match dispatcher rule. Requires the dispatcher licence;
-	bad filters or values return INVALID_ARGUMENT, a full rule list LIMIT_REACHED.
-	"""
-	upsertRule(
-		"""
-		Session to change.
-		"""
-		id: ID!
-
-		"""
-		Complete policy; omit its ID when creating.
-		"""
-		rule: RuleInput!
-
-		"""
-		Creator credential; omitted only for the signed-in session owner.
-		"""
-		ownerToken: String
-	): Snapshot!
-	"""
-	Remove an existing dispatcher policy. Requires the dispatcher licence.
-	"""
-	deleteRule(
-		"""
-		Session to change.
-		"""
-		id: ID!
-
-		"""
-		Existing policy to delete.
-		"""
-		ruleId: ID!
-
-		"""
-		Creator credential; omitted only for the signed-in session owner.
-		"""
-		ownerToken: String
-	): Snapshot!
-	"""
-	Replace evaluation priorities with this complete permutation of rule IDs.
-	"""
-	reorderRules(
-		"""
-		Session to change.
-		"""
-		id: ID!
-
-		"""
-		Every existing rule ID exactly once, in the desired order.
-		"""
-		ids: [ID!]!
-
-		"""
-		Creator credential; omitted only for the signed-in session owner.
-		"""
-		ownerToken: String
-	): Snapshot!
-	"""
 	Replace a car's destinations with one target and plan immediately. Requires
-	the route-planner licence. Planning respects current closures, not traffic
+	the route-planner licence (not the autopilot). Planning respects current closures, not traffic
 	or forecast disruptions; movement still happens only on ticks.
 	"""
 	driveTo(
@@ -2776,7 +2769,7 @@ type Mutation {
 	): Snapshot!
 	"""
 	Enable or disable automatic driving for assigned pickups, deliveries and
-	charging. Requires the route-planner licence. It does not assign orders.
+	charging. Requires the autopilot licence. It does not assign orders.
 	"""
 	setAutoRun(
 		"""

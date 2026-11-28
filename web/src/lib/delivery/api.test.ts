@@ -48,19 +48,25 @@ describe('delivery api owner tokens', () => {
 		expect(snap.id).toBe('s1');
 		expect(calls[0].query).toContain('deliveryCreateSession(id: $id, seed: $seed, cityId: $cityId, mode: $mode, displayName: $displayName)');
 		expect(calls[0].query).toContain('ownerToken');
-		expect(calls[0].variables).toMatchObject({ cityId: 'alpha', mode: 'STANDARD' });
+		expect(calls[0].variables).toMatchObject({ cityId: 'alpha', mode: 'STANDARD', seed: null });
 		expect(ownerTokenFor('s1')).toBe('tok-1');
 	});
-	it('embeds string seeds as exact signed numeric literals, never JSON numbers', async () => {
+	it('sends a seed label verbatim, text or numeric', async () => {
 		mockFetch({ deliveryCreateSession: { session: { id: 'exact', cars: [] }, ownerToken: 'token' } }, true);
+		await api.createSession(undefined, 'euaeuaeu', 'city');
+		expect(calls[0].variables).toMatchObject({ seed: 'euaeuaeu' });
 		await api.createSession(undefined, '18446744073709551615', 'city');
-		expect(calls[0].query).toContain('seed: -1,');
-		expect(calls[0].variables).not.toHaveProperty('seed');
+		expect(calls[1].variables).toMatchObject({ seed: '18446744073709551615' });
 		expect(() => parse(calls[0].query)).not.toThrow();
 	});
-	it('rejects invalid string seeds before sending an operation', async () => {
+	it('accepts a numeric seed for convenience and stringifies it exactly', async () => {
+		mockFetch({ deliveryCreateSession: { session: { id: 'n', cars: [] }, ownerToken: 't' } }, true);
+		await api.createSession(undefined, 7, 'city');
+		expect(calls[0].variables).toMatchObject({ seed: '7' });
+	});
+	it('rejects a blank seed before sending an operation', async () => {
 		mockFetch({}, true);
-		await expect(api.createSession(undefined, '1) { invalid }')).rejects.toThrow();
+		await expect(api.createSession(undefined, '   ', 'city')).rejects.toThrow();
 		expect(calls).toHaveLength(0);
 	});
 	it('sends automation commands as flat owner-authorized mutations', async () => {
@@ -69,9 +75,9 @@ describe('delivery api owner tokens', () => {
 		await api.driveTo('s1', 'car', 2, 3);
 		expect(calls[0].query).toContain('deliveryDriveTo(id: $id');
 		expect(calls[0].variables).toEqual({ id: 's1', carId: 'car', x: 2, y: 3, ownerToken: 'token' });
-		mockFetch({ deliveryReorderRules: { id: 's1' } }, true);
-		await api.reorderRules('s1', ['second', 'first']);
-		expect(calls[0].variables).toEqual({ id: 's1', ids: ['second', 'first'], ownerToken: 'token' });
+		mockFetch({ deliveryCancelDrive: { id: 's1' } }, true);
+		await api.cancelDrive('s1', 'car');
+		expect(calls[0].variables).toEqual({ id: 's1', carId: 'car', ownerToken: 'token' });
 	});
 
 	it('a gated mutation sends the stored ownerToken', async () => {
@@ -213,15 +219,6 @@ describe('delivery city api', () => {
 		expect(calls[1].variables).toEqual({ id: 'alpha' });
 	});
 
-	it('buys the next tier with the owner token', async () => {
-		mockFetch({ deliveryBuyTier: { id: 'alpha', tier: 1, tiers: [] } }, true);
-		const snap = await api.buyTier('alpha');
-		expect(snap.tier).toBe(1);
-		expect(calls[0].query).toContain('deliveryBuyTier(id: $id, ownerToken: $ownerToken)');
-		expect(calls[0].query).toContain('tiers { id index title');
-		expect(calls[0].variables).toMatchObject({ id: 'alpha' });
-	});
-
 	it('fetches the raw config document', async () => {
 		mockFetch({ cityConfig: '{"name":"Alpha","width":5}' });
 		expect(await api.cityConfig('alpha')).toBe('{"name":"Alpha","width":5}');
@@ -298,6 +295,9 @@ describe('delivery analytics metrics', () => {
 			deliveryIncome: [],
 			orderFines: [],
 			operationsSpend: [{ sessionId: 's1', cityId: 'city', points: [{ tick: 120, value: 17 }] }],
+			wageSpend: [],
+			maintenanceSpend: [],
+			rentSpend: [],
 			chargingSpend: [],
 			towSpend: []
 		});
@@ -329,31 +329,30 @@ describe('delivery analytics metrics', () => {
 });
 
 describe('delivery leaderboard transport', () => {
-	it.each([
-		['0', '0'], ['9007199254740993', '9007199254740993'],
-		['9223372036854775808', '-9223372036854775808'], ['18446744073709551615', '-1']
-	])('sends seed %s as a signed integer literal without JSON rounding', async (seed, literal) => {
-		const row = { rank: 1, sessionId: 'run', displayName: 'Run', accountName: null, seed, tier: 3, score: 3000, endReason: 'retired', endTick: 10, createdAt: '2026-11-26T00:00:00Z' };
-		mockFetch({ leaderboard: [row] });
-		expect(await api.leaderboard({ cityId: 'city', mode: 'STANDARD', seed, finishedOnly: true, limit: 200 })).toEqual([row]);
-		expect(calls[0].query).toContain(`seed: ${literal},`);
-		expect(calls[0].variables).toEqual({ cityId: 'city', mode: 'STANDARD', finishedOnly: true, limit: 100 });
-		expect(() => parse(calls[0].query)).not.toThrow();
-		expect(selectedFields(calls[0].query, 'delivery', 'leaderboard')).toEqual([
-			'rank', 'sessionId', 'displayName', 'accountName', 'seed', 'tier', 'score', 'endReason', 'endTick', 'createdAt'
-		]);
-	});
+	it.each(['0', '9007199254740993', '9223372036854775808', '18446744073709551615'])(
+		'sends seed %s as an exact decimal string variable', async (seed) => {
+			const row = { rank: 1, sessionId: 'run', displayName: 'Run', accountName: null, seed, tier: 3, score: 3000, endReason: 'retired', endTick: 10, createdAt: '2026-11-26T00:00:00Z' };
+			mockFetch({ leaderboard: [row] });
+			expect(await api.leaderboard({ cityId: 'city', mode: 'STANDARD', seed, finishedOnly: true, limit: 200 })).toEqual([row]);
+			// No signed reinterpretation and no literal: the seed is a String variable.
+			expect(calls[0].query).toContain('seed: $seed');
+			expect(calls[0].variables).toEqual({ cityId: 'city', mode: 'STANDARD', seed, finishedOnly: true, limit: 100 });
+			expect(() => parse(calls[0].query)).not.toThrow();
+			expect(selectedFields(calls[0].query, 'delivery', 'leaderboard')).toEqual([
+				'rank', 'sessionId', 'displayName', 'accountName', 'seed', 'tier', 'score', 'endReason', 'endTick', 'createdAt'
+			]);
+		});
 	it('sends all-seed and unfinished filters explicitly', async () => {
 		mockFetch({ leaderboard: [] });
 		await api.leaderboard({ cityId: 'city', mode: 'RELAXED', seed: '', finishedOnly: false, limit: 20 });
-		expect(calls[0].query).toContain('seed: null,');
-		expect(calls[0].variables).toMatchObject({ mode: 'RELAXED', finishedOnly: false });
+		expect(calls[0].variables).toMatchObject({ seed: null, mode: 'RELAXED', finishedOnly: false });
 	});
-	it('rejects overflow and injection before making a request', async () => {
+	it('sends any seed label as a variable, so punctuation cannot reach the document', async () => {
 		mockFetch({ leaderboard: [] });
-		for (const seed of ['18446744073709551616', '-1', '1) { injected }']) {
-			await expect(api.leaderboard({ cityId: 'city', mode: 'STANDARD', seed, finishedOnly: true, limit: 20 })).rejects.toThrow();
-		}
-		expect(calls).toHaveLength(0);
+		const seed = '1) { injected }';
+		await api.leaderboard({ cityId: 'city', mode: 'STANDARD', seed, finishedOnly: true, limit: 20 });
+		// A variable is not parsed as GraphQL text, so arbitrary labels are safe.
+		expect(calls[0].variables).toMatchObject({ seed });
+		expect(calls[0].query).not.toContain('injected');
 	});
 });

@@ -12,6 +12,7 @@
 	import ConnectionBadge from '@drbrain/ui/components/ConnectionBadge.svelte';
 	import type { ConnectionState } from '@drbrain/ui/session';
 	import ResultModal from '$lib/tesla/components/ResultModal.svelte';
+	import ProgressPanel from '$lib/tesla/components/ProgressPanel.svelte';
 	import ShortcutsDialog from '@drbrain/ui/components/ShortcutsDialog.svelte';
 
 	const GAME_STATE_QUERY = `
@@ -1059,7 +1060,7 @@ ${gameState?.fogEnabled
 				</div>
 			{/if}
 
-			<!-- 5. play with an AI -->
+			<!-- 6. play with an AI -->
 			<AiPromptCard prompt={llmPrompt} blurb={`Copy the prompt into an AI chat to let it drive session ${sessionId}.`} tone="tesla" />
 
 			{#if gameState?.fogEnabled}
@@ -1112,6 +1113,23 @@ ${gameState?.fogEnabled
 			{/if}
 		</aside>
 	</div>
+
+	<!-- Progress by move: full width under the board and controls, like the
+	     delivery play screen's analytics, so the charts are wide enough to
+	     read a long run instead of squeezed into the sidebar. -->
+	<section id="run-progress" class="mt-4 xl:mt-6 bg-white rounded-2xl border border-[#e8e8e8] shadow-sm p-4 sm:p-6" aria-labelledby="run-progress-title">
+		<div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+			<div>
+				<h2 id="run-progress-title" class="text-lg font-light text-[#171a20]">Progress by move</h2>
+				<p class="mt-0.5 text-sm text-gray-500">
+					The run's total move count is its timeline: every attempt counts, and a reset restarts the
+					attempt without restarting the numbering.
+				</p>
+			</div>
+			<a href="/tesla/analytics?sessions={sessionId}" class="text-sm text-gray-600 hover:text-gray-900 hover:underline">Compare with other runs →</a>
+		</div>
+		<ProgressPanel {sessionId} moves={gameState?.totalMoves ?? 0} resets={gameState?.resetCount ?? 0} />
+	</section>
 </div>
 
 {#if showResult && gameState}

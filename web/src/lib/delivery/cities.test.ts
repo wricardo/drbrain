@@ -99,7 +99,7 @@ describe('city JSON helpers', () => {
 		expect(cfg.width).toBe(5);
 		expect(cfg.height).toBe(5);
 		expect((cfg.depots as unknown[]).length).toBe(1);
-		expect(cfg.infrastructure).toMatchObject({ enabled: false, prices: { charger: 150 }, limits: { chargers: 6, hub_levels: 3 } });
+		expect(cfg.infrastructure).toMatchObject({ enabled: false, prices: { charger: 150 }, limits: { hub_levels: 3 } });
 		expect(cfg.charging).toEqual({ depot_rate: 6, charger_rate: 2, charger_price_per_tick: 1 });
 		expect(cfg.schema_version).toBe(11);
 		expect(cfg.order_kinds).toMatchObject({ standard: { min_size: 1, max_size: 3, deadline_mult: 1, pay_mult: 1 } });
@@ -122,14 +122,15 @@ describe('cityConfigFromView', () => {
 		ownerless: false,
 		rows: ['.....', '..K..', '..D..', '..H..', 'h....'],
 		hiddenTiles: 0,
-		kitchens: [{ id: 'k1', name: 'Kitchen', x: 2, y: 1, chargeSlots: 0, queueLength: null, slots: null, satisfaction: null, churned: false, churnedUntil: null }],
-		customers: [{ id: 'c1', name: 'Customer', x: 2, y: 3, chargeSlots: 0, queueLength: null, slots: null, satisfaction: null, churned: false, churnedUntil: null }],
-		depots: [{ id: 'home', name: '', x: 2, y: 2, chargeSlots: 0, queueLength: null, slots: null, satisfaction: null, churned: false, churnedUntil: null }],
+		kitchens: [{ id: 'k1', name: 'Kitchen', x: 2, y: 1, chargeSlots: 0, queueLength: null, slots: null, satisfaction: null, churned: false, churnedUntil: null, district: null }],
+		customers: [{ id: 'c1', name: 'Customer', x: 2, y: 3, chargeSlots: 0, queueLength: null, slots: null, satisfaction: null, churned: false, churnedUntil: null, district: null }],
+		depots: [{ id: 'home', name: '', x: 2, y: 2, chargeSlots: 0, queueLength: null, slots: null, satisfaction: null, churned: false, churnedUntil: null, district: null }],
 		chargers: [],
 		charging: {
 			depotRate: 6,
 			chargerRate: 2,
-			chargerPricePerTick: 1
+			chargerPricePerTick: 1,
+			depotPricePerTick: 2
 		}
 	};
 
@@ -152,7 +153,8 @@ describe('cityConfigFromView', () => {
 		expect(cfg.charging).toEqual({
 			depot_rate: 6,
 			charger_rate: 2,
-			charger_price_per_tick: 1
+			charger_price_per_tick: 1,
+			depot_price_per_tick: 2
 		});
 	});
 

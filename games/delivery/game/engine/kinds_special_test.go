@@ -34,6 +34,7 @@ func specializedWorld(t *testing.T, kind OrderKind) *World {
 	t.Helper()
 	w := quantityWorld(t, 40, testOrderKinds())
 	w.orderKindsCfg = map[OrderKind]OrderKindConfig{kind: specializedKindConfig(kind)}
+	grant(w, specializedKindConfig(kind).Mechanic)
 	return w
 }
 
@@ -48,6 +49,7 @@ func spawnSpecialized(t *testing.T, w *World) *Order {
 func TestExpressLateLosesPremiumAndExtraSatisfaction(t *testing.T) {
 	w := specializedWorld(t, KindExpress)
 	w.satisfactionCfg = defaultSatisfactionConfig()
+	grant(w, MechSatisfaction)
 	o := spawnSpecialized(t, w)
 	if o.Reward != 2*o.StandardReward || o.StandardReward <= 0 {
 		t.Fatalf("express quote = %d, standard = %d", o.Reward, o.StandardReward)
@@ -67,6 +69,7 @@ func TestExpressLateLosesPremiumAndExtraSatisfaction(t *testing.T) {
 func TestVIPThresholdsOpenLimitAndSatisfaction(t *testing.T) {
 	w := specializedWorld(t, KindVIP)
 	w.satisfactionCfg = defaultSatisfactionConfig()
+	grant(w, MechSatisfaction)
 	cu := w.City.Customers[0]
 	cfg := w.orderKindsCfg[KindVIP]
 	if w.kindEligible(KindVIP, cfg, cu) {
@@ -121,6 +124,7 @@ func pickupSpecialized(t *testing.T, w *World, o *Order) *Car {
 func TestColdSpoilsAfterInclusiveLimitAndRecordsOutcomeOnce(t *testing.T) {
 	w := specializedWorld(t, KindCold)
 	w.satisfactionCfg = defaultSatisfactionConfig()
+	grant(w, MechSatisfaction)
 	w.Ledger.Money = 1000
 	o := spawnSpecialized(t, w)
 	w.Tick = 5
@@ -279,6 +283,7 @@ func TestSpecializedKindsReplayAndSavedScalars(t *testing.T) {
 			}
 			if kind == KindVIP {
 				w.satisfactionCfg = defaultSatisfactionConfig()
+				grant(w, MechSatisfaction)
 				w.setCustomerSatisfaction(w.City.Customers[0].ID, 80)
 			}
 			o := spawnSpecialized(t, w)
@@ -303,6 +308,7 @@ func TestSpecializedKindsReplayAndSavedScalars(t *testing.T) {
 			}
 			if kind == KindVIP {
 				restored.satisfactionCfg = defaultSatisfactionConfig()
+				grant(restored, MechSatisfaction)
 			}
 			if err := restored.ImportState(saved); err != nil {
 				t.Fatal(err)
@@ -323,6 +329,7 @@ func TestScheduledPromisesSurviveSameTickKitchenReservations(t *testing.T) {
 	w.City.Kitchens[0].PrepTicks = map[string]int{"pizza": 200}
 	w.City.Kitchens[0].Slots = 1
 	w.City.Kitchens[0].Bays = 1
+	grant(w, MechKitchenPrep)
 	first := spawnSpecialized(t, w)
 	if first.ReadyTick != 200 || first.DeadlineTick != 230 {
 		t.Fatalf("scheduled quote ignored prep: %+v", first)

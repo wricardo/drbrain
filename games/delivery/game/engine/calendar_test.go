@@ -6,12 +6,15 @@ import (
 )
 
 func calendarTestWorld() *World {
-	return &World{calendarCfg: &CalendarConfig{
-		DayTicks: 100,
-		DemandCurve: [][2]float64{
-			{0, 0.5}, {0.25, 1}, {0.5, 3}, {0.75, 1}, {1, 0.5},
+	return &World{
+		calendarCfg: &CalendarConfig{
+			DayTicks: 100,
+			DemandCurve: [][2]float64{
+				{0, 0.5}, {0.25, 1}, {0.5, 3}, {0.75, 1}, {1, 0.5},
+			},
 		},
-	}}
+		unlocked: map[Mechanic]bool{MechCalendar: true},
+	}
 }
 
 func TestCalendarInterpolationAndDays(t *testing.T) {
@@ -54,12 +57,9 @@ func TestCalendarInterpolationAndDays(t *testing.T) {
 func TestCalendarDisabledUntilConfiguredAndUnlocked(t *testing.T) {
 	w := calendarTestWorld()
 	w.Tick = 138
-	w.tiers = []TierConfig{{}}
-	for _, configured := range []bool{true, false} {
-		if !configured {
-			w.calendarCfg = nil
-			w.unlocked = map[Mechanic]bool{MechCalendar: true}
-		}
+	w.unlocked = map[Mechanic]bool{}
+	assertNeutral := func(configured bool) {
+		t.Helper()
 		if w.CalendarEnabled() || w.Day() != 0 || w.TimeOfDay() != 0 || w.IsPeak() {
 			t.Fatalf("configured=%t: disabled calendar exposed active state", configured)
 		}
@@ -67,11 +67,17 @@ func TestCalendarDisabledUntilConfiguredAndUnlocked(t *testing.T) {
 			t.Fatalf("configured=%t: disabled calendar did not return neutral values", configured)
 		}
 	}
+	assertNeutral(true)
+	w.calendarCfg = nil
+	grant(w, MechCalendar)
+	assertNeutral(false)
 	w = calendarTestWorld()
-	w.tiers = []TierConfig{{}}
-	w.unlocked = map[Mechanic]bool{MechCalendar: true}
 	if !w.CalendarEnabled() || len(w.CalendarCurve()) != 5 {
 		t.Fatal("configured, unlocked calendar must expose its curve")
+	}
+	w.unlocked = map[Mechanic]bool{}
+	if w.CalendarEnabled() {
+		t.Fatal("configured but locked calendar exposed its curve")
 	}
 }
 
@@ -111,7 +117,10 @@ func TestCalendarNextPeakMatchesDiscreteSamples(t *testing.T) {
 	}
 	for _, curve := range curves {
 		for dayTicks := int64(1); dayTicks <= 40; dayTicks++ {
-			w := &World{calendarCfg: &CalendarConfig{DayTicks: dayTicks, DemandCurve: curve}}
+			w := &World{
+				calendarCfg: &CalendarConfig{DayTicks: dayTicks, DemandCurve: curve},
+				unlocked:    map[Mechanic]bool{MechCalendar: true},
+			}
 			allPeak := true
 			for tick := int64(0); tick < dayTicks; tick++ {
 				if calendarMultiplier(w.calendarCfg, tick) < 2 {
@@ -155,6 +164,7 @@ func TestCalendarLongDayKeepsTimeBelowOne(t *testing.T) {
 			DayTicks:    1<<63 - 1,
 			DemandCurve: [][2]float64{{0, 3}, {1, 3}},
 		},
+		unlocked: map[Mechanic]bool{MechCalendar: true},
 	}
 	if got := w.TimeOfDay(); got < 0 || got >= 1 {
 		t.Fatalf("time of day = %g, want [0, 1)", got)

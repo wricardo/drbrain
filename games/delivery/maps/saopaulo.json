@@ -1,1154 +1,1327 @@
 {
-  "schema_version": 11,
-  "name": "São Paulo",
-  "width": 40,
-  "height": 40,
-  "tick_ms": 600,
-  "ground_extra_step_cost": 1,
-  "ticks_per_month": 600,
-  "max_events": 500,
-  "max_reputation": 5.0,
+  "ascension": {
+    "pool": [
+      {
+        "curve": "deadline_slack",
+        "description": "Every promise window is 6% shorter.",
+        "id": "tight_slack",
+        "mult": 0.94,
+        "title": "Tight deadlines"
+      },
+      {
+        "curve": "target_per_customer",
+        "description": "Customers keep a longer queue of orders open.",
+        "id": "hungry_city",
+        "mult": 1.08,
+        "title": "Hungry city"
+      },
+      {
+        "curve": "cooldown_scale",
+        "description": "Customers reorder sooner.",
+        "id": "impatient",
+        "mult": 0.93,
+        "title": "Impatient customers"
+      },
+      {
+        "curve": "reward_multiplier",
+        "description": "Order pay rises more slowly.",
+        "id": "thin_margins",
+        "mult": 0.95,
+        "title": "Thin margins"
+      },
+      {
+        "curve": "cost_multiplier",
+        "description": "Wages and upkeep climb 10%.",
+        "id": "cost_creep",
+        "mult": 1.1,
+        "title": "Cost creep"
+      },
+      {
+        "add": 0.25,
+        "curve": "disruption_rate",
+        "description": "More disruptions are forecast each window.",
+        "id": "storm_season",
+        "title": "Storm season"
+      },
+      {
+        "add": 4,
+        "description": "Express orders become more common.",
+        "id": "rush_orders",
+        "kind_weight": "express",
+        "title": "Rush orders"
+      },
+      {
+        "description": "Every dish takes two ticks longer.",
+        "id": "slow_ovens",
+        "kitchen_prep_add": 2,
+        "title": "Slow kitchens"
+      },
+      {
+        "churn_below_add": 5,
+        "description": "Customers walk away earlier.",
+        "id": "fickle",
+        "title": "Fickle customers"
+      }
+    ]
+  },
+  "automation": {
+    "autopilot_per_day": 12,
+    "autopilot_price": 1200,
+    "charge_margin": 3,
+    "charge_tick_value": 1,
+    "idle_return_depot": true,
+    "recharge_to": 0.9,
+    "route_planner_per_day": 8,
+    "route_planner_price": 800
+  },
   "autosave_ticks": 60,
-  "starting_money": 100,
-  "legend": {
-    "W": "water",
-    "B": "building",
-    "R": "road",
-    "L": "lane",
-    "G": "ground",
-    "D": "depot",
-    "C": "charger",
-    "K": "kitchen",
-    "H": "house"
+  "calendar": {
+    "day_ticks": 120,
+    "demand_curve": [
+      [
+        0,
+        0.5
+      ],
+      [
+        0.15,
+        0.7
+      ],
+      [
+        0.3,
+        2.4
+      ],
+      [
+        0.4,
+        1.1
+      ],
+      [
+        0.55,
+        1.2
+      ],
+      [
+        0.7,
+        2.6
+      ],
+      [
+        0.8,
+        1
+      ],
+      [
+        1,
+        0.5
+      ]
+    ],
+    "peak_threshold": 2
   },
-  "layout": ["WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "RRRRRRRRRRRCRRRRRRRRRRRRRRRRRRRRRRRRRRRR", "RBBBRRWWRBBRBBBRBBBRBBBRBBBRBBBRBBBRBBBR", "RBBBRRWWRBBRBBBRBBBRBBBRKBBRBBHRBBBRLLLR", "RBBBRRWWRBBRBBBRBBBRBBBRBBBRBBBRBBBRBBBR", "RRRRRRWWRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR", "RBBBRRWWRBBRBBBRBBBRBBBRBBBRBBBRGGGRHBBR", "RBBBRRWWRBBRBBBRBBBRBBBRBBBRKBBRGGGRLLLR", "RBBBRRWWRBBRBBBRBBBRBBBRBBBRBBBRGHGRBBBR", "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR", "RBBBRRRRRBBRBBBRBBBRBBBRGGGRBBBCBBBRBBBR", "RKBBRRWWRBBRBBBRBBBRHBBRGDGRBBBRKBHRLLLR", "RBBBRRWWRBBRBBBRBBBRBBBRGGGRBBBRBBBRBBBR", "RRRRRCWWRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR", "RBHBRRWWRBBRBBBRGGGRBBBRBBBRBBBRBBBRBBBR", "RBBBRRWWRBBRBBBRGGGRBBBRBBBRBBBRBBBRBBBR", "RBBBRRWWRBBRBBBRGGGRBBBRBBBRBBBRBBBRBBBR", "RRRRRRWWRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR", "RBBBRRWWRBBRBBBRBBBRGGGRBBBRBBBRBBBRBHBR", "RBBBRRWWRBBRBBBRHBBRGGGRBBBRBBBRBBBRBBBR", "RBBBRRWWRBBRBBBRBBBRGGGRBBBRBBBRBBBRBBBR", "RRRRRRWWRRRRRRRCRRRRRRRRRRRRRRRRRRRRRRRR", "RBBBRRWWRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR", "RBBBRRWWRBBRBBBRBBBRBBBRBBBRBBBRBBBRBBBR", "RBBBRRWWRBBRBBBRHBBRBBBRKBBRBBBRBBHRBBBR", "RRRRRRWWRBBRBBBRBBBRBBBRBBBRBBBRBBBRBBBR", "RGGGRRWWRRRRRRRRRRRRRRRRRRRRRRRRRRRCRRRR", "RGGGRRWWRBBRBBBRBBBRBBBRBBBRBBBRBBBRBBBR", "RGGGRRWWRBBRBBBRBBBRHBBRBBBRBBBRBBBRBBBR", "RRRRRRWWRBBRBBBRBBBRBBBRBBBRBBBRBBBRBBBR", "RBBBRRWWRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR", "RBBBRRWWRBBRBBBRBBBRGGGRGGGRGGGRBBBRBBBR", "RBBBRRWWRBBRBBBRBBBRGGGRGKGRGGGRBBBRHBBR", "RRRRRRWWRBBRBBBRBBBRGGGRGGGRGGGRBBBRBBBR", "RBBBRRWWRRRRRRRRRRRRRRRCRRRRRRRRRRRRRRRR", "RHBBRRWWRBBRBBBRBBBRGGGRGGGRGGGRBBBRBBBR", "RBBBRRWWRBBRHBBRBBHRGGGRGGGRGHGRBBBRBBBR", "RBBBRRWWRBBRBBBRBBBRGGGRGGGRGGGRBBBRBBBR", "RRRRRRWWRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR"],
-  "items": {
-    "pizza": "Pizza",
-    "pastel": "Pastel de Feira",
-    "cafe": "Café Coado"
+  "car_classes": {
+    "cargo_bike": {
+      "aging_steps": 5000,
+      "capacity": 10,
+      "ignores_closures": true,
+      "lane_access": true,
+      "maintenance_per_day": 1,
+      "max_battery": 60,
+      "price": 450,
+      "requires_grant": true,
+      "step_cost": 1,
+      "wage_per_day": 5
+    },
+    "scooter": {
+      "aging_steps": 5000,
+      "capacity": 4,
+      "maintenance_per_day": 2,
+      "max_battery": 48,
+      "price": 250,
+      "step_cost": 1,
+      "wage_per_day": 8
+    },
+    "truck": {
+      "aging_steps": 5000,
+      "capacity": 40,
+      "maintenance_per_day": 8,
+      "max_battery": 288,
+      "peak_banned_districts": [
+        "republica"
+      ],
+      "price": 2100,
+      "requires_grant": true,
+      "restricted_terrain": [
+        "ground"
+      ],
+      "step_cost": 3,
+      "wage_per_day": 36
+    },
+    "van": {
+      "aging_steps": 5000,
+      "capacity": 24,
+      "maintenance_per_day": 4,
+      "max_battery": 144,
+      "price": 600,
+      "requires_grant": true,
+      "step_cost": 2,
+      "wage_per_day": 18
+    }
   },
-  "kitchens": [
-    {
-      "id": "k_mercado",
-      "name": "Mercado Municipal",
-      "pos": {
-        "x": 24,
-        "y": 4
-      },
-      "menu": ["pastel", "cafe"],
-      "prep_ticks": {
-        "pastel": 6,
-        "cafe": 4
-      },
-      "slots": 2,
-      "bays": 2
-    },
-    {
-      "id": "k_padaria",
-      "name": "Padaria Santa Efigênia",
-      "pos": {
-        "x": 28,
-        "y": 8
-      },
-      "menu": ["cafe"],
-      "prep_ticks": {
-        "cafe": 4
-      },
-      "slots": 2,
-      "bays": 2
-    },
-    {
-      "id": "k_braz",
-      "name": "Bráz Pizzaria",
-      "pos": {
-        "x": 32,
-        "y": 12
-      },
-      "menu": ["pizza"],
-      "prep_ticks": {
-        "pizza": 8
-      },
-      "slots": 2,
-      "bays": 2
-    },
-    {
-      "id": "k_feira",
-      "name": "Feira da Vila Madalena",
-      "pos": {
-        "x": 1,
-        "y": 12
-      },
-      "menu": ["pastel"],
-      "prep_ticks": {
-        "pastel": 6
-      },
-      "slots": 2,
-      "bays": 2
-    },
-    {
-      "id": "k_jardins",
-      "name": "Café dos Jardins",
-      "pos": {
-        "x": 24,
-        "y": 25
-      },
-      "menu": ["cafe", "pizza"],
-      "prep_ticks": {
-        "cafe": 4,
-        "pizza": 8
-      },
-      "slots": 2,
-      "bays": 2
-    },
-    {
-      "id": "k_ibirapuera",
-      "name": "Quiosque do Ibirapuera",
-      "pos": {
-        "x": 25,
-        "y": 33
-      },
-      "menu": ["cafe", "pastel"],
-      "prep_ticks": {
-        "cafe": 4,
-        "pastel": 6
-      },
-      "slots": 2,
-      "bays": 2
-    }
-  ],
-  "customers": [
-    {
-      "id": "c_theatro",
-      "name": "Theatro Municipal",
-      "pos": {
-        "x": 20,
-        "y": 12
-      },
-      "demands": ["cafe"],
-      "order_interval_ticks": 85,
-      "jitter_ticks": 20
-    },
-    {
-      "id": "c_luz",
-      "name": "Estação da Luz",
-      "pos": {
-        "x": 30,
-        "y": 4
-      },
-      "demands": ["pastel"],
-      "order_interval_ticks": 105,
-      "jitter_ticks": 25
-    },
-    {
-      "id": "c_galeria",
-      "name": "Galeria do Rock",
-      "pos": {
-        "x": 34,
-        "y": 12
-      },
-      "demands": ["pizza"],
-      "order_interval_ticks": 90,
-      "jitter_ticks": 20
-    },
-    {
-      "id": "c_copan",
-      "name": "Edifício Copan",
-      "pos": {
-        "x": 36,
-        "y": 7
-      },
-      "demands": ["pizza"],
-      "order_interval_ticks": 70,
-      "jitter_ticks": 15
-    },
-    {
-      "id": "c_republica",
-      "name": "Praça da República",
-      "pos": {
-        "x": 33,
-        "y": 9
-      },
-      "demands": ["pastel", "cafe"],
-      "order_interval_ticks": 85,
-      "jitter_ticks": 20
-    },
-    {
-      "id": "c_liberdade",
-      "name": "Liberdade",
-      "pos": {
-        "x": 37,
-        "y": 19
-      },
-      "demands": ["pastel", "cafe"],
-      "order_interval_ticks": 90,
-      "jitter_ticks": 20
-    },
-    {
-      "id": "c_masp",
-      "name": "MASP",
-      "pos": {
-        "x": 16,
-        "y": 20
-      },
-      "demands": ["cafe"],
-      "order_interval_ticks": 100,
-      "jitter_ticks": 20
-    },
-    {
-      "id": "c_oscar",
-      "name": "Oscar Freire",
-      "pos": {
-        "x": 34,
-        "y": 25
-      },
-      "demands": ["pizza", "cafe"],
-      "order_interval_ticks": 85,
-      "jitter_ticks": 20
-    },
-    {
-      "id": "c_jardins",
-      "name": "Jardins",
-      "pos": {
-        "x": 20,
-        "y": 29
-      },
-      "demands": ["cafe"],
-      "order_interval_ticks": 100,
-      "jitter_ticks": 20
-    },
-    {
-      "id": "c_ibirapuera",
-      "name": "Ibirapuera",
-      "pos": {
-        "x": 29,
-        "y": 37
-      },
-      "demands": ["pastel", "cafe"],
-      "order_interval_ticks": 115,
-      "jitter_ticks": 25
-    },
-    {
-      "id": "c_morumbi",
-      "name": "Morumbi",
-      "pos": {
-        "x": 12,
-        "y": 37
-      },
-      "demands": ["pizza"],
-      "order_interval_ticks": 120,
-      "jitter_ticks": 25
-    },
-    {
-      "id": "c_vila",
-      "name": "Vila Madalena",
-      "pos": {
-        "x": 2,
-        "y": 15
-      },
-      "demands": ["pastel", "cafe"],
-      "order_interval_ticks": 90,
-      "jitter_ticks": 20
-    },
-    {
-      "id": "c_usp",
-      "name": "Cidade Universitária",
-      "pos": {
-        "x": 1,
-        "y": 36
-      },
-      "demands": ["cafe"],
-      "order_interval_ticks": 115,
-      "jitter_ticks": 25
-    }
-  ],
-  "depots": [
-    {
-      "id": "d_main",
-      "pos": {
-        "x": 25,
-        "y": 12
-      },
-      "charge_slots": 4
-    }
-  ],
   "chargers": [
     {
+      "capacity": 1,
       "id": "ch_marginal",
       "pos": {
         "x": 11,
         "y": 2
-      },
-      "capacity": 1
+      }
     },
     {
+      "capacity": 1,
       "id": "ch_centro",
       "pos": {
         "x": 31,
         "y": 11
-      },
-      "capacity": 1
+      }
     },
     {
+      "capacity": 1,
       "id": "ch_paulista",
       "pos": {
         "x": 15,
         "y": 22
-      },
-      "capacity": 1
+      }
     },
     {
+      "capacity": 1,
       "id": "ch_pinheiros",
       "pos": {
         "x": 5,
         "y": 14
-      },
-      "capacity": 1
+      }
     },
     {
+      "capacity": 1,
       "id": "ch_faria",
       "pos": {
         "x": 35,
         "y": 27
-      },
-      "capacity": 1
+      }
     },
     {
+      "capacity": 1,
       "id": "ch_ibirapuera",
       "pos": {
         "x": 23,
         "y": 35
-      },
-      "capacity": 1
-    }
-  ],
-  "initial_cars": [
-    {
-      "class": "scooter",
-      "name": "Scooter Sé",
-      "pos": {
-        "x": 25,
-        "y": 12
       }
     }
   ],
-  "car_classes": {
-    "scooter": {
-      "capacity": 4,
-      "max_battery": 48,
-      "step_cost": 1,
-      "price": 250,
-      "wage_per_day": 8,
-      "maintenance_per_day": 2,
-      "aging_steps": 5000
-    },
-    "van": {
-      "capacity": 24,
-      "max_battery": 72,
-      "step_cost": 1,
-      "price": 600,
-      "requires_grant": true,
-      "wage_per_day": 18,
-      "maintenance_per_day": 4,
-      "aging_steps": 5000
-    },
-    "truck": {
-      "capacity": 40,
-      "max_battery": 96,
-      "step_cost": 1,
-      "price": 2100,
-      "requires_grant": true,
-      "wage_per_day": 36,
-      "maintenance_per_day": 8,
-      "aging_steps": 5000,
-      "restricted_terrain": ["ground"],
-      "peak_banned_districts": ["republica"]
-    },
-    "cargo_bike": {
-      "capacity": 10,
-      "max_battery": 60,
-      "step_cost": 1,
-      "price": 450,
-      "requires_grant": true,
-      "wage_per_day": 5,
-      "maintenance_per_day": 1,
-      "aging_steps": 5000,
-      "lane_access": true,
-      "ignores_closures": true
-    }
-  },
-  "districts": {
-    "se": {
-      "description": "Sé and the Anhangabaú: the depot, the Mercado and the first regulars.",
-      "hidden": false,
-      "rects": [[8, 2, 35, 15]]
-    },
-    "republica": {
-      "description": "Praça da República and the Copan block, north of the depot.",
-      "hidden": true,
-      "rects": [[32, 7, 34, 9], [36, 2, 39, 15]]
-    },
-    "paulista": {
-      "description": "Avenida Paulista and the Jardins. Dark until the avenue is lit.",
-      "hidden": true,
-      "rects": [[8, 16, 39, 31]]
-    },
-    "oeste": {
-      "description": "Across the Rio Pinheiros: Vila Madalena's feira and the university. Closed until the Ponte do Pinheiros opens.",
-      "hidden": true,
-      "rects": [[0, 2, 5, 39], [6, 10, 7, 11]]
-    },
-    "ibirapuera": {
-      "description": "Ibirapuera park and the southern districts. Long hauls, big orders.",
-      "hidden": true,
-      "rects": [[8, 32, 39, 39]]
-    }
-  },
-  "pressure": {
-    "alpha_per_month": 0.2,
-    "max_spawns_per_tick": 3,
-    "curves": {
-      "target_per_customer": {
-        "base": 0.6,
-        "per_p": 0.06,
-        "min": 0.6,
-        "max": 2.0
-      },
-      "cooldown_scale": {
-        "base": 0.83,
-        "per_p": -0.04,
-        "min": 0.3,
-        "max": 0.83
-      },
-      "deadline_slack": {
-        "base": 3.2,
-        "per_p": -0.1,
-        "min": 1.6,
-        "max": 3.2
-      },
-      "reward_multiplier": {
-        "base": 1,
-        "per_p": 0.07,
-        "min": 1,
-        "max": 3
-      },
-      "cost_multiplier": {
-        "base": 1,
-        "per_p": 0.09,
-        "min": 1,
-        "max": 6
-      },
-      "disruption_rate": {
-        "base": 0,
-        "per_p": 0.06,
-        "min": 0,
-        "max": 3
-      }
-    }
-  },
-  "order_kinds": {
-    "standard": {
-      "weight": {
-        "base": 40,
-        "per_p": 0,
-        "min": 40,
-        "max": 40
-      },
-      "min_size": 1,
-      "max_size": 3,
-      "deadline_mult": 1,
-      "pay_mult": 1
-    },
-    "bulk": {
-      "mechanic": "bulk",
-      "weight": {
-        "base": -20,
-        "per_p": 8,
-        "min": 0,
-        "max": 40
-      },
-      "min_size": 5,
-      "max_size": 40,
-      "size_by_p": {
-        "base": 5,
-        "per_p": 3,
-        "min": 8,
-        "max": 40
-      },
-      "deadline_mult": 1.1,
-      "pay_mult": 1
-    },
-    "express": {
-      "mechanic": "express",
-      "weight": {
-        "base": -3,
-        "per_p": 3,
-        "min": 0,
-        "max": 18
-      },
-      "min_size": 1,
-      "max_size": 3,
-      "deadline_mult": 0.6,
-      "pay_mult": 1.8,
-      "min_district_rate": 0.5,
-      "late_penalty_extra": 4
-    },
-    "cold": {
-      "mechanic": "cold_chain",
-      "weight": {
-        "base": -10,
-        "per_p": 1.5,
-        "min": 0,
-        "max": 8
-      },
-      "min_size": 1,
-      "max_size": 3,
-      "deadline_mult": 1,
-      "pay_mult": 1.6,
-      "max_cargo_ticks": 25
-    },
-    "scheduled": {
-      "mechanic": "scheduled",
-      "weight": {
-        "base": -10,
-        "per_p": 1.5,
-        "min": 0,
-        "max": 8
-      },
-      "min_size": 1,
-      "max_size": 4,
-      "deadline_mult": 1,
-      "pay_mult": 1.4,
-      "lead_min": 60,
-      "lead_max": 180,
-      "window_ticks": 60
-    },
-    "batch": {
-      "mechanic": "batch",
-      "weight": {
-        "base": -10,
-        "per_p": 1.5,
-        "min": 0,
-        "max": 8
-      },
-      "min_size": 1,
-      "max_size": 3,
-      "deadline_mult": 1.2,
-      "pay_mult": 1,
-      "drops_min": 3,
-      "drops_max": 5,
-      "bonus_share": 0.3
-    },
-    "vip": {
-      "mechanic": "vip",
-      "weight": {
-        "base": -10,
-        "per_p": 1.2,
-        "min": 0,
-        "max": 6
-      },
-      "min_size": 1,
-      "max_size": 3,
-      "deadline_mult": 0.8,
-      "pay_mult": 2.5,
-      "min_district_rate": 0.7,
-      "min_satisfaction": 70,
-      "on_time_bonus": 6,
-      "expire_penalty": 25,
-      "max_open": 2
-    }
-  },
-  "orders": {
-    "min_spawn_gap_ticks": 12,
-    "reward_bulk_base": 0.6,
-    "reward_bulk_per_box": 0.4,
-    "expire_fine_divisor": 4,
-    "min_route_ticks": 5,
-    "min_deadline_ticks": 10,
-    "unreachable_leg_ticks": 20,
-    "distance_bonus_per_tile": 3,
-    "late_pay_multiplier": 0.6,
-    "force_first_order_at_tick": 0,
-    "reward_base": {
-      "pizza": 45,
-      "pastel": 40,
-      "cafe": 50
-    }
-  },
   "charging": {
-    "depot_rate": 12,
+    "charger_price_per_tick": 1,
     "charger_rate": 4,
-    "charger_price_per_tick": 1
+    "depot_price_per_tick": 2,
+    "depot_rate": 12
   },
-  "economy": {
-    "parked_wage_share": 0.25,
-    "depot_rent_per_month": 80,
-    "charger_rent_per_month": 25,
-    "resale_share": 0.7,
-    "resale_floor": 0.2,
-    "resale_life_factor": 4,
-    "billing_day_ticks": 120
+  "contracts": {
+    "district_volume": {
+      "bonus": {
+        "base": 300,
+        "max": 3000,
+        "min": 300,
+        "per_p": 40
+      },
+      "min_on_time_rate": 0.9,
+      "orders": {
+        "base": 6,
+        "max": 60,
+        "min": 6,
+        "per_p": 0.8
+      },
+      "penalty": {
+        "base": 150,
+        "max": 1500,
+        "min": 150,
+        "per_p": 20
+      }
+    },
+    "kitchen_exclusive": {
+      "penalty_each": {
+        "base": 40,
+        "max": 600,
+        "min": 40,
+        "per_p": 6
+      }
+    },
+    "max_active": 2,
+    "offer_window_ticks": 240,
+    "offers_per_month": 3,
+    "zero_expiry": {
+      "bonus": {
+        "base": 400,
+        "max": 4000,
+        "min": 400,
+        "per_p": 60
+      },
+      "penalty": {
+        "base": 200,
+        "max": 2000,
+        "min": 200,
+        "per_p": 30
+      },
+      "ticks": {
+        "base": 300,
+        "max": 340,
+        "min": 200,
+        "per_p": 0
+      }
+    }
   },
   "credit": {
     "credit_base": 400,
     "credit_per_tier": 300,
     "interest_rate": 0.06
   },
+  "customers": [
+    {
+      "demands": [
+        "cafe"
+      ],
+      "id": "c_theatro",
+      "jitter_ticks": 20,
+      "name": "Theatro Municipal",
+      "order_interval_ticks": 85,
+      "pos": {
+        "x": 20,
+        "y": 12
+      }
+    },
+    {
+      "demands": [
+        "pastel"
+      ],
+      "id": "c_luz",
+      "jitter_ticks": 25,
+      "name": "Esta\u00e7\u00e3o da Luz",
+      "order_interval_ticks": 105,
+      "pos": {
+        "x": 30,
+        "y": 4
+      }
+    },
+    {
+      "demands": [
+        "pizza"
+      ],
+      "id": "c_galeria",
+      "jitter_ticks": 20,
+      "name": "Galeria do Rock",
+      "order_interval_ticks": 90,
+      "pos": {
+        "x": 34,
+        "y": 12
+      }
+    },
+    {
+      "demands": [
+        "pizza"
+      ],
+      "id": "c_copan",
+      "jitter_ticks": 15,
+      "name": "Edif\u00edcio Copan",
+      "order_interval_ticks": 70,
+      "pos": {
+        "x": 36,
+        "y": 7
+      }
+    },
+    {
+      "demands": [
+        "pastel",
+        "cafe"
+      ],
+      "id": "c_republica",
+      "jitter_ticks": 20,
+      "name": "Pra\u00e7a da Rep\u00fablica",
+      "order_interval_ticks": 85,
+      "pos": {
+        "x": 33,
+        "y": 9
+      }
+    },
+    {
+      "demands": [
+        "pastel",
+        "cafe"
+      ],
+      "id": "c_liberdade",
+      "jitter_ticks": 20,
+      "name": "Liberdade",
+      "order_interval_ticks": 90,
+      "pos": {
+        "x": 37,
+        "y": 19
+      }
+    },
+    {
+      "demands": [
+        "cafe"
+      ],
+      "id": "c_masp",
+      "jitter_ticks": 20,
+      "name": "MASP",
+      "order_interval_ticks": 100,
+      "pos": {
+        "x": 16,
+        "y": 20
+      }
+    },
+    {
+      "demands": [
+        "pizza",
+        "cafe"
+      ],
+      "id": "c_oscar",
+      "jitter_ticks": 20,
+      "name": "Oscar Freire",
+      "order_interval_ticks": 85,
+      "pos": {
+        "x": 34,
+        "y": 25
+      }
+    },
+    {
+      "demands": [
+        "cafe"
+      ],
+      "id": "c_jardins",
+      "jitter_ticks": 20,
+      "name": "Jardins",
+      "order_interval_ticks": 100,
+      "pos": {
+        "x": 20,
+        "y": 29
+      }
+    },
+    {
+      "demands": [
+        "pastel",
+        "cafe"
+      ],
+      "id": "c_ibirapuera",
+      "jitter_ticks": 25,
+      "name": "Ibirapuera",
+      "order_interval_ticks": 115,
+      "pos": {
+        "x": 29,
+        "y": 37
+      }
+    },
+    {
+      "demands": [
+        "pizza"
+      ],
+      "id": "c_morumbi",
+      "jitter_ticks": 25,
+      "name": "Morumbi",
+      "order_interval_ticks": 120,
+      "pos": {
+        "x": 12,
+        "y": 37
+      }
+    },
+    {
+      "demands": [
+        "pastel",
+        "cafe"
+      ],
+      "id": "c_vila",
+      "jitter_ticks": 20,
+      "name": "Vila Madalena",
+      "order_interval_ticks": 90,
+      "pos": {
+        "x": 2,
+        "y": 15
+      }
+    },
+    {
+      "demands": [
+        "cafe"
+      ],
+      "id": "c_usp",
+      "jitter_ticks": 25,
+      "name": "Cidade Universit\u00e1ria",
+      "order_interval_ticks": 115,
+      "pos": {
+        "x": 1,
+        "y": 36
+      }
+    }
+  ],
+  "depots": [
+    {
+      "charge_slots": 4,
+      "id": "d_main",
+      "pos": {
+        "x": 25,
+        "y": 12
+      },
+      "name": "Main Depot"
+    }
+  ],
+  "disruptions": {
+    "announce_lead_ticks": 60,
+    "closure": {
+      "duration_max": 260,
+      "duration_min": 160,
+      "from_tier": 9,
+      "max_concurrent": 1,
+      "segment_tiles": 3,
+      "weight": 1
+    },
+    "festival": {
+      "duration_max": 300,
+      "duration_min": 180,
+      "festival_express_add": 3,
+      "festival_mult": 2,
+      "from_tier": 10,
+      "weight": 1
+    },
+    "outage": {
+      "duration_max": 200,
+      "duration_min": 100,
+      "from_tier": 9,
+      "weight": 1
+    },
+    "storm": {
+      "duration_max": 220,
+      "duration_min": 120,
+      "from_tier": 9,
+      "storm_drain_mult": 1.5,
+      "storm_step_add": 1,
+      "weight": 2,
+      "whole_map": false
+    },
+    "strike": {
+      "duration_max": 240,
+      "duration_min": 120,
+      "from_tier": 10,
+      "weight": 1
+    },
+    "window_ticks": 600
+  },
+  "districts": {
+    "ibirapuera": {
+      "description": "Ibirapuera park and the southern districts. Long hauls, big orders.",
+      "hidden": true,
+      "rects": [
+        [
+          8,
+          32,
+          39,
+          39
+        ]
+      ]
+    },
+    "oeste": {
+      "description": "Across the Rio Pinheiros: Vila Madalena's feira and the university. Closed until the Ponte do Pinheiros opens.",
+      "hidden": true,
+      "rects": [
+        [
+          0,
+          2,
+          5,
+          39
+        ],
+        [
+          6,
+          10,
+          7,
+          11
+        ]
+      ]
+    },
+    "paulista": {
+      "description": "Avenida Paulista and the Jardins. Dark until the avenue is lit.",
+      "hidden": true,
+      "rects": [
+        [
+          8,
+          16,
+          39,
+          31
+        ]
+      ]
+    },
+    "republica": {
+      "description": "Pra\u00e7a da Rep\u00fablica and the Copan block, north of the depot.",
+      "hidden": true,
+      "rects": [
+        [
+          32,
+          7,
+          34,
+          9
+        ],
+        [
+          36,
+          2,
+          39,
+          15
+        ]
+      ]
+    },
+    "se": {
+      "description": "S\u00e9 and the Anhangaba\u00fa: the depot, the Mercado and the first regulars.",
+      "hidden": false,
+      "rects": [
+        [
+          8,
+          2,
+          35,
+          15
+        ]
+      ]
+    }
+  },
+  "economy": {
+    "billing_day_ticks": 120,
+    "charger_rent_per_month": 25,
+    "depot_rent_per_month": 80,
+    "parked_wage_share": 0.25,
+    "resale_floor": 0.2,
+    "resale_life_factor": 4,
+    "resale_share": 0.7
+  },
   "fleet": {
-    "tow_fee_per_tile": 2,
-    "tow_fee_min": 25
+    "tow_fee_min": 25,
+    "tow_fee_per_tile": 2
+  },
+  "ground_extra_step_cost": 1,
+  "height": 40,
+  "infrastructure": {
+    "enabled": true,
+    "limits": {
+      "hub_levels": 3
+    },
+    "prices": {
+      "bridge": 300,
+      "charger": 150,
+      "charging_hub": 400,
+      "depot": 1200,
+      "road_demolish": 150,
+      "road_ground": 40
+    }
+  },
+  "initial_cars": [
+    {
+      "class": "scooter",
+      "name": "Scooter S\u00e9",
+      "pos": {
+        "x": 25,
+        "y": 12
+      }
+    }
+  ],
+  "items": {
+    "cafe": "Caf\u00e9 Coado",
+    "pastel": "Pastel de Feira",
+    "pizza": "Pizza"
+  },
+  "kitchens": [
+    {
+      "bays": 2,
+      "id": "k_mercado",
+      "menu": [
+        "pastel",
+        "cafe"
+      ],
+      "name": "Mercado Municipal",
+      "pos": {
+        "x": 24,
+        "y": 4
+      },
+      "prep_ticks": {
+        "cafe": 4,
+        "pastel": 6
+      },
+      "slots": 2
+    },
+    {
+      "bays": 2,
+      "id": "k_padaria",
+      "menu": [
+        "cafe"
+      ],
+      "name": "Padaria Santa Efig\u00eania",
+      "pos": {
+        "x": 28,
+        "y": 8
+      },
+      "prep_ticks": {
+        "cafe": 4
+      },
+      "slots": 2
+    },
+    {
+      "bays": 2,
+      "id": "k_braz",
+      "menu": [
+        "pizza"
+      ],
+      "name": "Br\u00e1z Pizzaria",
+      "pos": {
+        "x": 32,
+        "y": 12
+      },
+      "prep_ticks": {
+        "pizza": 8
+      },
+      "slots": 2
+    },
+    {
+      "bays": 2,
+      "id": "k_feira",
+      "menu": [
+        "pastel"
+      ],
+      "name": "Feira da Vila Madalena",
+      "pos": {
+        "x": 1,
+        "y": 12
+      },
+      "prep_ticks": {
+        "pastel": 6
+      },
+      "slots": 2
+    },
+    {
+      "bays": 2,
+      "id": "k_jardins",
+      "menu": [
+        "cafe",
+        "pizza"
+      ],
+      "name": "Caf\u00e9 dos Jardins",
+      "pos": {
+        "x": 24,
+        "y": 25
+      },
+      "prep_ticks": {
+        "cafe": 4,
+        "pizza": 8
+      },
+      "slots": 2
+    },
+    {
+      "bays": 2,
+      "id": "k_ibirapuera",
+      "menu": [
+        "cafe",
+        "pastel"
+      ],
+      "name": "Quiosque do Ibirapuera",
+      "pos": {
+        "x": 25,
+        "y": 33
+      },
+      "prep_ticks": {
+        "cafe": 4,
+        "pastel": 6
+      },
+      "slots": 2
+    }
+  ],
+  "layout": [
+    "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+    "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+    "RRRRRRRRRRRCRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+    "RBBBRRWWRBBRBBBRBBBRBBBRBBBRBBBRBBBRBBBR",
+    "RBBBRRWWRBBRBBBRBBBRBBBRKBBRBBHRBBBRLLLR",
+    "RBBBRRWWRBBRBBBRBBBRBBBRBBBRBBBRBBBRBBBR",
+    "RRRRRRWWRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+    "RBBBRRWWRBBRBBBRBBBRBBBRBBBRBBBRGGGRHBBR",
+    "RBBBRRWWRBBRBBBRBBBRBBBRBBBRKBBRGGGRLLLR",
+    "RBBBRRWWRBBRBBBRBBBRBBBRBBBRBBBRGHGRBBBR",
+    "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+    "RBBBRRRRRBBRBBBRBBBRBBBRGGGRBBBCBBBRBBBR",
+    "RKBBRRWWRBBRBBBRBBBRHBBRGDRRBBBRKBHRLLLR",
+    "RBBBRRWWRBBRBBBRBBBRBBBRGGGRBBBRBBBRBBBR",
+    "RRRRRCWWRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+    "RBHBRRWWRBBRBBBRGGGRBBBRBBBRBBBRBBBRBBBR",
+    "RBBBRRWWRBBRBBBRGGGRBBBRBBBRBBBRBBBRBBBR",
+    "RBBBRRWWRBBRBBBRGGGRBBBRBBBRBBBRBBBRBBBR",
+    "RRRRRRWWRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+    "RBBBRRWWRBBRBBBRBBBRGGGRBBBRBBBRBBBRBHBR",
+    "RBBBRRWWRBBRBBBRHBBRGGGRBBBRBBBRBBBRBBBR",
+    "RBBBRRWWRBBRBBBRBBBRGGGRBBBRBBBRBBBRBBBR",
+    "RRRRRRWWRRRRRRRCRRRRRRRRRRRRRRRRRRRRRRRR",
+    "RBBBRRWWRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+    "RBBBRRWWRBBRBBBRBBBRBBBRBBBRBBBRBBBRBBBR",
+    "RBBBRRWWRBBRBBBRHBBRBBBRKBBRBBBRBBHRBBBR",
+    "RRRRRRWWRBBRBBBRBBBRBBBRBBBRBBBRBBBRBBBR",
+    "RGGGRRWWRRRRRRRRRRRRRRRRRRRRRRRRRRRCRRRR",
+    "RGGGRRWWRBBRBBBRBBBRBBBRBBBRBBBRBBBRBBBR",
+    "RGGGRRWWRBBRBBBRBBBRHBBRBBBRBBBRBBBRBBBR",
+    "RRRRRRWWRBBRBBBRBBBRBBBRBBBRBBBRBBBRBBBR",
+    "RBBBRRWWRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
+    "RBBBRRWWRBBRBBBRBBBRGGGRGGGRGGGRBBBRBBBR",
+    "RBBBRRWWRBBRBBBRBBBRGGGRGKGRGGGRBBBRHBBR",
+    "RRRRRRWWRBBRBBBRBBBRGGGRGGGRGGGRBBBRBBBR",
+    "RBBBRRWWRRRRRRRRRRRRRRRCRRRRRRRRRRRRRRRR",
+    "RHBBRRWWRBBRBBBRBBBRGGGRGGGRGGGRBBBRBBBR",
+    "RBBBRRWWRBBRHBBRBBHRGGGRGGGRGHGRBBBRBBBR",
+    "RBBBRRWWRBBRBBBRBBBRGGGRGGGRGGGRBBBRBBBR",
+    "RRRRRRWWRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR"
+  ],
+  "legend": {
+    "B": "building",
+    "C": "charger",
+    "D": "depot",
+    "G": "ground",
+    "H": "house",
+    "K": "kitchen",
+    "L": "lane",
+    "R": "road",
+    "W": "water"
+  },
+  "max_events": 500,
+  "max_reputation": 5.0,
+  "name": "S\u00e3o Paulo",
+  "order_kinds": {
+    "batch": {
+      "bonus_share": 0.3,
+      "deadline_mult": 1.2,
+      "drops_max": 5,
+      "drops_min": 3,
+      "max_size": 3,
+      "mechanic": "batch",
+      "min_size": 1,
+      "pay_mult": 1,
+      "weight": {
+        "base": -10,
+        "max": 8,
+        "min": 0,
+        "per_p": 1.5
+      }
+    },
+    "bulk": {
+      "deadline_mult": 1.1,
+      "max_size": 40,
+      "mechanic": "bulk",
+      "min_size": 5,
+      "pay_mult": 1,
+      "size_by_p": {
+        "base": 5,
+        "max": 40,
+        "min": 8,
+        "per_p": 3
+      },
+      "weight": {
+        "base": -20,
+        "max": 40,
+        "min": 0,
+        "per_p": 8
+      }
+    },
+    "cold": {
+      "deadline_mult": 1,
+      "max_cargo_ticks": 25,
+      "max_size": 3,
+      "mechanic": "cold_chain",
+      "min_size": 1,
+      "pay_mult": 1.6,
+      "weight": {
+        "base": -10,
+        "max": 8,
+        "min": 0,
+        "per_p": 1.5
+      }
+    },
+    "express": {
+      "deadline_mult": 0.6,
+      "late_penalty_extra": 4,
+      "max_size": 3,
+      "mechanic": "express",
+      "min_district_rate": 0.5,
+      "min_size": 1,
+      "pay_mult": 1.8,
+      "weight": {
+        "base": -3,
+        "max": 18,
+        "min": 0,
+        "per_p": 3
+      }
+    },
+    "scheduled": {
+      "deadline_mult": 1,
+      "lead_max": 180,
+      "lead_min": 60,
+      "max_size": 4,
+      "mechanic": "scheduled",
+      "min_size": 1,
+      "pay_mult": 1.4,
+      "weight": {
+        "base": -10,
+        "max": 8,
+        "min": 0,
+        "per_p": 1.5
+      },
+      "window_ticks": 60
+    },
+    "standard": {
+      "deadline_mult": 1,
+      "max_size": 3,
+      "min_size": 1,
+      "pay_mult": 1,
+      "weight": {
+        "base": 40,
+        "max": 40,
+        "min": 40,
+        "per_p": 0
+      }
+    },
+    "vip": {
+      "deadline_mult": 0.8,
+      "expire_penalty": 25,
+      "max_open": 2,
+      "max_size": 3,
+      "mechanic": "vip",
+      "min_district_rate": 0.7,
+      "min_satisfaction": 70,
+      "min_size": 1,
+      "on_time_bonus": 6,
+      "pay_mult": 2.5,
+      "weight": {
+        "base": -10,
+        "max": 6,
+        "min": 0,
+        "per_p": 1.2
+      }
+    }
+  },
+  "orders": {
+    "deadhead_slack": 1.2,
+    "distance_bonus_per_tile": 3,
+    "expire_fine_divisor": 4,
+    "force_first_order_at_tick": 0,
+    "late_pay_multiplier": 0.6,
+    "min_deadline_ticks": 10,
+    "min_route_ticks": 5,
+    "min_spawn_gap_ticks": 12,
+    "reward_base": {
+      "cafe": 50,
+      "pastel": 40,
+      "pizza": 45
+    },
+    "reward_bulk_base": 0.6,
+    "reward_bulk_per_box": 0.4,
+    "unreachable_leg_ticks": 20
+  },
+  "pressure": {
+    "alpha_per_month": 0.2,
+    "curves": {
+      "cooldown_scale": {
+        "base": 0.83,
+        "max": 0.83,
+        "min": 0.3,
+        "per_p": -0.04
+      },
+      "cost_multiplier": {
+        "base": 1,
+        "max": 6,
+        "min": 1,
+        "per_p": 0.09
+      },
+      "deadline_slack": {
+        "base": 3.2,
+        "max": 3.2,
+        "min": 1.6,
+        "per_p": -0.1
+      },
+      "disruption_rate": {
+        "base": 0,
+        "max": 3,
+        "min": 0,
+        "per_p": 0.06
+      },
+      "reward_multiplier": {
+        "base": 1,
+        "max": 3,
+        "min": 1,
+        "per_p": 0.07
+      },
+      "target_per_customer": {
+        "base": 0.6,
+        "max": 2.0,
+        "min": 0.6,
+        "per_p": 0.06
+      }
+    },
+    "max_spawns_per_tick": 3
+  },
+  "procedural": {
+    "chargers": {
+      "max": 1,
+      "min": 1
+    },
+    "chunk_size": 11,
+    "chunks_per_tier": 1,
+    "customers": {
+      "interval_max": 80,
+      "interval_min": 45,
+      "jitter": 15,
+      "max": 6,
+      "min": 3
+    },
+    "kitchens": {
+      "max": 2,
+      "menu_max": 2,
+      "menu_min": 1,
+      "min": 1
+    },
+    "max_attempts": 8,
+    "min_ticks_in_tier": 2400,
+    "water_from_tier": 15
   },
   "reputation": {
-    "window": 24,
     "global_window": 60,
     "initial_rate": 0.85,
     "pay_floor": 0.6,
     "scores": {
-      "on_time": 1,
-      "late": 0.5,
       "declined": 0.7,
       "expired": 0,
+      "late": 0.5,
+      "on_time": 1,
       "spoiled": 0
-    }
+    },
+    "window": 24
   },
   "satisfaction": {
-    "start": 60,
-    "on_time": 4,
-    "late": -6,
-    "expired": -15,
-    "declined": -5,
-    "spoiled": -15,
-    "drift_every_ticks": 120,
-    "frequency_at_zero": 1.6,
-    "frequency_at_100": 0.7,
-    "tip_max": 0.25,
     "churn_below": 15,
     "churn_ticks": 1200,
+    "declined": -5,
+    "drift_every_ticks": 120,
+    "expired": -15,
+    "frequency_at_100": 0.7,
+    "frequency_at_zero": 1.6,
+    "late": -6,
+    "on_time": 4,
     "return_satisfaction": 40,
+    "spoiled": -15,
+    "start": 60,
+    "tip_max": 0.25,
     "win_back_price": 150
   },
-  "calendar": {
-    "day_ticks": 120,
-    "peak_threshold": 2,
-    "demand_curve": [[0, 0.5], [0.15, 0.7], [0.3, 2.4], [0.4, 1.1], [0.55, 1.2], [0.7, 2.6], [0.8, 1], [1, 0.5]]
-  },
-  "automation": {
-    "route_planner_price": 800,
-    "route_planner_per_day": 8,
-    "recharge_to": 0.9,
-    "idle_return_depot": true,
-    "charge_margin": 3,
-    "dispatcher_price": 2500,
-    "dispatcher_per_day": 25,
-    "max_rules": 12
-  },
-  "disruptions": {
-    "announce_lead_ticks": 60,
-    "window_ticks": 600,
-    "closure": {
-      "weight": 1,
-      "duration_min": 160,
-      "duration_max": 260,
-      "from_tier": 9,
-      "segment_tiles": 3,
-      "max_concurrent": 1
-    },
-    "storm": {
-      "weight": 2,
-      "duration_min": 120,
-      "duration_max": 220,
-      "from_tier": 9,
-      "storm_step_add": 1,
-      "storm_drain_mult": 1.5,
-      "whole_map": false
-    },
-    "outage": {
-      "weight": 1,
-      "duration_min": 100,
-      "duration_max": 200,
-      "from_tier": 9
-    },
-    "festival": {
-      "weight": 1,
-      "duration_min": 180,
-      "duration_max": 300,
-      "from_tier": 10,
-      "festival_mult": 2,
-      "festival_express_add": 3
-    },
-    "strike": {
-      "weight": 1,
-      "duration_min": 120,
-      "duration_max": 240,
-      "from_tier": 10
-    }
-  },
-  "contracts": {
-    "offers_per_month": 3,
-    "offer_window_ticks": 240,
-    "max_active": 2,
-    "district_volume": {
-      "orders": {
-        "base": 6,
-        "per_p": 0.8,
-        "min": 6,
-        "max": 60
-      },
-      "min_on_time_rate": 0.9,
-      "bonus": {
-        "base": 300,
-        "per_p": 40,
-        "min": 300,
-        "max": 3000
-      },
-      "penalty": {
-        "base": 150,
-        "per_p": 20,
-        "min": 150,
-        "max": 1500
-      }
-    },
-    "kitchen_exclusive": {
-      "penalty_each": {
-        "base": 40,
-        "per_p": 6,
-        "min": 40,
-        "max": 600
-      }
-    },
-    "zero_expiry": {
-      "ticks": {
-        "base": 300,
-        "per_p": 0,
-        "min": 200,
-        "max": 340
-      },
-      "bonus": {
-        "base": 400,
-        "per_p": 60,
-        "min": 400,
-        "max": 4000
-      },
-      "penalty": {
-        "base": 200,
-        "per_p": 30,
-        "min": 200,
-        "max": 2000
-      }
-    }
-  },
-  "infrastructure": {
-    "enabled": true,
-    "prices": {
-      "charger": 150,
-      "road_ground": 40,
-      "road_demolish": 150,
-      "bridge": 300,
-      "depot": 1200,
-      "charging_hub": 400
-    },
-    "limits": {
-      "chargers": 6,
-      "hub_levels": 3
-    }
-  },
-  "procedural": {
-    "chunk_size": 11,
-    "chunks_per_tier": 1,
-    "license_base": 40000,
-    "license_growth": 1.3,
-    "min_ticks_in_tier": 2400,
-    "council_grace_ticks": 4800,
-    "forced_fee_share": 0.5,
-    "customers": {
-      "min": 3,
-      "max": 6,
-      "interval_min": 45,
-      "interval_max": 80,
-      "jitter": 15
-    },
-    "kitchens": {
-      "min": 1,
-      "max": 2,
-      "menu_min": 1,
-      "menu_max": 2
-    },
-    "chargers": {
-      "min": 1,
-      "max": 1
-    },
-    "water_from_tier": 15,
-    "max_attempts": 8
-  },
-  "ascension": {
-    "pool": [
-      {
-        "id": "tight_slack",
-        "title": "Tight deadlines",
-        "description": "Every promise window is 6% shorter.",
-        "curve": "deadline_slack",
-        "mult": 0.94
-      },
-      {
-        "id": "hungry_city",
-        "title": "Hungry city",
-        "description": "Customers keep a longer queue of orders open.",
-        "curve": "target_per_customer",
-        "mult": 1.08
-      },
-      {
-        "id": "impatient",
-        "title": "Impatient customers",
-        "description": "Customers reorder sooner.",
-        "curve": "cooldown_scale",
-        "mult": 0.93
-      },
-      {
-        "id": "thin_margins",
-        "title": "Thin margins",
-        "description": "Order pay rises more slowly.",
-        "curve": "reward_multiplier",
-        "mult": 0.95
-      },
-      {
-        "id": "cost_creep",
-        "title": "Cost creep",
-        "description": "Wages and upkeep climb 10%.",
-        "curve": "cost_multiplier",
-        "mult": 1.1
-      },
-      {
-        "id": "storm_season",
-        "title": "Storm season",
-        "description": "More disruptions are forecast each window.",
-        "curve": "disruption_rate",
-        "add": 0.25
-      },
-      {
-        "id": "rush_orders",
-        "title": "Rush orders",
-        "description": "Express orders become more common.",
-        "kind_weight": "express",
-        "add": 4
-      },
-      {
-        "id": "slow_ovens",
-        "title": "Slow kitchens",
-        "description": "Every dish takes two ticks longer.",
-        "kitchen_prep_add": 2
-      },
-      {
-        "id": "fickle",
-        "title": "Fickle customers",
-        "description": "Customers walk away earlier.",
-        "churn_below_add": 5
-      }
-    ]
-  },
+  "schema_version": 16,
+  "starting_money": 100,
+  "tick_ms": 600,
+  "ticks_per_month": 600,
   "tiers": [
     {
-      "id": "t00_start",
-      "title": "Sé",
       "description": "One scooter, a few regulars and the Mercado. Assign an order to your scooter, pick it up at the kitchen and deliver it before the deadline.",
-      "license_price": 0,
-      "requires": {},
-      "council_grace_ticks": 0,
-      "forced_fee_share": 0,
       "effects": [],
-      "unlocks": ["economy", "credit"]
+      "id": "t00_start",
+      "requires": {},
+      "title": "S\u00e9",
+      "unlocks": [
+        "economy",
+        "credit"
+      ]
     },
     {
+      "description": "The Rep\u00fablica block opens north of the depot, with routes long enough that you must watch your battery. Refill at the depot or a charger before the next job.",
+      "effects": [
+        {
+          "district": "republica",
+          "type": "reveal_district"
+        }
+      ],
       "id": "t01_republica",
-      "title": "Praça da República",
-      "description": "The República block opens north of the depot, with routes long enough that you must watch your battery. Refill at the depot or a charger before the next job.",
-      "license_price": 150,
       "requires": {
-        "min_tick": 240,
-        "min_deliveries": 5
+        "min_deliveries": 5,
+        "min_tick": 240
       },
-      "council_grace_ticks": 1800,
-      "forced_fee_share": 0.5,
-      "effects": [
-        {
-          "type": "reveal_district",
-          "district": "republica"
-        }
-      ],
-      "unlocks": ["charging_purchase"]
+      "title": "Pra\u00e7a da Rep\u00fablica",
+      "unlocks": [
+        "charging_purchase"
+      ]
     },
     {
-      "id": "t02_paulista",
-      "title": "Avenida Paulista",
       "description": "The avenue lights up. You may now decline orders you cannot serve well, customers remember how you treat them, every district keeps its own service record, and a route planner licence can drive scooters for you.",
-      "license_price": 500,
-      "requires": {
-        "min_tick": 700,
-        "min_deliveries": 20,
-        "min_reputation": 3
-      },
-      "council_grace_ticks": 2400,
-      "forced_fee_share": 0.5,
       "effects": [
         {
-          "type": "reveal_district",
-          "district": "paulista"
+          "district": "paulista",
+          "type": "reveal_district"
         }
       ],
-      "unlocks": ["decline", "satisfaction", "district_rep", "route_planner"]
+      "id": "t02_paulista",
+      "requires": {
+        "min_deliveries": 20,
+        "min_reputation": 3,
+        "min_tick": 700
+      },
+      "title": "Avenida Paulista",
+      "unlocks": [
+        "decline",
+        "satisfaction",
+        "district_rep",
+        "route_planner"
+      ]
     },
     {
-      "id": "t03_ponte",
-      "title": "Ponte do Pinheiros",
       "description": "The Pinheiros is bridged and the west bank opens. Express orders pay far more but must arrive fast; vans join the garage.",
-      "license_price": 1200,
-      "requires": {
-        "min_tick": 1200,
-        "min_deliveries": 40,
-        "min_reputation": 3.5
-      },
-      "council_grace_ticks": 2400,
-      "forced_fee_share": 0.5,
       "effects": [
         {
-          "type": "reveal_district",
-          "district": "oeste"
+          "district": "oeste",
+          "type": "reveal_district"
         },
         {
-          "type": "add_charger",
           "entities": [
             {
+              "capacity": 1,
               "id": "ch_ponte",
               "pos": {
                 "x": 5,
                 "y": 10
-              },
-              "capacity": 1
+              }
             }
-          ]
+          ],
+          "type": "add_charger"
         },
         {
-          "type": "grant_car_class",
-          "class": "van"
+          "class": "van",
+          "type": "grant_car_class"
         }
       ],
-      "unlocks": ["express"]
+      "id": "t03_ponte",
+      "requires": {
+        "min_deliveries": 40,
+        "min_reputation": 3.5,
+        "min_tick": 1200
+      },
+      "title": "Ponte do Pinheiros",
+      "unlocks": [
+        "express"
+      ]
     },
     {
-      "id": "t04_ibirapuera",
-      "title": "Parque Ibirapuera",
       "description": "Kitchens now take time to cook and can only prepare a few orders at once. Wait for the food, or run another drop first?",
-      "license_price": 2500,
-      "requires": {
-        "min_tick": 1900,
-        "min_deliveries": 70,
-        "min_reputation": 3.5
-      },
-      "council_grace_ticks": 2400,
-      "forced_fee_share": 0.5,
       "effects": [
         {
-          "type": "reveal_district",
-          "district": "ibirapuera"
+          "district": "ibirapuera",
+          "type": "reveal_district"
         },
         {
-          "type": "add_customer",
           "entities": [
             {
+              "demands": [
+                "pizza",
+                "cafe"
+              ],
               "id": "c_clementino",
+              "jitter_ticks": 20,
               "name": "Vila Clementino",
+              "order_interval_ticks": 105,
               "pos": {
                 "x": 18,
                 "y": 37
-              },
-              "demands": ["pizza", "cafe"],
-              "order_interval_ticks": 105,
-              "jitter_ticks": 20
+              }
             }
-          ]
+          ],
+          "type": "add_customer"
         }
       ],
-      "unlocks": ["kitchen_prep"]
+      "id": "t04_ibirapuera",
+      "requires": {
+        "min_deliveries": 70,
+        "min_reputation": 3.5,
+        "min_tick": 1900
+      },
+      "title": "Parque Ibirapuera",
+      "unlocks": [
+        "kitchen_prep"
+      ]
     },
     {
-      "id": "t05_patio",
-      "title": "Pátio da Sé",
-      "description": "Bulk orders need real trucks, but República bans trucks at rush hour and bike lanes cut across its blocks. Pick the right vehicle for each job.",
-      "license_price": 4500,
-      "requires": {
-        "min_tick": 2700,
-        "min_deliveries": 110,
-        "min_reputation": 3.5
-      },
-      "council_grace_ticks": 2400,
-      "forced_fee_share": 0.5,
+      "description": "Bulk orders need real trucks, but Rep\u00fablica bans trucks at rush hour and bike lanes cut across its blocks. Pick the right vehicle for each job.",
       "effects": [
         {
-          "type": "upgrade_depot",
+          "charge_slots": 8,
           "depot": "d_main",
-          "charge_slots": 8
+          "type": "upgrade_depot"
         },
         {
-          "type": "grant_car_class",
-          "class": "truck"
+          "class": "truck",
+          "type": "grant_car_class"
         }
       ],
-      "unlocks": ["bulk", "vehicle_access"]
+      "id": "t05_patio",
+      "requires": {
+        "min_deliveries": 110,
+        "min_reputation": 3.5,
+        "min_tick": 2700
+      },
+      "title": "P\u00e1tio da S\u00e9",
+      "unlocks": [
+        "bulk",
+        "vehicle_access"
+      ]
     },
     {
-      "id": "t06_marginal",
-      "title": "Marginal Sul",
       "description": "A daily rush hour sets in: demand peaks twice a day. Charge ahead of the peak; the e-cargo bike joins the garage to slip through the lanes.",
-      "license_price": 7000,
-      "requires": {
-        "min_tick": 3600,
-        "min_deliveries": 160,
-        "min_reputation": 3.5
-      },
-      "council_grace_ticks": 2400,
-      "forced_fee_share": 0.5,
       "effects": [
         {
-          "type": "add_charger",
           "entities": [
             {
+              "capacity": 1,
               "id": "ch_sul",
               "pos": {
                 "x": 15,
                 "y": 39
-              },
-              "capacity": 1
+              }
             }
-          ]
+          ],
+          "type": "add_charger"
         },
         {
-          "type": "add_customer",
           "entities": [
             {
+              "demands": [
+                "pizza"
+              ],
               "id": "c_vila_olimpia",
-              "name": "Vila Olímpia",
+              "jitter_ticks": 20,
+              "name": "Vila Ol\u00edmpia",
+              "order_interval_ticks": 105,
               "pos": {
                 "x": 36,
                 "y": 33
-              },
-              "demands": ["pizza"],
-              "order_interval_ticks": 105,
-              "jitter_ticks": 20
+              }
             }
-          ]
+          ],
+          "type": "add_customer"
         },
         {
-          "type": "grant_car_class",
-          "class": "cargo_bike"
+          "class": "cargo_bike",
+          "type": "grant_car_class"
         }
       ],
-      "unlocks": ["calendar"]
+      "id": "t06_marginal",
+      "requires": {
+        "min_deliveries": 160,
+        "min_reputation": 3.5,
+        "min_tick": 3600
+      },
+      "title": "Marginal Sul",
+      "unlocks": [
+        "calendar"
+      ]
     },
     {
-      "id": "t07_contratos",
-      "title": "Contratos",
       "description": "Monthly contracts are on offer: opt in to a promise about volume, exclusivity or zero expiries, and bet your own capacity on keeping it.",
-      "license_price": 10000,
-      "requires": {
-        "min_tick": 4600,
-        "min_deliveries": 220,
-        "min_reputation": 3.8
-      },
-      "council_grace_ticks": 2400,
-      "forced_fee_share": 0.5,
       "effects": [
         {
-          "type": "add_charger",
           "entities": [
             {
+              "capacity": 1,
               "id": "ch_se_leste",
               "pos": {
                 "x": 35,
                 "y": 11
-              },
-              "capacity": 1
+              }
             }
-          ]
+          ],
+          "type": "add_charger"
         }
       ],
-      "unlocks": ["contracts"]
+      "id": "t07_contratos",
+      "requires": {
+        "min_deliveries": 220,
+        "min_reputation": 3.8,
+        "min_tick": 4600
+      },
+      "title": "Contratos",
+      "unlocks": [
+        "contracts"
+      ]
     },
     {
-      "id": "t08_hub",
-      "title": "Hub Paulista",
       "description": "You can now build chargers, roads, bridges and depots, and hand cargo between cars at a depot. A second depot opens on the avenue: design a hub-and-spoke network.",
-      "license_price": 15000,
-      "requires": {
-        "min_tick": 5700,
-        "min_deliveries": 290,
-        "min_reputation": 3.8
-      },
-      "council_grace_ticks": 2400,
-      "forced_fee_share": 0.5,
       "effects": [
         {
-          "type": "add_depot",
           "entities": [
             {
+              "charge_slots": 4,
               "id": "d_paulista",
               "pos": {
                 "x": 39,
                 "y": 21
-              },
-              "charge_slots": 4
+              }
             }
-          ]
+          ],
+          "type": "add_depot"
         }
       ],
-      "unlocks": ["infrastructure", "transfer"]
+      "id": "t08_hub",
+      "requires": {
+        "min_deliveries": 290,
+        "min_reputation": 3.8,
+        "min_tick": 5700
+      },
+      "title": "Hub Paulista",
+      "unlocks": [
+        "infrastructure",
+        "transfer"
+      ]
     },
     {
-      "id": "t09_chuva",
-      "title": "Temporada de Chuva",
       "description": "Storms, outages, festivals and strikes are now forecast ahead of time. Hedge against them: charge up early and spread your fleet.",
-      "license_price": 22000,
-      "requires": {
-        "min_tick": 6900,
-        "min_deliveries": 370,
-        "min_reputation": 4
-      },
-      "council_grace_ticks": 2400,
-      "forced_fee_share": 0.5,
       "effects": [
         {
-          "type": "add_charger",
           "entities": [
             {
+              "capacity": 1,
               "id": "ch_chuva",
               "pos": {
                 "x": 23,
                 "y": 21
-              },
-              "capacity": 1
+              }
             }
-          ]
+          ],
+          "type": "add_charger"
         }
       ],
-      "unlocks": ["disruptions"]
+      "id": "t09_chuva",
+      "requires": {
+        "min_deliveries": 370,
+        "min_reputation": 4,
+        "min_tick": 6900
+      },
+      "title": "Temporada de Chuva",
+      "unlocks": [
+        "disruptions"
+      ]
     },
     {
-      "id": "t10_central",
-      "title": "Central de Operações",
       "description": "Dispatcher rules let policies assign orders for you, and the city starts sending cold-chain, scheduled, batch and VIP orders. Beyond this point the city grows by one generated district per tier.",
-      "license_price": 32000,
-      "requires": {
-        "min_tick": 8200,
-        "min_deliveries": 450,
-        "min_reputation": 4
-      },
-      "council_grace_ticks": 3000,
-      "forced_fee_share": 0.5,
       "effects": [
         {
-          "type": "upgrade_depot",
+          "charge_slots": 12,
           "depot": "d_main",
-          "charge_slots": 12
+          "type": "upgrade_depot"
         }
       ],
-      "unlocks": ["dispatcher", "cold_chain", "scheduled", "batch", "vip", "procedural"]
+      "id": "t10_central",
+      "requires": {
+        "min_deliveries": 450,
+        "min_reputation": 4,
+        "min_tick": 8200
+      },
+      "title": "Central de Opera\u00e7\u00f5es",
+      "unlocks": [
+        "cold_chain",
+        "scheduled",
+        "batch",
+        "vip",
+        "procedural"
+      ]
     }
-  ]
+  ],
+  "width": 40
 }

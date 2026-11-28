@@ -36,14 +36,6 @@ func (c *Client) QuoteBuild(ctx context.Context, kind string, x, y int) (BuildQu
 	return wrap.Delivery.BuildQuote, nil
 }
 
-// BuyTier buys the next tier's licence. The engine refuses it unless the tier
-// is eligible and affordable.
-func (c *Client) BuyTier(ctx context.Context) error {
-	return c.mutate(ctx,
-		`mutation($id: ID!, $t: String) { deliveryBuyTier(id: $id, ownerToken: $t) { tick tier } }`,
-		map[string]any{"id": c.ID, "t": c.Token})
-}
-
 // DeclineOrder settles a PENDING or ASSIGNED order. A batch member declines
 // its whole uncollected group in the engine.
 func (c *Client) DeclineOrder(ctx context.Context, orderID string) error {
@@ -66,12 +58,39 @@ func (c *Client) AcceptContract(ctx context.Context, offerID string) error {
 		map[string]any{"id": c.ID, "offer": offerID, "t": c.Token})
 }
 
-// Retire ends the run and banks the final score. Every mutation after it fails
-// with GAME_OVER, reads keep working.
-func (c *Client) Retire(ctx context.Context) error {
+// BuyLicense purchases one automation licence for the whole fleet.
+func (c *Client) BuyLicense(ctx context.Context, license string) error {
 	return c.mutate(ctx,
-		`mutation($id: ID!, $t: String) { deliveryRetire(id: $id, ownerToken: $t) { tick runOver endReason finalScore } }`,
-		map[string]any{"id": c.ID, "t": c.Token})
+		`mutation($id: ID!, $license: Delivery_License!, $t: String) { deliveryBuyLicense(id: $id, license: $license, ownerToken: $t) { tick licenses } }`,
+		map[string]any{"id": c.ID, "license": license, "t": c.Token})
+}
+
+// SetAutoRun hands one car to the engine autopilot (or takes it back).
+func (c *Client) SetAutoRun(ctx context.Context, carID string, enabled bool) error {
+	return c.mutate(ctx,
+		`mutation($id: ID!, $car: ID!, $enabled: Boolean!, $t: String) { deliverySetAutoRun(id: $id, carId: $car, enabled: $enabled, ownerToken: $t) { tick } }`,
+		map[string]any{"id": c.ID, "car": carID, "enabled": enabled, "t": c.Token})
+}
+
+// DriveTo replaces a car's driving with one engine-planned destination.
+func (c *Client) DriveTo(ctx context.Context, carID string, x, y int) error {
+	return c.mutate(ctx,
+		`mutation($id: ID!, $car: ID!, $x: Int!, $y: Int!, $t: String) { deliveryDriveTo(id: $id, carId: $car, x: $x, y: $y, ownerToken: $t) { tick } }`,
+		map[string]any{"id": c.ID, "car": carID, "x": x, "y": y, "t": c.Token})
+}
+
+// CancelDrive clears a car's engine stops without unassigning its orders.
+func (c *Client) CancelDrive(ctx context.Context, carID string) error {
+	return c.mutate(ctx,
+		`mutation($id: ID!, $car: ID!, $t: String) { deliveryCancelDrive(id: $id, carId: $car, ownerToken: $t) { tick } }`,
+		map[string]any{"id": c.ID, "car": carID, "t": c.Token})
+}
+
+// TransferOrder moves carried cargo between two cars standing on one depot.
+func (c *Client) TransferOrder(ctx context.Context, orderID, toCarID string) error {
+	return c.mutate(ctx,
+		`mutation($id: ID!, $order: ID!, $car: ID!, $t: String) { deliveryTransferOrder(id: $id, orderId: $order, toCarId: $car, ownerToken: $t) { tick } }`,
+		map[string]any{"id": c.ID, "order": orderID, "car": toCarID, "t": c.Token})
 }
 
 // Event is one row of the session's activity feed.
@@ -114,7 +133,6 @@ type CityRules struct {
 		Enabled bool           `json:"enabled"`
 		Prices  map[string]int `json:"prices"`
 		Limits  struct {
-			Chargers  int `json:"chargers"`
 			HubLevels int `json:"hub_levels"`
 		} `json:"limits"`
 	} `json:"infrastructure"`
@@ -124,6 +142,7 @@ type CityRules struct {
 		DepotRate           int `json:"depot_rate"`
 		ChargerRate         int `json:"charger_rate"`
 		ChargerPricePerTick int `json:"charger_price_per_tick"`
+		DepotPricePerTick   int `json:"depot_price_per_tick"`
 	} `json:"charging"`
 	Fleet struct {
 		TowFeePerTile int `json:"tow_fee_per_tile"`
@@ -134,6 +153,7 @@ type CityRules struct {
 		WagePerDay        int `json:"wage_per_day"`
 		MaintenancePerDay int `json:"maintenance_per_day"`
 		AgingSteps        int `json:"aging_steps"`
+		StepCost          int `json:"step_cost"`
 	} `json:"car_classes"`
 	Economy *struct {
 		ParkedWageShare     float64 `json:"parked_wage_share"`
@@ -164,6 +184,7 @@ type CityRules struct {
 		MinRouteTicks        int            `json:"min_route_ticks"`
 		MinDeadlineTicks     int            `json:"min_deadline_ticks"`
 		UnreachableLegTicks  int            `json:"unreachable_leg_ticks"`
+		DeadheadSlack        float64        `json:"deadhead_slack"`
 	} `json:"orders"`
 	Kitchens []struct {
 		ID   string   `json:"id"`
@@ -171,10 +192,8 @@ type CityRules struct {
 	} `json:"kitchens"`
 	Customers []AuthoredCustomer `json:"customers"`
 	Tiers     []struct {
-		ID               string  `json:"id"`
-		CouncilGraceTick int     `json:"council_grace_ticks"`
-		ForcedFeeShare   float64 `json:"forced_fee_share"`
-		Effects          []struct {
+		ID      string `json:"id"`
+		Effects []struct {
 			Type     string             `json:"type"`
 			Entities []AuthoredCustomer `json:"entities"`
 		} `json:"effects"`
@@ -196,24 +215,29 @@ type AuthoredCustomer struct {
 }
 
 // quote mirrors the engine's first-assignment re-quote: the ticks a car at
-// from would get, slack x (from->kitchen + kitchen->customer) in walking
-// steps, floored by the city's minimums. steps returns -1 for no route.
+// from would get, deadhead_slack x (from->kitchen) + slack x (kitchen->customer)
+// in walking steps (slack on both legs when deadhead_slack is unset), floored
+// by the city's minimums. steps returns -1 for no route.
 func (r *CityRules) quote(pressure float64, kind string, prep int, steps func(a, b Point) int, from, kitchen, customer Point) int {
 	if r == nil || r.Pressure == nil || r.Pressure.Curves.DeadlineSlack == nil {
 		return 0
 	}
 	o := r.Orders
 	slack := r.Pressure.Curves.DeadlineSlack.at(pressure)
-	total := 0
-	for _, leg := range [2]int{steps(from, kitchen), steps(kitchen, customer)} {
-		if leg >= 0 {
-			total += leg
-		} else {
-			total += o.UnreachableLegTicks
+	legs := [2]int{steps(from, kitchen), steps(kitchen, customer)}
+	for i, leg := range legs {
+		if leg < 0 {
+			legs[i] = o.UnreachableLegTicks
 		}
 	}
-	total = max(total, o.MinRouteTicks)
-	est := max(float64(total)*slack, float64(o.MinDeadlineTicks))
+	if short := o.MinRouteTicks - legs[0] - legs[1]; short > 0 {
+		legs[1] += short
+	}
+	est := float64(legs[0]+legs[1]) * slack
+	if o.DeadheadSlack > 0 {
+		est = float64(legs[0])*o.DeadheadSlack + float64(legs[1])*slack
+	}
+	est = max(est, float64(o.MinDeadlineTicks))
 	window := int(est+0.5) + max(prep, 0)
 	if k, ok := r.OrderKinds[strings.ToLower(kind)]; ok {
 		window = max(1, int(float64(window)*k.DeadlineMult+0.5))
@@ -268,11 +292,11 @@ func (c *Client) LoadCityRules(ctx context.Context, cityID string) (*CityRules, 
 		rates.Charger = cfg.Charging.ChargerRate
 	}
 	rates.Price = cfg.Charging.ChargerPricePerTick
-	coldCargoTicks = cfg.OrderKinds["cold"].MaxCargoTicks
-	tierFeeShare = map[string]float64{}
-	for _, t := range cfg.Tiers {
-		tierFeeShare[t.ID] = t.ForcedFeeShare
+	rates.DepotPrice = cfg.Charging.DepotPricePerTick
+	for name, class := range cfg.CarClasses {
+		classStepCost[name] = class.StepCost
 	}
+	coldCargoTicks = cfg.OrderKinds["cold"].MaxCargoTicks
 	return &cfg, nil
 }
 
@@ -286,10 +310,22 @@ type MechanicRules struct {
 			RewardMultiplier *Curve `json:"reward_multiplier"`
 		} `json:"curves"`
 	} `json:"pressure"`
-	Credit     json.RawMessage `json:"credit"`
-	Automation json.RawMessage `json:"automation"`
-	Dispatcher json.RawMessage `json:"dispatcher"`
-	Procedural json.RawMessage `json:"procedural"`
+	Districts  map[string]json.RawMessage `json:"districts"`
+	Credit     json.RawMessage            `json:"credit"`
+	Automation *AutomationRules           `json:"automation"`
+	Procedural json.RawMessage            `json:"procedural"`
+}
+
+// AutomationRules is the optional automation config block: the route-planner
+// and autopilot licence prices and their daily fees.
+type AutomationRules struct {
+	RoutePlannerPrice  int     `json:"route_planner_price"`
+	RoutePlannerPerDay int     `json:"route_planner_per_day"`
+	AutopilotPrice     int     `json:"autopilot_price"`
+	AutopilotPerDay    int     `json:"autopilot_per_day"`
+	RechargeTo         float64 `json:"recharge_to"`
+	IdleReturnDepot    bool    `json:"idle_return_depot"`
+	ChargeMargin       int     `json:"charge_margin"`
 }
 
 type Curve struct {
@@ -331,10 +367,17 @@ func writeMechanics(b *strings.Builder, s *Snapshot, r *MechanicRules) {
 	if s.FinalScore != nil {
 		fmt.Fprintf(b, "Final score: %d.\n", *s.FinalScore)
 	}
-	b.WriteString("Standard runs can borrow within unlocked credit and end at a month boundary below the credit limit; relaxed runs have no interest or bankruptcy. Cash runway is not a borrowing budget. These players keep manual routing: clearMoves/moveCar overrides auto-run and clears server stops. Licences do not make this player's planner automatic.\n")
+	b.WriteString("Standard runs can borrow within unlocked credit and end at a month boundary below the credit limit; relaxed runs have no interest or bankruptcy. Cash runway is not a borrowing budget.\n")
 	if r == nil {
 		b.WriteString("City config unavailable: kind distributions, fees and procedural limits are unknown; use live order quantities, deadlines, rewards and server affordability.\n")
 		return
+	}
+	if a := r.Automation; a != nil {
+		fmt.Fprintf(b, "Automation: ROUTE_PLANNER (drive_to) $%d once + $%d per billing day; AUTOPILOT (auto_run) $%d once + $%d per billing day, which requires the route planner first. Fees are billed while a licence is owned, used or not. Auto-run cars are driven by the engine: it plans closure-aware routes to the orders you assigned, charges at %d%% battery and %s; it ignores traffic and forecast disruptions. Towing or any manual move cancels a car's automation. Assignment is always yours: no rule engine assigns orders.\n",
+			a.RoutePlannerPrice, a.RoutePlannerPerDay, a.AutopilotPrice, a.AutopilotPerDay,
+			int(a.RechargeTo*100), map[bool]string{true: "returns idle cars to a depot", false: "parks idle cars in place"}[a.IdleReturnDepot])
+	} else {
+		b.WriteString("Automation config unavailable: licence prices and fees are unknown; the server refuses licence purchases that are locked or unaffordable.\n")
 	}
 	if r.Pressure != nil {
 		if c := r.Pressure.Curves.DeadlineSlack; c != nil {
@@ -363,8 +406,6 @@ func writeMechanics(b *strings.Builder, s *Snapshot, r *MechanicRules) {
 		raw               json.RawMessage
 	}{
 		{"Credit", "tier-scaled credit and monthly interest; only while unlocked", r.Credit},
-		{"Automation", "optional route-planner licence and daily fee; only while unlocked and owned", r.Automation},
-		{"Dispatcher", "optional dispatcher licence, daily fee and rule limit; only while unlocked and owned", r.Dispatcher},
 		{"Procedural", "deterministic generated districts after authored tiers; geometry and entities come from each live snapshot, not this authored catalogue", r.Procedural},
 	} {
 		if len(block.raw) > 0 && string(block.raw) != "null" {

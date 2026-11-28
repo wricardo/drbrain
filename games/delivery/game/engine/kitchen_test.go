@@ -13,6 +13,7 @@ func kitchenWorld(t *testing.T, prep, slots int) *World {
 	w.City.Kitchens[0].PrepTicks = map[string]int{"pizza": prep}
 	w.City.Kitchens[0].Slots = slots
 	w.City.Kitchens[0].Bays = 2
+	grant(w, MechKitchenPrep)
 	return w
 }
 
@@ -219,7 +220,7 @@ func TestKitchenGatingAndBays(t *testing.T) {
 	w := orderWorld(t)
 	w.spawnOneFor(w.City.Customers[0])
 	if w.KitchenSlots("k1") != 0 || w.KitchenQueue("k1") != 0 || w.Orders[0].ReadyTick != 0 {
-		t.Fatal("legacy city enabled undeclared kitchen prep")
+		t.Fatal("undeclared kitchen prep ran without an unlock")
 	}
 	if got := w.City.CarCapacity(w.City.Kitchens[0].Pos); got != 1 {
 		t.Fatalf("default kitchen bays = %d, want 1", got)
@@ -228,12 +229,12 @@ func TestKitchenGatingAndBays(t *testing.T) {
 	if got := w.City.CarCapacity(w.City.Kitchens[0].Pos); got != 2 {
 		t.Fatalf("authored kitchen bays = %d, want 2", got)
 	}
-	w.tiers = []TierConfig{{}}
+	w.unlocked = map[Mechanic]bool{}
 	w.spawnOneFor(w.City.Customers[0])
 	if w.KitchenSlots("k1") != 0 || w.KitchenQueue("k1") != 0 || w.Orders[0].ReadyTick != 0 {
-		t.Fatal("tiered city enabled locked kitchen prep")
+		t.Fatal("locked kitchen prep still ran")
 	}
-	w.unlocked[MechKitchenPrep] = true
+	grant(w, MechKitchenPrep)
 	if w.KitchenSlots("k1") != 2 {
 		t.Fatal("tier unlock did not enable declared kitchen prep")
 	}

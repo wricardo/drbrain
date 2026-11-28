@@ -25,18 +25,18 @@ const declineMutation = `mutation ($id: ID!, $order: ID!, $token: String) {
 	}
 }`
 
-// A private tierless copy exercises legacy availability without enabling decline
-// in any shipped city's progression ladder.
+// A private copy exercises decline without enabling it in any shipped city's
+// progression ladder.
 func newDeclineTestServer(t *testing.T) (*httptest.Server, *session.Manager) {
 	t.Helper()
 	cfg, err := engine.LoadCityConfig(deliveryCityPath(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Tiers = nil
 	cfg.OrderKinds = map[engine.OrderKind]engine.OrderKindConfig{
 		engine.KindStandard: {Weight: engine.Curve{Base: 1, Min: 1, Max: 1}, MinSize: 1, MaxSize: 3, DeadlineMult: 1, PayMult: 1},
 	}
+	cfg.Tiers = []engine.TierConfig{engine.FreeStartTier(cfg)}
 	raw, err := json.Marshal(cfg)
 	if err != nil {
 		t.Fatal(err)

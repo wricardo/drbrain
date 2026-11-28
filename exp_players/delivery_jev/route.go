@@ -22,12 +22,24 @@ const stopMargin = 2
 // chargeRates holds the city's charging numbers, read from the city config at
 // start. The defaults are the pessimistic shipped-map values.
 type chargeRates struct {
-	Depot   int // battery per tick at a depot
-	Charger int // battery per tick at a standalone charger
-	Price   int // dollars per tick at a standalone charger; depots are free
+	Depot      int // battery per tick at a depot
+	Charger    int // battery per tick at a standalone charger
+	Price      int // dollars per full tick at a standalone charger
+	DepotPrice int // dollars per full tick at a depot; 0 is free
 }
 
 var rates = chargeRates{Depot: 6, Charger: 2}
+
+// classStepCost is each car class's battery per step from the city config.
+// Bigger vehicles burn more per tile; a missing class burns 1.
+var classStepCost = map[string]int{}
+
+func stepCostOf(class string) int {
+	if k := classStepCost[class]; k > 0 {
+		return k
+	}
+	return 1
+}
 
 func (g *grid) isDepot(p Point) bool {
 	for _, d := range g.depots {
@@ -92,9 +104,15 @@ type legKey struct{ ax, ay, bx, by int }
 type router struct {
 	g    *grid
 	memo map[legKey]int
+	step int // battery per step of the car being planned
 }
 
-func newRouter(g *grid) *router { return &router{g: g, memo: map[legKey]int{}} }
+func newRouter(g *grid) *router { return &router{g: g, memo: map[legKey]int{}, step: 1} }
+
+// energy is the battery a drive of path cost c burns for the planned class.
+// The path cost counts a step once plus the ground surcharge; scaling all of it
+// overstates ground for bigger classes, which only keeps plans safer.
+func (r *router) energy(c int) int { return c * max(r.step, 1) }
 
 const unreachable = 1 << 20
 
@@ -162,9 +180,9 @@ func (r *router) legPlan(from Point, battery, maxB int, to Point, tail int) (leg
 			if c >= unreachable {
 				continue
 			}
-			need := c + 1
+			need := r.energy(c) + 1
 			if v == stop {
-				need = c + stopMargin + tail
+				need = r.energy(c) + stopMargin + tail
 			}
 			have, wt := bat[u], 0
 			if need > have {
@@ -175,7 +193,7 @@ func (r *router) legPlan(from Point, battery, maxB int, to Point, tail int) (leg
 				have = need
 			}
 			if d := dist[u] + wt + c; d < dist[v] {
-				dist[v], prev[v], wait[v], bat[v] = d, u, wt, have-c
+				dist[v], prev[v], wait[v], bat[v] = d, u, wt, have-r.energy(c)
 			}
 		}
 	}
@@ -227,7 +245,7 @@ func (r *router) orderStops(car Car, live []Order) ([]stop, bool) {
 		left[o.ID] = o.safeTicks(now)
 		after := -1
 		if o.State == "ASSIGNED" {
-			k, ok := g.kitchens[o.KitchenID]
+			k, ok := g.kitchens[o.Kitchen.ID]
 			if !ok {
 				return nil, false
 			}
@@ -240,7 +258,7 @@ func (r *router) orderStops(car Car, live []Order) ([]stop, bool) {
 			}
 			st = append(st, stop{P: k, Label: "kitchen (" + k.ID + ")", Order: o.ID, after: -1, Ready: ready, Cold: o.Kind == "COLD"})
 		}
-		c, ok := g.customers[o.CustomerID]
+		c, ok := g.customers[o.Customer.ID]
 		if !ok {
 			return nil, false
 		}
@@ -379,7 +397,7 @@ func (r *router) tailAfter(stops []stop, i int) int {
 	if best >= unreachable {
 		return 0
 	}
-	return best
+	return r.energy(best)
 }
 
 // planTour plans the car's live orders from where it stands now.
@@ -387,6 +405,7 @@ func (r *router) planTour(car Car, live []Order) Tour {
 	if g := r.g.forCar(car); g != r.g {
 		return newRouter(g).planTour(car, live)
 	}
+	r.step = stepCostOf(car.ClassName)
 	stops, ok := r.orderStops(car, live)
 	if !ok {
 		return Tour{Reason: "a stop is not on the map or unreachable"}
@@ -456,8 +475,8 @@ func (r *router) planTour(car Car, live []Order) Tour {
 				best = c
 			}
 		}
-		if best > b {
-			return Tour{Reason: fmt.Sprintf("would end with battery %d, %d from the nearest charge tile", b, best)}
+		if r.energy(best) > b {
+			return Tour{Reason: fmt.Sprintf("would end with battery %d, %d from the nearest charge tile", b, r.energy(best))}
 		}
 	}
 	return t

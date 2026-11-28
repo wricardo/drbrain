@@ -16,6 +16,7 @@ import (
 	"github.com/99designs/gqlgen/graphql/handler/transport"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/wricardo/drbrain/games/delivery/game/engine"
 	"github.com/wricardo/drbrain/games/delivery/game/session"
 	"github.com/wricardo/drbrain/games/delivery/graph/generated"
 	"github.com/wricardo/drbrain/platform/account"
@@ -157,7 +158,7 @@ func createForToken(t *testing.T, ts *httptest.Server, accountID, id string) (st
 		}
 	}
 	res := gqlAs(t, ts, accountID, `mutation ($id: ID) {
-		createSession(id: $id, seed: 3) { session { id } ownerToken }
+		createSession(id: $id, seed: "3") { session { id } ownerToken }
 	}`, map[string]any{"id": id})
 	if len(res.Errors) > 0 {
 		t.Fatalf("create: %v", res.Errors)
@@ -209,7 +210,7 @@ func TestGatedMutationsRejectMissingAndWrongTokens(t *testing.T) {
 		name  string
 		query string
 	}{
-		{"moveCar", `mutation ($id: ID!, $t: String) { moveCar(id: $id, carId: "car_1", direction: SOUTH, ownerToken: $t) { id } }`},
+		{"moveCar", `mutation ($id: ID!, $t: String) { moveCar(id: $id, carId: "car_1", directions: [SOUTH], ownerToken: $t) { id } }`},
 		{"clearMoves", `mutation ($id: ID!, $t: String) { clearMoves(id: $id, carId: "car_1", ownerToken: $t) { id } }`},
 		{"setSpeed", `mutation ($id: ID!, $t: String) { setSpeed(id: $id, speed: 1, ownerToken: $t) { id } }`},
 		{"assignOrder", `mutation ($id: ID!, $t: String) { assignOrder(id: $id, orderId: "o1", carId: "car_1", ownerToken: $t) { id } }`},
@@ -459,4 +460,103 @@ func TestSubscriptionIsPublic(t *testing.T) {
 		}
 	}
 	t.Fatalf("no data frame: %v", sc.Err())
+}
+
+// TestSubscriptionSeqDistinguishesSameTickFrames covers the ordering contract
+// end to end: two queued moves leave the clock at 0, so the frames differ only
+// by seq. Without it a client cannot tell which of two same-tick frames is the
+// newer state, which is exactly the bug `seq` exists to prevent.
+func TestSubscriptionSeqDistinguishesSameTickFrames(t *testing.T) {
+	ts, mgr, _, _, _ := newOwnershipServer(t)
+	id, token := createForToken(t, ts, "", "sub2")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	body, err := json.Marshal(map[string]any{
+		"query":     `subscription ($id: ID!) { session(id: $id) { tick seq cars { id queuedMoves } } }`,
+		"variables": map[string]any{"id": id},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL, bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+
+	frames := make(chan struct {
+		Tick int `json:"tick"`
+		Seq  int `json:"seq"`
+	}, 8)
+	go func() {
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			line := sc.Text()
+			if !strings.HasPrefix(line, "data:") {
+				continue
+			}
+			var env struct {
+				Data struct {
+					Session struct {
+						Tick int `json:"tick"`
+						Seq  int `json:"seq"`
+					} `json:"session"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal([]byte(strings.TrimSpace(strings.TrimPrefix(line, "data:"))), &env); err != nil {
+				continue
+			}
+			select {
+			case frames <- struct {
+				Tick int `json:"tick"`
+				Seq  int `json:"seq"`
+			}{env.Data.Session.Tick, env.Data.Session.Seq}:
+			default:
+			}
+		}
+		close(frames)
+	}()
+
+	// The eager frame opens the stream; every later mutation adds one.
+	waitFrame := func(what string) (int, int) {
+		t.Helper()
+		select {
+		case f, ok := <-frames:
+			if !ok {
+				t.Fatalf("%s: stream closed", what)
+			}
+			return f.Tick, f.Seq
+		case <-ctx.Done():
+			t.Fatalf("%s: no frame before the deadline", what)
+		}
+		return 0, 0
+	}
+	tick0, seq0 := waitFrame("eager frame")
+
+	sess, ok := mgr.Get(id)
+	if !ok {
+		t.Fatalf("session %q is not live", id)
+	}
+	for i := range 2 {
+		sess.Do(func(w *engine.World) { _ = w.QueueMove("car_1", engine.North) })
+		tick, seq := waitFrame("queued move " + itoa(i+1))
+		if tick != tick0 {
+			t.Fatalf("queued move %d advanced the clock to %d; this test needs same-tick frames", i+1, tick)
+		}
+		if seq <= seq0 {
+			t.Fatalf("frame %d seq = %d, want above %d (same tick %d)", i+1, seq, seq0, tick0)
+		}
+		seq0 = seq
+	}
+	_ = token
 }

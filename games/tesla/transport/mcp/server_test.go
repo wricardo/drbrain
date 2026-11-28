@@ -27,6 +27,7 @@ type mockGameService struct {
 	resetFunc         func(ctx context.Context, sessionID string) (*engine.GameState, error)
 	createSessionFunc func(ctx context.Context, configName string, opts ...service.CreateSessionOptions) (*service.SessionInfo, error)
 	historyFunc       func(ctx context.Context, sessionID string, opts service.HistoryOptions) (*service.HistoryResponse, error)
+	progressFunc      func() ([]service.ProgressSeries, error)
 	listSessionsFunc  func(ctx context.Context) ([]*service.SessionInfo, error)
 }
 
@@ -105,6 +106,14 @@ func (m *mockGameService) GetMoveHistory(ctx context.Context, sessionID string, 
 		return m.historyFunc(ctx, sessionID, opts)
 	}
 	return &service.HistoryResponse{}, nil
+}
+
+// progressFunc drives the analytics reader; the MCP surface does not expose it.
+func (m *mockGameService) ProgressHistory(context.Context, service.ProgressQuery) ([]service.ProgressSeries, error) {
+	if m.progressFunc != nil {
+		return m.progressFunc()
+	}
+	return nil, nil
 }
 func (m *mockGameService) ListMaps(ctx context.Context) ([]*service.MapInfo, error) {
 	return []*service.MapInfo{}, nil

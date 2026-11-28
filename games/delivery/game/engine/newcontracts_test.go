@@ -17,6 +17,11 @@ func fixedContractCurve(value float64) Curve {
 func configureContractWorld(w *World) {
 	w.Seed = 123
 	w.ticksPerMonth = 600
+	// Contracts are enabled by a config block injected after the world was
+	// built, so record the unlock on tier 0 too: monthlyContractOffers decides
+	// availability from the applied tier log, not from the live unlock map.
+	w.tiers[0].Unlocks = append(w.tiers[0].Unlocks, string(MechContracts))
+	grant(w, MechContracts)
 	w.contractsCfg = &ContractsConfig{
 		OffersPerMonth: 3, OfferWindowTicks: 240, MaxActive: 2,
 		DistrictVolume: DistrictVolumeConfig{
@@ -195,14 +200,14 @@ func TestContractAcceptanceWindowLimitDuplicateAndSlotReuse(t *testing.T) {
 func TestContractMutationGuardsAndDisabledOutcomes(t *testing.T) {
 	w := contractWorld(t)
 	offer := contractOffer(t, w, ContractZeroExpiry)
-	w.tiers = []TierConfig{{}}
+	w.unlocked = map[Mechanic]bool{}
 	if err := w.AcceptContract(offer.ID); !errors.Is(err, ErrLocked) {
 		t.Fatalf("locked acceptance = %v", err)
 	}
 	if len(w.ContractOffers()) != 0 {
 		t.Fatal("locked contracts expose offers")
 	}
-	w.tiers = nil
+	grant(w, MechContracts)
 	w.EndRun(EndRetired)
 	if err := w.AcceptContract(offer.ID); !errors.Is(err, ErrRunOver) {
 		t.Fatalf("ended acceptance = %v", err)
@@ -380,6 +385,7 @@ func TestContractPhaseTenCanRescueOrBankruptTheRun(t *testing.T) {
 		acceptContractKind(t, w, ContractDistrictVolume)
 		w.City.Customers = nil
 		w.creditCfg = &CreditConfig{CreditBase: 100}
+		grant(w, MechCredit)
 		w.Ledger.Money = -80
 		if success {
 			w.Ledger.Money = -150

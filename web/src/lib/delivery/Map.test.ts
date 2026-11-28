@@ -7,17 +7,17 @@ afterEach(cleanup);
 
 it('shows carrying before assigned on a shared tile and clears the marker when neither applies', async () => {
 	const city = { width: 2, height: 2, rows: ['1.', '..'], kitchens: [], customers: [], hiddenTiles: 0 } as unknown as CityView;
-	const empty = { id: 'one', name: 'One', className: 'van', x: 0, y: 0, state: 'IDLE', cargo: [] } as unknown as CarView;
+	const empty = { id: 'one', name: 'One', className: 'van', x: 0, y: 0, state: 'IDLE', cargo: [], cargoOrders: [] } as unknown as CarView;
 	const loaded = { id: 'two', name: 'Two', className: 'van', x: 0, y: 0, state: 'CHARGING', cargo: ['order'] } as unknown as CarView;
 	const assignedCarIds = new Set(['one']);
 	const { rerender } = render(Map, { city, cars: [empty, loaded], orders: [], assignedCarIds, selectedCarId: null });
 
 	const marker = screen.getAllByRole('button', { name: '2 cars at 0,0, One (assigned to an order), Two (carrying an order)' }).find((button) => button.tabIndex === 0)!;
 	expect(marker.querySelector('.bg-amber-300')).not.toBeNull();
-	await rerender({ city, cars: [empty, { ...loaded, cargo: [] }], orders: [], assignedCarIds, selectedCarId: null });
+	await rerender({ city, cars: [empty, { ...loaded, cargo: [], cargoOrders: [] }], orders: [], assignedCarIds, selectedCarId: null });
 	const assignedMarker = screen.getAllByRole('button', { name: '2 cars at 0,0, One (assigned to an order), Two' }).find((button) => button.tabIndex === 0)!;
 	expect(assignedMarker.querySelector('.bg-sky-300')).not.toBeNull();
-	await rerender({ city, cars: [empty, { ...loaded, cargo: [] }], orders: [], assignedCarIds: new Set(), selectedCarId: null });
+	await rerender({ city, cars: [empty, { ...loaded, cargo: [], cargoOrders: [] }], orders: [], assignedCarIds: new Set(), selectedCarId: null });
 	const emptyMarker = screen.getAllByRole('button', { name: '2 cars at 0,0, One, Two' }).find((button) => button.tabIndex === 0)!;
 	expect(emptyMarker.querySelector('.bg-amber-300, .bg-sky-300')).toBeNull();
 });
@@ -28,11 +28,11 @@ it('marks both endpoints of active orders and clears them after completion', asy
 		kitchens: [{ id: 'k', x: 0, y: 0 }, { id: 'hidden', x: 2, y: 0 }, { id: 'covered', x: 0, y: 1 }],
 		customers: [{ id: 'c', x: 1, y: 0 }]
 	} as unknown as CityView;
-	const car = { id: 'one', name: 'One', className: 'van', x: 0, y: 1, state: 'IDLE', cargo: [] } as unknown as CarView;
-	const assigned = { id: 'a', state: 'ASSIGNED', kitchenId: 'k', customerId: 'c' } as OrderView;
+	const car = { id: 'one', name: 'One', className: 'van', x: 0, y: 1, state: 'IDLE', cargo: [], cargoOrders: [] } as unknown as CarView;
+	const assigned = { id: 'a', state: 'ASSIGNED', kitchen: { id: 'k' }, customer: { id: 'c' } } as OrderView;
 	const picked = { ...assigned, id: 'b', state: 'PICKED_UP' } as OrderView;
-	const hidden = { ...assigned, id: 'h', kitchenId: 'hidden' } as OrderView;
-	const covered = { ...assigned, id: 'v', kitchenId: 'covered' } as OrderView;
+	const hidden = { ...assigned, id: 'h', kitchen: { id: 'hidden' } } as OrderView;
+	const covered = { ...assigned, id: 'v', kitchen: { id: 'covered' } } as OrderView;
 	const props = { city, cars: [car], assignedCarIds: new Set<string>(), selectedCarId: null };
 	const { rerender } = render(Map, { ...props, orders: [assigned, picked, hidden, covered] });
 
@@ -59,10 +59,10 @@ it('shows assigned fleet numbers until pickup at kitchens and delivery at custom
 		kitchens: [{ id: 'k', x: 0, y: 0 }], customers: [{ id: 'c', x: 1, y: 0 }]
 	} as unknown as CityView;
 	const cars = [
-		{ id: 'one', name: 'One', className: 'van', x: 0, y: 1, state: 'IDLE', cargo: [] },
-		{ id: 'two', name: 'Two', className: 'van', x: 1, y: 1, state: 'IDLE', cargo: [] }
+		{ id: 'one', name: 'One', className: 'van', x: 0, y: 1, state: 'IDLE', cargo: [], cargoOrders: [] },
+		{ id: 'two', name: 'Two', className: 'van', x: 1, y: 1, state: 'IDLE', cargo: [], cargoOrders: [] }
 	] as unknown as CarView[];
-	const one = { id: 'a', state: 'ASSIGNED', assignedCar: 'one', kitchenId: 'k', customerId: 'c' } as OrderView;
+	const one = { id: 'a', state: 'ASSIGNED', assignedCar: 'one', kitchen: { id: 'k' }, customer: { id: 'c' } } as OrderView;
 	const two = { ...one, id: 'b', assignedCar: 'two' } as OrderView;
 	const props = { city, cars, assignedCarIds: new Set(['one', 'two']), selectedCarId: null };
 	const { rerender } = render(Map, { ...props, orders: [two, one] });
@@ -89,10 +89,10 @@ it('marks unassigned customers red, even when another order is in transit', asyn
 		kitchens: [{ id: 'k', x: 0, y: 0 }],
 		customers: [{ id: 'c', x: 1, y: 0 }, { id: 'hidden', x: 2, y: 0 }, { id: 'covered', x: 0, y: 1 }]
 	} as unknown as CityView;
-	const car = { id: 'one', name: 'One', className: 'van', x: 0, y: 1, state: 'IDLE', cargo: [] } as unknown as CarView;
-	const pending = { id: 'a', state: 'PENDING', assignedCar: null, kitchenId: 'k', customerId: 'c' } as OrderView;
-	const hidden = { ...pending, id: 'h', customerId: 'hidden' };
-	const covered = { ...pending, id: 'v', customerId: 'covered' };
+	const car = { id: 'one', name: 'One', className: 'van', x: 0, y: 1, state: 'IDLE', cargo: [], cargoOrders: [] } as unknown as CarView;
+	const pending = { id: 'a', state: 'PENDING', assignedCar: null, kitchen: { id: 'k' }, customer: { id: 'c' } } as OrderView;
+	const hidden = { ...pending, id: 'h', customer: { id: 'hidden' } };
+	const covered = { ...pending, id: 'v', customer: { id: 'covered' } };
 	const props = { city, cars: [car], assignedCarIds: new Set<string>(), selectedCarId: null };
 	const { container, rerender } = render(Map, { ...props, orders: [pending, hidden, covered] });
 	const dots = () => container.querySelectorAll('div[aria-hidden="true"].z-30 > span.bg-red-500');
@@ -113,7 +113,7 @@ it('marks unassigned customers red, even when another order is in transit', asyn
 });
 
 const relationship = (id: string, x: number, satisfaction: number, churned = false): Snapshot['customers'][number] => ({
-	id, name: id, x, y: 0, chargeSlots: 0, queueLength: null, slots: null, satisfaction, churned, churnedUntil: churned ? 150 : null
+	id, name: id, x, y: 0, chargeSlots: 0, queueLength: null, slots: null, satisfaction, churned, churnedUntil: churned ? 150 : null, district: null
 });
 const triageCustomers = [
 	relationship('Good', 0, 60),

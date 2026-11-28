@@ -15,7 +15,7 @@ import (
 
 const systemRules = `You run a delivery company in a tick-based city simulation and you make every business decision: which car serves which order, when to move an order to another car, which vehicles to buy or sell, where to build infrastructure, when to buy a tier licence, and when to look at the company again.
 
-A harness carries out your plan with manual queues: it routes each car through the orders you gave it (shortest paths, charging stops when the battery needs them), parks a car with no orders on a depot, and tows a car that runs out of battery away from any charger. The game also offers purchasable route-planner and dispatcher licences, but this player's actions do not buy or configure them. Manual queues override auto-run and clear server stops. An order you never assign is not served by this manual planner.
+A harness carries out your plan with manual queues: it routes each car through the orders you gave it (shortest paths, charging stops when the battery needs them), parks a car with no orders on a depot, and tows a car that runs out of battery away from any charger. You may instead buy the AUTOPILOT licence and hand a car to engine auto-run; auto-run cars are driven by the engine between your turns and the harness leaves them alone. Assignment is yours alone: an order you never assign is never served, and it eventually expires. One server rule matters once the AUTOPILOT licence is owned: assigning an order to a car that is not already in auto-run turns auto-run on for that car and starts driving it. Send auto_run false for that car in the same plan if you want it to stay manual.
 
 THE GAME
 - The world advances one tick at a time. A car moves at most one tile per tick and spends its class's step cost in battery per step (ground tiles cost one more). x grows east, y grows south.
@@ -29,12 +29,13 @@ THE GAME
 - Active modifiers are live rules with stack counts and descriptions; include them in decisions rather than assuming the base city is unchanged.
 - When economy is enabled, daily wages are reduced to the configured parked share on depots; maintenance grows with mileage and is charged on moved days. Monthly rent applies to extra depots and purchased chargers as configured. Depot charging is free (limited bays); standalone charging bills per tick. Stranded cars are towed for a fee.
 - Selling pays the server's quoted sale value, with configured mileage aging when enabled (starter cars sell for $0). Cars carrying boxes or holding orders and the last car cannot be sold.
-- Tiers open districts, customers, kitchens, chargers and depot bays, and raise demand, rewards and deadline pressure. Buy the next tier's licence once it is eligible, or the council applies it at its due tick (sometimes for a fee).
+- Tiers open districts, customers, kitchens, chargers and depot bays, and raise demand, rewards and deadline pressure. They cost nothing and apply themselves: the next tier opens on its own the first tick its requirements are met, so cash is for cars, infrastructure and automation licences.
 - With credit configured and unlocked, standard runs can spend down to the negative credit limit, owe monthly interest, and go bankrupt at a month boundary below that limit. Relaxed mode disables interest and bankruptcy. Without active credit, purchases remain cash-limited. Follow live affordability and risk quotes, not an invented spending budget.
 - TRIAGE: declining is a real action. A declined order pays no fine but costs its customer satisfaction; an expired order also pays no reward, fines you, and costs the district's rolling rate more. Decline what no car can deliver on time, what pays less than the marginal cost of serving it, or what would make a committed order late. A batch declines as one atomic group.
 - SATISFACTION: every outcome moves the individual customer's score. Low satisfaction slows that customer's order rate; below the churn threshold it stops ordering for a window. A churned customer can be bought back at the configured win-back price. Declines, expiries and spoiled cargo hurt more than a late delivery.
 - CONTRACTS: each month a few offers appear with a short acceptance window. A contract pays its bonus only if its target is met by month end and charges a penalty otherwise (or per failure for some kinds). Accept only what your fleet and districts can actually deliver; an unfunded target is a guaranteed loss.
-- RETIRING: you may end the run deliberately. The final score is banked and every later mutation fails with GAME_OVER. Retire only when the score can no longer improve, for example when bankruptcy is certain and further play only risks it.
+- AUTOMATION: the ROUTE_PLANNER and AUTOPILOT licences are bought once each and cost a daily fee while owned, used or not. Buy ROUTE_PLANNER first: it enables drive_to (one engine destination, for positioning idle cars) and is the prerequisite of AUTOPILOT, so the engine refuses AUTOPILOT until it is owned. AUTOPILOT enables auto_run: assigning an order is then the whole instruction and the engine drives that car through the pickups and dropoffs you assigned, charging at its configured level and returning idle cars to a depot when configured. The planner is closure-aware but deliberately imperfect: it ignores traffic and forecast disruptions, and it never assigns orders or tows. Any manual move or a tow cancels a car's automation. ASSIGNMENT IS ALWAYS YOURS: which order goes to which car, and whether that car charges before driving or goes straight to the destination, is the central decision. No rule engine assigns work, so an order you never assign is never served.
+- TRANSFER: carried cargo can move between two cars standing on the same depot. Use it to consolidate a hub: hand a long-haul car's boxes to a scooter fleet, or clear a cold order onto a fresh-battery car. Only picked-up orders can move this way.
 
 HOW A TURN WORKS
 - The clock is paused while you decide. Thinking costs no game time.
@@ -48,15 +49,17 @@ HOW A TURN WORKS
   buy: vehicle classes to buy at the depot, in order.
   sell: cars to sell.
   build: [{kind, x, y}], or []. kind is CHARGER, ROAD, BRIDGE, DEPOT or CHARGING_HUB. Choose revealed coordinates from the city map; hints are not exhaustive. The server validates each build and computes its pressure-adjusted price. ROAD converts ground/building to road; BRIDGE crosses water with opposite passable neighbors; DEPOT uses a road tile; CHARGING_HUB upgrades an existing depot by two charging bays. Entity tiles cannot be replaced. Follow live infrastructure limits; never infer legality or cost from a routing hint.
-  buy_tier: true to buy the next tier's licence now.
+  buy_license: automation licences to buy now (ROUTE_PLANNER for drive_to, AUTOPILOT for auto_run, which requires ROUTE_PLANNER); bought once and billed daily.
+  transfer: [{order, car}] to move carried cargo between cars standing on the same depot.
+  auto_run: [{car, enabled}] to hand a car to engine auto-run (true) or take manual control back (false).
+  drive_to: [{car, x, y}] to give one car an engine-planned destination (cancels that car's auto-run).
   win_back: churned customer IDs to recover at the configured price.
   accept_contract: contract offer IDs to accept (each offer only exists inside its acceptance window).
-  retire: true to end the run now and bank the final score; irreversible.
   wake_in_ticks: how long to let the clock run before your next turn.
   wake_on: events that end the wait early.
   notebook: your notes for the next turn (plans, lessons, things to watch); it replaces the previous notebook.
   A field with nothing to name this turn is left out of the schema; reply with the fields that exist.
-- Actions run in this order: sell, tier, buy, build, decline, unassign, assign, win_back, accept_contract, retire. Each one succeeds or is refused on its own; refusals come back next turn in the game's own words.
+- Actions run in this order: sell, tier, licence, buy, build, decline, unassign, assign, transfer, auto_run, drive_to, win_back, accept_contract. Each one succeeds or is refused on its own; refusals come back next turn in the game's own words. A car you set to auto-run is driven by the engine; to plan it manually again send auto_run false for it first.
 - Wake events: new_order (a customer raised an order), delivery (an order was delivered), expiry (an order expired or spoiled), car_free (a car finished its last order), low_battery (a car fell below 25%), late_risk (an assigned order is now estimated late), closure (a disruption was announced, started or ended), tier (a tier became eligible, was announced, forced or applied), contract (an offer appeared or a contract settled), churn (a customer churned or returned), bankruptcy (the run is heading below its credit limit). A car that ran out of battery always wakes you.
 - Every turn is a paid model call. The game clock does not care how often you look, but the operator's budget does: wake for what you would act on.`
 
@@ -97,13 +100,13 @@ func staticCity(s *Snapshot, rules *CityRules) string {
 			}
 			b.WriteString("\n")
 		}
-		fmt.Fprintf(&b, "Charging: depot +%d battery/tick free; standalone charger +%d/tick at $%d/tick.", rates.Depot, rates.Charger, rates.Price)
+		fmt.Fprintf(&b, "Charging (every unit is paid, by energy delivered): depot +%d battery/tick at $%d/tick; standalone charger +%d/tick at $%d/tick; cheapest energy ≈ $%.2f per battery unit. Every tile driven burns the class's battery per step and must be bought back, so a farther or bigger car costs more to send; each car option below shows the extra battery and its cost.", rates.Depot, rates.DepotPrice, rates.Charger, rates.Price, rates.unitPrice())
 	}
 
 	b.WriteString("\n")
 	if rules != nil && rules.Infrastructure != nil {
 		i := rules.Infrastructure
-		fmt.Fprintf(&b, "Infrastructure configured: enabled=%v; charger limit %d; hub levels per depot %d. Base prices before pressure (not current quotes): ", i.Enabled, i.Limits.Chargers, i.Limits.HubLevels)
+		fmt.Fprintf(&b, "Infrastructure configured: enabled=%v; hub levels per depot %d; the number of chargers is not capped. Base prices before pressure (not current quotes): ", i.Enabled, i.Limits.HubLevels)
 		var prices []string
 		for kind, price := range i.Prices {
 			prices = append(prices, fmt.Sprintf("%s $%d", kind, price))
@@ -157,11 +160,7 @@ func staticCity(s *Snapshot, rules *CityRules) string {
 	if len(s.Tiers) > 0 {
 		b.WriteString("Tier ladder:\n")
 		for _, t := range s.Tiers {
-			fee := ""
-			if share, ok := tierFeeShare[t.ID]; ok && share > 0 {
-				fee = fmt.Sprintf(", council fee %.0f%% of the licence", share*100)
-			}
-			fmt.Fprintf(&b, "- %d %q: licence $%d%s. %s\n", t.Index, t.Title, t.LicensePrice, fee, t.Description)
+			fmt.Fprintf(&b, "- %d %q: %s\n", t.Index, t.Title, t.Description)
 		}
 	}
 	return b.String()
@@ -193,9 +192,6 @@ func itemNames(rules *CityRules, ids []string) string {
 	}
 	return strings.Join(names, ", ")
 }
-
-// tierFeeShare maps tier id to the council's fee as a share of the licence.
-var tierFeeShare = map[string]float64{}
 
 // TurnInput is everything one turn's text is built from.
 type TurnInput struct {
@@ -348,7 +344,7 @@ func turnText(in TurnInput) string {
 		if p, ok := pl[c.ID]; ok {
 			fmt.Fprintf(&b, ", lifetime net %+d", p.Net)
 		}
-		fmt.Fprintf(&b, ", resale $%d, server auto-run %t, stops %v (manual planner overrides these)", c.ResaleValue, c.AutoRun, c.Stops)
+		fmt.Fprintf(&b, ", resale $%d, engine auto-run %t, engine stops %v", c.ResaleValue, c.AutoRun, c.Stops)
 		if c.ChargeDue > 0 {
 			fmt.Fprintf(&b, ", charging bill $%d open", c.ChargeDue)
 		}
@@ -370,9 +366,9 @@ func turnText(in TurnInput) string {
 			fmt.Fprintf(&b, "  tour cannot be planned: %s\n", t.Reason)
 		}
 		for _, o := range live {
-			step := "pick up at " + o.KitchenName + ", then deliver to " + o.CustomerName
+			step := "pick up at " + o.Kitchen.Name + ", then deliver to " + o.Customer.Name
 			if o.State == "PICKED_UP" {
-				step = "carrying, deliver to " + o.CustomerName
+				step = "carrying, deliver to " + o.Customer.Name
 			}
 			eta := ""
 			if t.OK {
@@ -399,12 +395,12 @@ func turnText(in TurnInput) string {
 	for _, om := range m.Pending {
 		o := om.Order
 		fmt.Fprintf(&b, "- %s [%s]: %d boxes %s, %s -> %s, ready tick %d, district %q, %s, %d ticks left, raised at tick %d\n",
-			o.ID, o.Kind, o.Quantity, o.ItemName, o.KitchenName, o.CustomerName, o.ReadyTick, o.District, rewardLine(o), o.TicksLeft, o.CreatedTick)
+			o.ID, o.Kind, o.Quantity, o.ItemName, o.Kitchen.Name, o.Customer.Name, o.ReadyTick, o.District, rewardLine(o), o.TicksLeft, o.CreatedTick)
 		fmt.Fprintf(&b, "    timing (structured): %s\n", orderTiming(s.Tick, o))
 		if o.BatchID != nil && *o.BatchID != "" {
 			fmt.Fprintf(&b, "    ATOMIC batch %s: %d total boxes; use action %s once. Members:\n", *o.BatchID, om.Boxes, o.ID)
 			for _, member := range om.Members {
-				fmt.Fprintf(&b, "      %s: %d boxes -> %s, ready %d, deadline in %d, %s\n", member.ID, member.Quantity, member.CustomerName, member.ReadyTick, member.TicksLeft, rewardLine(member))
+				fmt.Fprintf(&b, "      %s: %d boxes -> %s, ready %d, deadline in %d, %s\n", member.ID, member.Quantity, member.Customer.Name, member.ReadyTick, member.TicksLeft, rewardLine(member))
 			}
 		}
 		fmt.Fprintf(&b, "    %s\n", optionsLine(om.Options, o.TicksLeft))
@@ -433,8 +429,9 @@ func turnText(in TurnInput) string {
 	}
 
 	b.WriteString("\nINFRASTRUCTURE\n")
+	writeRangeRisk(&b, s, g)
 	i := s.Infrastructure
-	fmt.Fprintf(&b, "Enabled=%v; allowed kinds: %s; charger limit %d; hub levels per depot %d. Current pressure-scaled prices: charger $%d, road on ground $%d, road demolition $%d, bridge $%d, depot $%d, charging hub $%d. These catalogue prices do not establish tile validity or affordability; server buildQuote is authoritative.\n", i.Enabled, strings.Join(i.AllowedKinds, ", "), i.Limits.Chargers, i.Limits.HubLevels, i.Prices.Charger, i.Prices.RoadGround, i.Prices.RoadDemolish, i.Prices.Bridge, i.Prices.Depot, i.Prices.ChargingHub)
+	fmt.Fprintf(&b, "Enabled=%v; allowed kinds: %s; hub levels per depot %d; the number of chargers is not capped. Current pressure-scaled prices: charger $%d, road on ground $%d, road demolition $%d, bridge $%d, depot $%d, charging hub $%d. These catalogue prices do not establish tile validity or affordability; server buildQuote is authoritative.\n", i.Enabled, strings.Join(i.AllowedKinds, ", "), i.Limits.HubLevels, i.Prices.Charger, i.Prices.RoadGround, i.Prices.RoadDemolish, i.Prices.Bridge, i.Prices.Depot, i.Prices.ChargingHub)
 	fmt.Fprintf(&b, "Chargers on the map: %d (%d bought by you).", len(s.City.Chargers), m.PlacedCharge)
 	if len(s.Infrastructure.AllowedKinds) == 0 {
 		b.WriteString(" Building is not unlocked yet.\n")
@@ -571,6 +568,9 @@ func optionText(o CarOption, left int) string {
 	if o.ChargeStops > 0 {
 		t += fmt.Sprintf(", %d charge stop(s)", o.ChargeStops)
 	}
+	if o.Energy > 0 {
+		t += fmt.Sprintf(", +%d battery ≈ $%d energy", o.Energy, o.EnergyCost)
+	}
 	if o.Hurts != "" {
 		t += ", makes " + o.Hurts + " late"
 	}
@@ -617,7 +617,7 @@ func orderTiming(tick int, o Order) string {
 }
 
 // tierLine is the ladder's live state: where the city is and what the next
-// tier needs, costs and when the council forces it.
+// tier still needs before it opens by itself.
 func tierLine(s *Snapshot) string {
 	if len(s.Tiers) == 0 {
 		return ""
@@ -627,18 +627,12 @@ func tierLine(s *Snapshot) string {
 		return fmt.Sprintf("Tier %d applied; no next tier currently reported (procedural growth depends on config and unlocks).\n", s.Tier)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Tier %d of %d applied. Next: %d %q, licence $%d", s.Tier, len(s.Tiers)-1, t.Index, t.Title, t.LicensePrice)
+	fmt.Fprintf(&b, "Tier %d of %d applied. Next: %d %q", s.Tier, len(s.Tiers)-1, t.Index, t.Title)
 	switch {
 	case t.Eligible:
-		b.WriteString(", eligible now")
+		b.WriteString(", requirements met: it opens on its own next tick at no cost")
 	case len(t.Unmet) > 0:
-		fmt.Fprintf(&b, ", not yet eligible (%s)", strings.Join(t.Unmet, "; "))
-	}
-	if t.CouncilDueTick != nil {
-		fmt.Fprintf(&b, ", council applies it at tick %d (in %d ticks)", *t.CouncilDueTick, max(0, *t.CouncilDueTick-s.Tick))
-		if share, ok := tierFeeShare[t.ID]; ok {
-			fmt.Fprintf(&b, " for $%.0f", float64(t.LicensePrice)*share)
-		}
+		fmt.Fprintf(&b, ", not yet open (%s)", strings.Join(t.Unmet, "; "))
 	}
 	if len(t.Unlocks) > 0 {
 		fmt.Fprintf(&b, ", unlocks %s", strings.Join(t.Unlocks, ", "))
@@ -660,4 +654,37 @@ func writeEconomy(b *strings.Builder, e *Economy) {
 	for _, c := range e.CarCosts {
 		fmt.Fprintf(b, "  %s: wage $%.0f/day, maintenance $%.0f/moved day, odometer %d, quoted sale $%d.\n", c.CarID, c.WagePerDay, c.MaintenancePerDay, c.Odometer, c.SaleValue)
 	}
+}
+
+// writeRangeRisk states what running out of range costs, so the charger build
+// hints below it can be weighed against something. A car that cannot reach any
+// charge tile on its remaining battery is towed (fee, and the car is out of
+// work); a car merely below a quarter charge is the early warning.
+func writeRangeRisk(b *strings.Builder, s *Snapshot, g *grid) {
+	var stranded, low []string
+	for _, c := range s.Cars {
+		if g.charges(Point{X: c.X, Y: c.Y}) {
+			continue
+		}
+		switch {
+		case !g.canReachCharge(c):
+			stranded = append(stranded, fmt.Sprintf("%s (battery %d)", c.ID, c.Battery))
+		case c.MaxBattery > 0 && c.Battery*4 < c.MaxBattery:
+			low = append(low, fmt.Sprintf("%s (battery %d)", c.ID, c.Battery))
+		}
+	}
+	fmt.Fprintf(b, "Range risk: %d of %d cars cannot reach any charge tile on their remaining battery and will be towed", len(stranded), len(s.Cars))
+	if len(stranded) > 0 {
+		fmt.Fprintf(b, ": %s", strings.Join(stranded, ", "))
+	}
+	b.WriteString(".")
+	if len(low) > 0 {
+		fmt.Fprintf(b, " Below 25%% but still in range: %s.", strings.Join(low, ", "))
+	}
+	if l := s.Ledger; l.Tows > 0 {
+		fmt.Fprintf(b, " So far %d tows cost $%.0f ($%.0f each on average).", l.Tows, l.TowFees, l.TowFees/float64(l.Tows))
+	} else {
+		b.WriteString(" No tows so far.")
+	}
+	b.WriteString(" A charger near the kitchens and customers cars use most shortens trips to a charge tile and keeps cars in range; weigh its price and monthly rent against these tow fees and the work a towed car loses.\n")
 }

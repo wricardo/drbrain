@@ -1,25 +1,477 @@
 {
-  "schema_version": 11,
-  "name": "São Paulo",
-  "width": 40,
-  "height": 40,
-  "tick_ms": 600,
-  "ground_extra_step_cost": 1,
-  "ticks_per_month": 600,
-  "max_events": 500,
-  "max_reputation": 5.0,
   "autosave_ticks": 60,
-  "starting_money": 0,
-  "legend": {
-    "W": "water",
-    "B": "building",
-    "R": "road",
-    "G": "ground",
-    "D": "depot",
-    "C": "charger",
-    "K": "kitchen",
-    "H": "house"
+  "car_classes": {
+    "scooter": {
+      "aging_steps": 5000,
+      "capacity": 4,
+      "maintenance_per_day": 1,
+      "max_battery": 48,
+      "price": 250,
+      "step_cost": 1,
+      "wage_per_day": 1
+    },
+    "truck": {
+      "aging_steps": 5000,
+      "capacity": 40,
+      "maintenance_per_day": 2,
+      "max_battery": 96,
+      "price": 2100,
+      "step_cost": 1,
+      "wage_per_day": 10
+    },
+    "van": {
+      "aging_steps": 5000,
+      "capacity": 24,
+      "maintenance_per_day": 1,
+      "max_battery": 72,
+      "price": 600,
+      "step_cost": 1,
+      "wage_per_day": 6
+    }
   },
+  "chargers": [
+    {
+      "capacity": 1,
+      "id": "ch_marginal",
+      "pos": {
+        "x": 11,
+        "y": 2
+      }
+    },
+    {
+      "capacity": 1,
+      "id": "ch_centro",
+      "pos": {
+        "x": 31,
+        "y": 11
+      }
+    },
+    {
+      "capacity": 1,
+      "id": "ch_paulista",
+      "pos": {
+        "x": 15,
+        "y": 22
+      }
+    },
+    {
+      "capacity": 1,
+      "id": "ch_pinheiros",
+      "pos": {
+        "x": 5,
+        "y": 14
+      }
+    },
+    {
+      "capacity": 1,
+      "id": "ch_faria",
+      "pos": {
+        "x": 35,
+        "y": 27
+      }
+    },
+    {
+      "capacity": 1,
+      "id": "ch_ibirapuera",
+      "pos": {
+        "x": 23,
+        "y": 35
+      }
+    }
+  ],
+  "charging": {
+    "charger_price_per_tick": 1,
+    "charger_rate": 4,
+    "depot_rate": 12
+  },
+  "customers": [
+    {
+      "demands": [
+        "cafe"
+      ],
+      "id": "c_theatro",
+      "jitter_ticks": 20,
+      "name": "Theatro Municipal",
+      "order_interval_ticks": 85,
+      "pos": {
+        "x": 20,
+        "y": 12
+      }
+    },
+    {
+      "demands": [
+        "pastel"
+      ],
+      "id": "c_luz",
+      "jitter_ticks": 25,
+      "name": "Esta\u00e7\u00e3o da Luz",
+      "order_interval_ticks": 105,
+      "pos": {
+        "x": 30,
+        "y": 4
+      }
+    },
+    {
+      "demands": [
+        "pizza"
+      ],
+      "id": "c_galeria",
+      "jitter_ticks": 20,
+      "name": "Galeria do Rock",
+      "order_interval_ticks": 90,
+      "pos": {
+        "x": 34,
+        "y": 12
+      }
+    },
+    {
+      "demands": [
+        "pizza"
+      ],
+      "id": "c_copan",
+      "jitter_ticks": 15,
+      "name": "Edif\u00edcio Copan",
+      "order_interval_ticks": 70,
+      "pos": {
+        "x": 36,
+        "y": 7
+      }
+    },
+    {
+      "demands": [
+        "pastel",
+        "cafe"
+      ],
+      "id": "c_republica",
+      "jitter_ticks": 20,
+      "name": "Pra\u00e7a da Rep\u00fablica",
+      "order_interval_ticks": 85,
+      "pos": {
+        "x": 33,
+        "y": 9
+      }
+    },
+    {
+      "demands": [
+        "pastel",
+        "cafe"
+      ],
+      "id": "c_liberdade",
+      "jitter_ticks": 20,
+      "name": "Liberdade",
+      "order_interval_ticks": 90,
+      "pos": {
+        "x": 37,
+        "y": 19
+      }
+    },
+    {
+      "demands": [
+        "cafe"
+      ],
+      "id": "c_masp",
+      "jitter_ticks": 20,
+      "name": "MASP",
+      "order_interval_ticks": 100,
+      "pos": {
+        "x": 16,
+        "y": 20
+      }
+    },
+    {
+      "demands": [
+        "pizza",
+        "cafe"
+      ],
+      "id": "c_oscar",
+      "jitter_ticks": 20,
+      "name": "Oscar Freire",
+      "order_interval_ticks": 85,
+      "pos": {
+        "x": 34,
+        "y": 25
+      }
+    },
+    {
+      "demands": [
+        "cafe"
+      ],
+      "id": "c_jardins",
+      "jitter_ticks": 20,
+      "name": "Jardins",
+      "order_interval_ticks": 100,
+      "pos": {
+        "x": 20,
+        "y": 29
+      }
+    },
+    {
+      "demands": [
+        "pastel",
+        "cafe"
+      ],
+      "id": "c_ibirapuera",
+      "jitter_ticks": 25,
+      "name": "Ibirapuera",
+      "order_interval_ticks": 115,
+      "pos": {
+        "x": 29,
+        "y": 37
+      }
+    },
+    {
+      "demands": [
+        "pizza"
+      ],
+      "id": "c_morumbi",
+      "jitter_ticks": 25,
+      "name": "Morumbi",
+      "order_interval_ticks": 120,
+      "pos": {
+        "x": 12,
+        "y": 37
+      }
+    },
+    {
+      "demands": [
+        "pastel",
+        "cafe"
+      ],
+      "id": "c_vila",
+      "jitter_ticks": 20,
+      "name": "Vila Madalena",
+      "order_interval_ticks": 90,
+      "pos": {
+        "x": 2,
+        "y": 15
+      }
+    },
+    {
+      "demands": [
+        "cafe"
+      ],
+      "id": "c_usp",
+      "jitter_ticks": 25,
+      "name": "Cidade Universit\u00e1ria",
+      "order_interval_ticks": 115,
+      "pos": {
+        "x": 1,
+        "y": 36
+      }
+    }
+  ],
+  "depots": [
+    {
+      "charge_slots": 4,
+      "id": "d_main",
+      "pos": {
+        "x": 25,
+        "y": 12
+      },
+      "name": "Main Depot"
+    }
+  ],
+  "disruptions": {
+    "announce_lead_ticks": 0,
+    "closure": {
+      "duration_max": 260,
+      "duration_min": 260,
+      "from_tier": 1,
+      "max_concurrent": 1,
+      "segment_tiles": 3,
+      "weight": 1
+    },
+    "window_ticks": 900
+  },
+  "districts": {
+    "ibirapuera": {
+      "description": "Ibirapuera park and the southern districts. Long hauls, big orders.",
+      "hidden": true,
+      "rects": [
+        [
+          8,
+          32,
+          39,
+          39
+        ]
+      ]
+    },
+    "oeste": {
+      "description": "Across the Rio Pinheiros: Vila Madalena's feira and the university. Closed until the Ponte do Pinheiros opens.",
+      "hidden": true,
+      "rects": [
+        [
+          0,
+          2,
+          5,
+          39
+        ],
+        [
+          6,
+          10,
+          7,
+          11
+        ]
+      ]
+    },
+    "paulista": {
+      "description": "Avenida Paulista and the Jardins. Dark until the avenue is lit.",
+      "hidden": true,
+      "rects": [
+        [
+          8,
+          16,
+          39,
+          31
+        ]
+      ]
+    },
+    "republica": {
+      "description": "Pra\u00e7a da Rep\u00fablica and the Copan block, north of the depot.",
+      "hidden": true,
+      "rects": [
+        [
+          32,
+          7,
+          34,
+          9
+        ],
+        [
+          36,
+          2,
+          39,
+          15
+        ]
+      ]
+    },
+    "se": {
+      "description": "S\u00e9 and the Anhangaba\u00fa: the depot, the Mercado and the first regulars.",
+      "hidden": false,
+      "rects": [
+        [
+          8,
+          2,
+          35,
+          15
+        ]
+      ]
+    }
+  },
+  "economy": {
+    "billing_day_ticks": 120,
+    "charger_rent_per_month": 5,
+    "depot_rent_per_month": 10,
+    "parked_wage_share": 0.25,
+    "resale_floor": 0.2,
+    "resale_life_factor": 4,
+    "resale_share": 0.7
+  },
+  "fleet": {
+    "tow_fee_min": 25,
+    "tow_fee_per_tile": 2
+  },
+  "ground_extra_step_cost": 1,
+  "height": 40,
+  "infrastructure": {
+    "enabled": false,
+    "limits": {
+      "hub_levels": 3
+    },
+    "prices": {
+      "bridge": 250,
+      "charger": 150,
+      "charging_hub": 400,
+      "depot": 1200,
+      "road_demolish": 150,
+      "road_ground": 30
+    }
+  },
+  "initial_cars": [
+    {
+      "class": "scooter",
+      "name": "Scooter S\u00e9",
+      "pos": {
+        "x": 25,
+        "y": 12
+      }
+    }
+  ],
+  "items": {
+    "cafe": "Caf\u00e9 Coado",
+    "pastel": "Pastel de Feira",
+    "pizza": "Pizza"
+  },
+  "kitchens": [
+    {
+      "id": "k_mercado",
+      "menu": [
+        "pastel",
+        "cafe"
+      ],
+      "name": "Mercado Municipal",
+      "pos": {
+        "x": 24,
+        "y": 4
+      }
+    },
+    {
+      "id": "k_padaria",
+      "menu": [
+        "cafe"
+      ],
+      "name": "Padaria Santa Efig\u00eania",
+      "pos": {
+        "x": 28,
+        "y": 8
+      }
+    },
+    {
+      "id": "k_braz",
+      "menu": [
+        "pizza"
+      ],
+      "name": "Br\u00e1z Pizzaria",
+      "pos": {
+        "x": 32,
+        "y": 12
+      }
+    },
+    {
+      "id": "k_feira",
+      "menu": [
+        "pastel"
+      ],
+      "name": "Feira da Vila Madalena",
+      "pos": {
+        "x": 1,
+        "y": 12
+      }
+    },
+    {
+      "id": "k_jardins",
+      "menu": [
+        "cafe",
+        "pizza"
+      ],
+      "name": "Caf\u00e9 dos Jardins",
+      "pos": {
+        "x": 24,
+        "y": 25
+      }
+    },
+    {
+      "id": "k_ibirapuera",
+      "menu": [
+        "cafe",
+        "pastel"
+      ],
+      "name": "Quiosque do Ibirapuera",
+      "pos": {
+        "x": 25,
+        "y": 33
+      }
+    }
+  ],
   "layout": [
     "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
     "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
@@ -33,7 +485,7 @@
     "RBBBRRWWRBBRBBBRBBBRBBBRBBBRBBBRGHGRBBBR",
     "RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
     "RBBBRRRRRBBRBBBRBBBRBBBRGGGRBBBCBBBRBBBR",
-    "RKBBRRWWRBBRBBBRBBBRHBBRGDGRBBBRKBHRBBBR",
+    "RKBBRRWWRBBRBBBRBBBRHBBRGDRRBBBRKBHRBBBR",
     "RBBBRRWWRBBRBBBRBBBRBBBRGGGRBBBRBBBRBBBR",
     "RRRRRCWWRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR",
     "RBHBRRWWRBBRBBBRGGGRBBBRBBBRBBBRBBBRBBBR",
@@ -62,511 +514,122 @@
     "RBBBRRWWRBBRBBBRBBBRGGGRGGGRGGGRBBBRBBBR",
     "RRRRRRWWRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR"
   ],
-  "items": {
-    "pizza": "Pizza",
-    "pastel": "Pastel de Feira",
-    "cafe": "Café Coado"
+  "legend": {
+    "B": "building",
+    "C": "charger",
+    "D": "depot",
+    "G": "ground",
+    "H": "house",
+    "K": "kitchen",
+    "R": "road",
+    "W": "water"
   },
-  "kitchens": [
-    {
-      "id": "k_mercado",
-      "name": "Mercado Municipal",
-      "pos": {
-        "x": 24,
-        "y": 4
-      },
-      "menu": [
-        "pastel",
-        "cafe"
-      ]
-    },
-    {
-      "id": "k_padaria",
-      "name": "Padaria Santa Efigênia",
-      "pos": {
-        "x": 28,
-        "y": 8
-      },
-      "menu": [
-        "cafe"
-      ]
-    },
-    {
-      "id": "k_braz",
-      "name": "Bráz Pizzaria",
-      "pos": {
-        "x": 32,
-        "y": 12
-      },
-      "menu": [
-        "pizza"
-      ]
-    },
-    {
-      "id": "k_feira",
-      "name": "Feira da Vila Madalena",
-      "pos": {
-        "x": 1,
-        "y": 12
-      },
-      "menu": [
-        "pastel"
-      ]
-    },
-    {
-      "id": "k_jardins",
-      "name": "Café dos Jardins",
-      "pos": {
-        "x": 24,
-        "y": 25
-      },
-      "menu": [
-        "cafe",
-        "pizza"
-      ]
-    },
-    {
-      "id": "k_ibirapuera",
-      "name": "Quiosque do Ibirapuera",
-      "pos": {
-        "x": 25,
-        "y": 33
-      },
-      "menu": [
-        "cafe",
-        "pastel"
-      ]
-    }
-  ],
-  "customers": [
-    {
-      "id": "c_theatro",
-      "name": "Theatro Municipal",
-      "pos": {
-        "x": 20,
-        "y": 12
-      },
-      "demands": [
-        "cafe"
-      ],
-      "order_interval_ticks": 85,
-      "jitter_ticks": 20
-    },
-    {
-      "id": "c_luz",
-      "name": "Estação da Luz",
-      "pos": {
-        "x": 30,
-        "y": 4
-      },
-      "demands": [
-        "pastel"
-      ],
-      "order_interval_ticks": 105,
-      "jitter_ticks": 25
-    },
-    {
-      "id": "c_galeria",
-      "name": "Galeria do Rock",
-      "pos": {
-        "x": 34,
-        "y": 12
-      },
-      "demands": [
-        "pizza"
-      ],
-      "order_interval_ticks": 90,
-      "jitter_ticks": 20
-    },
-    {
-      "id": "c_copan",
-      "name": "Edifício Copan",
-      "pos": {
-        "x": 36,
-        "y": 7
-      },
-      "demands": [
-        "pizza"
-      ],
-      "order_interval_ticks": 70,
-      "jitter_ticks": 15
-    },
-    {
-      "id": "c_republica",
-      "name": "Praça da República",
-      "pos": {
-        "x": 33,
-        "y": 9
-      },
-      "demands": [
-        "pastel",
-        "cafe"
-      ],
-      "order_interval_ticks": 85,
-      "jitter_ticks": 20
-    },
-    {
-      "id": "c_liberdade",
-      "name": "Liberdade",
-      "pos": {
-        "x": 37,
-        "y": 19
-      },
-      "demands": [
-        "pastel",
-        "cafe"
-      ],
-      "order_interval_ticks": 90,
-      "jitter_ticks": 20
-    },
-    {
-      "id": "c_masp",
-      "name": "MASP",
-      "pos": {
-        "x": 16,
-        "y": 20
-      },
-      "demands": [
-        "cafe"
-      ],
-      "order_interval_ticks": 100,
-      "jitter_ticks": 20
-    },
-    {
-      "id": "c_oscar",
-      "name": "Oscar Freire",
-      "pos": {
-        "x": 34,
-        "y": 25
-      },
-      "demands": [
-        "pizza",
-        "cafe"
-      ],
-      "order_interval_ticks": 85,
-      "jitter_ticks": 20
-    },
-    {
-      "id": "c_jardins",
-      "name": "Jardins",
-      "pos": {
-        "x": 20,
-        "y": 29
-      },
-      "demands": [
-        "cafe"
-      ],
-      "order_interval_ticks": 100,
-      "jitter_ticks": 20
-    },
-    {
-      "id": "c_ibirapuera",
-      "name": "Ibirapuera",
-      "pos": {
-        "x": 29,
-        "y": 37
-      },
-      "demands": [
-        "pastel",
-        "cafe"
-      ],
-      "order_interval_ticks": 115,
-      "jitter_ticks": 25
-    },
-    {
-      "id": "c_morumbi",
-      "name": "Morumbi",
-      "pos": {
-        "x": 12,
-        "y": 37
-      },
-      "demands": [
-        "pizza"
-      ],
-      "order_interval_ticks": 120,
-      "jitter_ticks": 25
-    },
-    {
-      "id": "c_vila",
-      "name": "Vila Madalena",
-      "pos": {
-        "x": 2,
-        "y": 15
-      },
-      "demands": [
-        "pastel",
-        "cafe"
-      ],
-      "order_interval_ticks": 90,
-      "jitter_ticks": 20
-    },
-    {
-      "id": "c_usp",
-      "name": "Cidade Universitária",
-      "pos": {
-        "x": 1,
-        "y": 36
-      },
-      "demands": [
-        "cafe"
-      ],
-      "order_interval_ticks": 115,
-      "jitter_ticks": 25
-    }
-  ],
-  "depots": [
-    {
-      "id": "d_main",
-      "pos": {
-        "x": 25,
-        "y": 12
-      },
-      "charge_slots": 4
-    }
-  ],
-  "chargers": [
-    {
-      "id": "ch_marginal",
-      "pos": {
-        "x": 11,
-        "y": 2
-      },
-      "capacity": 1
-    },
-    {
-      "id": "ch_centro",
-      "pos": {
-        "x": 31,
-        "y": 11
-      },
-      "capacity": 1
-    },
-    {
-      "id": "ch_paulista",
-      "pos": {
-        "x": 15,
-        "y": 22
-      },
-      "capacity": 1
-    },
-    {
-      "id": "ch_pinheiros",
-      "pos": {
-        "x": 5,
-        "y": 14
-      },
-      "capacity": 1
-    },
-    {
-      "id": "ch_faria",
-      "pos": {
-        "x": 35,
-        "y": 27
-      },
-      "capacity": 1
-    },
-    {
-      "id": "ch_ibirapuera",
-      "pos": {
-        "x": 23,
-        "y": 35
-      },
-      "capacity": 1
-    }
-  ],
-  "initial_cars": [
-    {
-      "class": "scooter",
-      "name": "Scooter Sé",
-      "pos": {
-        "x": 25,
-        "y": 12
-      }
-    }
-  ],
-  "car_classes": {
-    "scooter": {
-      "capacity": 4,
-      "max_battery": 48,
-      "step_cost": 1,
-      "price": 250,
-      "wage_per_day": 1,
-      "maintenance_per_day": 1,
-      "aging_steps": 5000
-    },
-    "van": {
-      "capacity": 24,
-      "max_battery": 72,
-      "step_cost": 1,
-      "price": 600,
-      "wage_per_day": 6,
-      "maintenance_per_day": 1,
-      "aging_steps": 5000
-    },
-    "truck": {
-      "capacity": 40,
-      "max_battery": 96,
-      "step_cost": 1,
-      "price": 2100,
-      "wage_per_day": 10,
-      "maintenance_per_day": 2,
-      "aging_steps": 5000
-    }
-  },
-  "districts": {
-    "se": {
-      "description": "Sé and the Anhangabaú: the depot, the Mercado and the first regulars.",
-      "hidden": false,
-      "rects": [
-        [
-          8,
-          2,
-          35,
-          15
-        ]
-      ]
-    },
-    "republica": {
-      "description": "Praça da República and the Copan block, north of the depot.",
-      "hidden": true,
-      "rects": [
-        [
-          32,
-          7,
-          34,
-          9
-        ],
-        [
-          36,
-          2,
-          39,
-          15
-        ]
-      ]
-    },
-    "paulista": {
-      "description": "Avenida Paulista and the Jardins. Dark until the avenue is lit.",
-      "hidden": true,
-      "rects": [
-        [
-          8,
-          16,
-          39,
-          31
-        ]
-      ]
-    },
-    "oeste": {
-      "description": "Across the Rio Pinheiros: Vila Madalena's feira and the university. Closed until the Ponte do Pinheiros opens.",
-      "hidden": true,
-      "rects": [
-        [
-          0,
-          2,
-          5,
-          39
-        ],
-        [
-          6,
-          10,
-          7,
-          11
-        ]
-      ]
-    },
-    "ibirapuera": {
-      "description": "Ibirapuera park and the southern districts. Long hauls, big orders.",
-      "hidden": true,
-      "rects": [
-        [
-          8,
-          32,
-          39,
-          39
-        ]
-      ]
-    }
-  },
-  "pressure": {
-    "alpha_per_month": 0.25,
-    "max_spawns_per_tick": 3,
-    "curves": {
-      "target_per_customer": {"base": 0.6, "per_p": 0.04, "min": 0.6, "max": 3},
-      "cooldown_scale": {"base": 0.83, "per_p": -0.045, "min": 0.01, "max": 1},
-      "deadline_slack": {"base": 3, "per_p": -0.1, "min": 2.6, "max": 3},
-      "reward_multiplier": {"base": 1, "per_p": 0.2, "min": 1, "max": 1.8},
-      "cost_multiplier": {"base": 1, "per_p": 0.06, "min": 1, "max": 5},
-      "disruption_rate": {"base": 1, "per_p": 0, "min": 1, "max": 1}
-    }
-  },
+  "max_events": 500,
+  "max_reputation": 5.0,
+  "name": "S\u00e3o Paulo",
   "order_kinds": {
-    "standard": {
-      "weight": {"base": 40, "per_p": 0, "min": 40, "max": 40},
-      "min_size": 1, "max_size": 3, "deadline_mult": 1, "pay_mult": 1
-    },
     "bulk": {
+      "deadline_mult": 1,
+      "max_size": 40,
       "mechanic": "bulk",
-      "weight": {"base": -30, "per_p": 27.777777777777775, "min": 0, "max": 90},
-      "min_size": 5, "max_size": 40,
-      "size_by_p": {"base": 1.851851851851853, "per_p": 7.544581618655692, "min": 10, "max": 34.44444444444444},
-      "deadline_mult": 1, "pay_mult": 1
+      "min_size": 5,
+      "pay_mult": 1,
+      "size_by_p": {
+        "base": 1.851851851851853,
+        "max": 34.44444444444444,
+        "min": 10,
+        "per_p": 7.544581618655692
+      },
+      "weight": {
+        "base": -30,
+        "max": 90,
+        "min": 0,
+        "per_p": 27.777777777777775
+      }
+    },
+    "standard": {
+      "deadline_mult": 1,
+      "max_size": 3,
+      "min_size": 1,
+      "pay_mult": 1,
+      "weight": {
+        "base": 40,
+        "max": 40,
+        "min": 40,
+        "per_p": 0
+      }
     }
   },
   "orders": {
+    "distance_bonus_per_tile": 3,
+    "expire_fine_divisor": 4,
+    "force_first_order_at_tick": 0,
+    "late_pay_multiplier": 0.6,
+    "min_deadline_ticks": 10,
+    "min_route_ticks": 5,
     "min_spawn_gap_ticks": 12,
     "reward_base": {
-      "pizza": 45,
+      "cafe": 50,
       "pastel": 40,
-      "cafe": 50
+      "pizza": 45
     },
     "reward_bulk_base": 0.6,
     "reward_bulk_per_box": 0.4,
-    "expire_fine_divisor": 4,
-    "min_route_ticks": 5,
-    "min_deadline_ticks": 10,
-    "unreachable_leg_ticks": 20,
-    "distance_bonus_per_tile": 3,
-    "late_pay_multiplier": 0.6,
-    "force_first_order_at_tick": 0
+    "unreachable_leg_ticks": 20
   },
-  "charging": {
-    "depot_rate": 12,
-    "charger_rate": 4,
-    "charger_price_per_tick": 1
+  "pressure": {
+    "alpha_per_month": 0.25,
+    "curves": {
+      "cooldown_scale": {
+        "base": 0.83,
+        "max": 1,
+        "min": 0.01,
+        "per_p": -0.045
+      },
+      "cost_multiplier": {
+        "base": 1,
+        "max": 5,
+        "min": 1,
+        "per_p": 0.06
+      },
+      "deadline_slack": {
+        "base": 3,
+        "max": 3,
+        "min": 2.6,
+        "per_p": -0.1
+      },
+      "disruption_rate": {
+        "base": 1,
+        "max": 1,
+        "min": 1,
+        "per_p": 0
+      },
+      "reward_multiplier": {
+        "base": 1,
+        "max": 1.8,
+        "min": 1,
+        "per_p": 0.2
+      },
+      "target_per_customer": {
+        "base": 0.6,
+        "max": 3,
+        "min": 0.6,
+        "per_p": 0.04
+      }
+    },
+    "max_spawns_per_tick": 3
   },
-  "infrastructure": {
-    "enabled": false,
-    "prices": {"charger": 150, "road_ground": 30, "road_demolish": 150, "bridge": 250, "depot": 1200, "charging_hub": 400},
-    "limits": {"chargers": 6, "hub_levels": 3}
-  },
-  "economy": {
-    "parked_wage_share": 0.25,
-    "depot_rent_per_month": 10,
-    "charger_rent_per_month": 5,
-    "resale_share": 0.7,
-    "resale_floor": 0.2,
-    "resale_life_factor": 4,
-    "billing_day_ticks": 120
-  },
-  "fleet": {
-    "tow_fee_per_tile": 2,
-    "tow_fee_min": 25
-  },
-  "disruptions": {
-    "announce_lead_ticks": 0,
-    "window_ticks": 900,
-    "closure": {"weight": 1, "duration_min": 260, "duration_max": 260, "from_tier": 1, "segment_tiles": 3, "max_concurrent": 1}
-  },
+  "schema_version": 16,
+  "starting_money": 0,
+  "tick_ms": 600,
+  "ticks_per_month": 600,
   "tiers": [
     {
-      "id": "t00_start",
-      "title": "Start",
       "description": "The city as it opens.",
-      "license_price": 0,
-      "requires": {},
-      "council_grace_ticks": 0,
-      "forced_fee_share": 0,
       "effects": [],
+      "id": "t00_start",
+      "requires": {},
+      "title": "Start",
       "unlocks": [
         "charging_purchase",
         "economy",
@@ -574,172 +637,157 @@
       ]
     },
     {
+      "description": "The Pra\u00e7a da Rep\u00fablica block opens north of the depot: the Copan and Rep\u00fablica dropoffs.",
+      "effects": [
+        {
+          "district": "republica",
+          "type": "reveal_district"
+        }
+      ],
       "id": "g01_republica",
-      "title": "Praça da República",
-      "description": "The Praça da República block opens north of the depot: the Copan and República dropoffs.",
-      "license_price": 0,
       "requires": {
         "min_tick": 179
       },
-      "council_grace_ticks": 1,
-      "forced_fee_share": 0,
-      "effects": [
-        {
-          "type": "reveal_district",
-          "district": "republica"
-        }
-      ],
-      "unlocks": ["bulk"]
+      "title": "Pra\u00e7a da Rep\u00fablica",
+      "unlocks": [
+        "bulk"
+      ]
     },
     {
+      "description": "The avenue lights up and the Jardins open: Caf\u00e9 dos Jardins, MASP, Oscar Freire and Liberdade.",
+      "effects": [
+        {
+          "district": "paulista",
+          "type": "reveal_district"
+        }
+      ],
       "id": "g02_paulista",
-      "title": "Avenida Paulista",
-      "description": "The avenue lights up and the Jardins open: Café dos Jardins, MASP, Oscar Freire and Liberdade.",
-      "license_price": 0,
       "requires": {
         "min_tick": 599
       },
-      "council_grace_ticks": 1,
-      "forced_fee_share": 0,
-      "effects": [
-        {
-          "type": "reveal_district",
-          "district": "paulista"
-        }
-      ],
+      "title": "Avenida Paulista",
       "unlocks": []
     },
     {
-      "id": "g03_ponte_pinheiros",
-      "title": "Ponte do Pinheiros",
       "description": "The Pinheiros is bridged at last: the west bank opens, from Vila Madalena to the university, with a charger at the bridgehead.",
-      "license_price": 0,
-      "requires": {
-        "min_tick": 999
-      },
-      "council_grace_ticks": 1,
-      "forced_fee_share": 0,
       "effects": [
         {
-          "type": "reveal_district",
-          "district": "oeste"
+          "district": "oeste",
+          "type": "reveal_district"
         },
         {
-          "type": "add_charger",
           "entities": [
             {
+              "capacity": 1,
               "id": "ch_ponte",
               "pos": {
                 "x": 5,
                 "y": 10
-              },
-              "capacity": 1
+              }
             }
-          ]
+          ],
+          "type": "add_charger"
         }
       ],
+      "id": "g03_ponte_pinheiros",
+      "requires": {
+        "min_tick": 999
+      },
+      "title": "Ponte do Pinheiros",
       "unlocks": []
     },
     {
-      "id": "g04_ibirapuera",
-      "title": "Parque Ibirapuera",
       "description": "The park gates open: the quiosque, the Ibirapuera and Morumbi dropoffs, plus Vila Clementino.",
-      "license_price": 0,
-      "requires": {
-        "min_tick": 1499
-      },
-      "council_grace_ticks": 1,
-      "forced_fee_share": 0,
       "effects": [
         {
-          "type": "reveal_district",
-          "district": "ibirapuera"
+          "district": "ibirapuera",
+          "type": "reveal_district"
         },
         {
-          "type": "add_customer",
           "entities": [
             {
-              "id": "c_clementino",
-              "name": "Vila Clementino",
-              "pos": {
-                "x": 18,
-                "y": 37
-              },
               "demands": [
                 "pizza",
                 "cafe"
               ],
+              "id": "c_clementino",
+              "jitter_ticks": 20,
+              "name": "Vila Clementino",
               "order_interval_ticks": 105,
-              "jitter_ticks": 20
+              "pos": {
+                "x": 18,
+                "y": 37
+              }
             }
-          ]
+          ],
+          "type": "add_customer"
         }
       ],
+      "id": "g04_ibirapuera",
+      "requires": {
+        "min_tick": 1499
+      },
+      "title": "Parque Ibirapuera",
       "unlocks": []
     },
     {
+      "description": "The S\u00e9 depot adds charging bays for a bigger fleet.",
+      "effects": [
+        {
+          "charge_slots": 8,
+          "depot": "d_main",
+          "type": "upgrade_depot"
+        }
+      ],
       "id": "g05_patio_se",
-      "title": "Pátio da Sé",
-      "description": "The Sé depot adds charging bays for a bigger fleet.",
-      "license_price": 0,
       "requires": {
         "min_tick": 2099
       },
-      "council_grace_ticks": 1,
-      "forced_fee_share": 0,
-      "effects": [
-        {
-          "type": "upgrade_depot",
-          "depot": "d_main",
-          "charge_slots": 8
-        }
-      ],
+      "title": "P\u00e1tio da S\u00e9",
       "unlocks": []
     },
     {
-      "id": "g06_marginal_sul",
-      "title": "Marginal Sul",
-      "description": "The southern marginal gets a charger and Vila Olímpia joins the run.",
-      "license_price": 0,
-      "requires": {
-        "min_tick": 2999
-      },
-      "council_grace_ticks": 1,
-      "forced_fee_share": 0,
+      "description": "The southern marginal gets a charger and Vila Ol\u00edmpia joins the run.",
       "effects": [
         {
-          "type": "add_charger",
           "entities": [
             {
+              "capacity": 1,
               "id": "ch_sul",
               "pos": {
                 "x": 15,
                 "y": 39
-              },
-              "capacity": 1
+              }
             }
-          ]
+          ],
+          "type": "add_charger"
         },
         {
-          "type": "add_customer",
           "entities": [
             {
-              "id": "c_vila_olimpia",
-              "name": "Vila Olímpia",
-              "pos": {
-                "x": 36,
-                "y": 33
-              },
               "demands": [
                 "pizza"
               ],
+              "id": "c_vila_olimpia",
+              "jitter_ticks": 20,
+              "name": "Vila Ol\u00edmpia",
               "order_interval_ticks": 105,
-              "jitter_ticks": 20
+              "pos": {
+                "x": 36,
+                "y": 33
+              }
             }
-          ]
+          ],
+          "type": "add_customer"
         }
       ],
+      "id": "g06_marginal_sul",
+      "requires": {
+        "min_tick": 2999
+      },
+      "title": "Marginal Sul",
       "unlocks": []
     }
-  ]
+  ],
+  "width": 40
 }

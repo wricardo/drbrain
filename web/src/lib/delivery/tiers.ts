@@ -4,7 +4,7 @@ import type { CityRules, TierRule } from './rules';
 export type TierRules = Pick<CityRules, 'tiers' | 'procedural' | 'creditConfigured'>;
 export type ModifierView = Snapshot['modifiers'][number];
 
-/** Procedural requirements start at the previous purchase, not at tick zero. */
+/** Procedural requirements start at the previous tier's application tick. */
 export function nextTierRule(tier: TierView, tiers: TierView[], rules: TierRules | null): TierRule | null {
 	if (!rules) return null;
 	const authored = rules.tiers.find((rule) => rule.id === tier.id);
@@ -12,10 +12,9 @@ export function nextTierRule(tier: TierView, tiers: TierView[], rules: TierRules
 	const previous = tiers.find((value) => value.index === tier.index - 1 && value.applied);
 	if (!rules.procedural || tier.index < rules.tiers.length || !previous) return null;
 	return {
-		id: tier.id, title: tier.title, description: tier.description, licensePrice: tier.licensePrice,
+		id: tier.id, title: tier.title, description: tier.description,
 		minTick: previous.appliedTick + rules.procedural.minTicksInTier,
-		minDeliveries: 0, minReputation: 0,
-		graceTicks: rules.procedural.graceTicks, feeShare: rules.procedural.feeShare
+		minDeliveries: 0, minReputation: 0
 	};
 }
 
@@ -28,59 +27,38 @@ export function tierRequirements(rule: TierRule, tick: number, deliveries: numbe
 		.map((requirement) => ({ ...requirement, met: requirement.current >= requirement.target }));
 }
 
-export function councilCountdown(dueTick: number | null | undefined, tick: number, graceTicks: number) {
-	if (dueTick == null || graceTicks <= 0) return null;
-	const remaining = Math.max(0, dueTick - tick);
-	const elapsed = Math.min(graceTicks, Math.max(0, graceTicks - remaining));
-	return { remaining, elapsed, total: graceTicks };
-}
-
-/** Same non-negative half-up rounding and price cap as stepCouncil. */
-export function forcedTierFee(price: number, share: number): number {
-	return Math.min(price, Math.round(price * share));
-}
-
-export function tierBuyReason(tier: TierView, options: {
-	money: number; creditLimit: number; relaxedCredit: boolean; busy: boolean; runOver: boolean;
-}): string | null {
-	if (options.runOver) return 'This run has ended.';
-	if (options.busy) return 'Waiting for the current action…';
-	if (!tier.eligible) return tier.unmet.join('; ') || 'Tier requirements are not met yet.';
-	const available = options.money + options.creditLimit;
-	if (!options.relaxedCredit && available < tier.licensePrice) {
-		return `Need $${(tier.licensePrice - available).toLocaleString('en-US')} more cash or available credit.`;
-	}
-	return null;
-}
-
-const mechanics: Record<string, { title: string; sentence: string; section: string }> = {
-	charging_purchase: { title: 'Charger purchases', sentence: 'Buy roadside chargers to extend your fleet’s reach.', section: 'cars' },
-	decline: { title: 'Decline orders', sentence: 'Decline work before pickup to focus your fleet on orders it can finish.', section: 'orders' },
-	satisfaction: { title: 'Customer satisfaction', sentence: 'Reliable service keeps customers happy, while failures can make them leave.', section: 'reputation' },
-	district_rep: { title: 'District service', sentence: 'Recent outcomes in each district now affect its delivery pay.', section: 'reputation' },
-	calendar: { title: 'Rush hours', sentence: 'Demand now follows the daily calendar, so position and charge around peaks.', section: 'clock' },
-	economy: { title: 'Operating costs', sentence: 'Wages, maintenance and rent make idle fleet capacity a real expense.', section: 'money' },
-	credit: { title: 'Credit line', sentence: 'Purchases can use credit, but standard runs must cover debt and interest before bankruptcy.', section: 'money' },
-	kitchen_prep: { title: 'Kitchen preparation', sentence: 'Kitchens need time and free preparation slots before an order is ready to collect.', section: 'orders' },
-	route_planner: { title: 'Route planning', sentence: 'Buy a route-planner licence to use click-to-drive and per-car auto-run.', section: 'automation' },
-	dispatcher: { title: 'Dispatcher rules', sentence: 'Buy a dispatcher licence to assign or decline orders with ordered rules.', section: 'automation' },
-	procedural: { title: 'Endless districts', sentence: 'Each further tier opens generated districts and can stack another ascension modifier.', section: 'growth' },
-	bulk: { title: 'Bulk orders', sentence: 'Larger orders need a vehicle with enough cargo capacity.', section: 'orders' },
-	express: { title: 'Express orders', sentence: 'Express deliveries trade tighter deadlines for higher pay.', section: 'orders' },
-	vip: { title: 'VIP orders', sentence: 'Premium VIP work depends on strong customer satisfaction and district service.', section: 'orders' },
-	cold_chain: { title: 'Cold-chain orders', sentence: 'Cold cargo must reach its destination before its spoil timer runs out.', section: 'orders' },
-	scheduled: { title: 'Scheduled orders', sentence: 'Scheduled pickups require arriving within their announced pickup window.', section: 'orders' },
-	batch: { title: 'Batch deliveries', sentence: 'Complete a group of kitchen pickups and drops on time to earn its batch bonus.', section: 'orders' },
-	vehicle_access: { title: 'Vehicle access rules', sentence: 'Vehicle classes have different lane access, terrain restrictions and peak-hour bans.', section: 'cars' }
+/** page is the manual page and anchor under /delivery/how-to-play. */
+const mechanics: Record<string, { title: string; sentence: string; page: string }> = {
+	charging_purchase: { title: 'Charger purchases', sentence: 'Buy roadside chargers to extend your fleet’s reach.', page: 'money#building' },
+	decline: { title: 'Decline orders', sentence: 'Decline work before pickup to focus your fleet on orders it can finish.', page: 'orders#decline' },
+	satisfaction: { title: 'Customer satisfaction', sentence: 'Reliable service keeps customers happy, while failures can make them leave.', page: 'customers#satisfaction' },
+	district_rep: { title: 'District service', sentence: 'Recent outcomes in each district now affect its delivery pay.', page: 'customers#district-pay' },
+	calendar: { title: 'Rush hours', sentence: 'Demand now follows the daily calendar, so position and charge around peaks.', page: 'customers#rush-hours' },
+	economy: { title: 'Operating costs', sentence: 'Wages, maintenance and rent make idle fleet capacity a real expense.', page: 'money#operating' },
+	credit: { title: 'Credit line', sentence: 'Purchases can use credit, but standard runs must cover debt and interest before bankruptcy.', page: 'money#credit' },
+	kitchen_prep: { title: 'Kitchen preparation', sentence: 'Kitchens need time and free preparation slots before an order is ready to collect.', page: 'orders#preparation' },
+	route_planner: { title: 'Route planning', sentence: 'Buy the route-planner licence for click-to-drive and the autopilot licence for per-car auto-run.', page: 'fleet#automation' },
+	procedural: { title: 'Endless districts', sentence: 'Each further tier opens generated districts and can stack another ascension modifier.', page: 'city#endless' },
+	bulk: { title: 'Bulk orders', sentence: 'Larger orders need a vehicle with enough cargo capacity.', page: 'orders#kinds' },
+	express: { title: 'Express orders', sentence: 'Express deliveries trade tighter deadlines for higher pay.', page: 'orders#kinds' },
+	vip: { title: 'VIP orders', sentence: 'Premium VIP work depends on strong customer satisfaction and district service.', page: 'orders#kinds' },
+	cold_chain: { title: 'Cold-chain orders', sentence: 'Cold cargo must reach its destination before its spoil timer runs out.', page: 'orders#kinds' },
+	scheduled: { title: 'Scheduled orders', sentence: 'Scheduled pickups require arriving within their announced pickup window.', page: 'orders#kinds' },
+	batch: { title: 'Batch deliveries', sentence: 'Complete a group of kitchen pickups and drops on time to earn its batch bonus.', page: 'orders#kinds' },
+	vehicle_access: { title: 'Vehicle access rules', sentence: 'Vehicle classes have different lane access, terrain restrictions and peak-hour bans.', page: 'fleet#access' },
+	transfer: { title: 'Cargo transfer', sentence: 'Vehicles on the same depot can hand picked-up cargo to each other.', page: 'fleet#transfer' },
+	infrastructure: { title: 'Infrastructure', sentence: 'Roads, bridges, depots and charging hubs can now be built.', page: 'money#building' },
+	contracts: { title: 'Contracts', sentence: 'Monthly offers pay a bonus for meeting a target and a penalty for missing it.', page: 'events#contracts' },
+	disruptions: { title: 'Disruptions', sentence: 'Storms, outages, closures, festivals and strikes are announced before they start.', page: 'events#disruptions' }
 };
 
 export function unlockHelp(mechanic: string) {
-	const detail = mechanics[mechanic] ?? {
+	const { page, ...detail } = mechanics[mechanic] ?? {
 		title: mechanic.replaceAll('_', ' '),
 		sentence: `The ${mechanic.replaceAll('_', ' ')} mechanic is now available in this city.`,
-		section: 'growth'
+		page: 'city#mechanics'
 	};
-	return { ...detail, href: `/delivery/how-to-play#${detail.section}` };
+	return { ...detail, href: `/delivery/how-to-play/${page}` };
 }
 
 /** Do not replay old unlocks when opening a saved session or switching cities. */

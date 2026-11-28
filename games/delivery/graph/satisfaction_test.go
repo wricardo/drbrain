@@ -55,15 +55,17 @@ func newSatisfactionTestServer(t *testing.T, tiered bool, funds int) (*httptest.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !tiered {
-		cfg.Tiers = nil
-	}
 	cfg.StartMoney = funds
 	cfg.Satisfaction = &engine.SatisfactionConfig{
 		Start: 60, OnTime: 4, Late: -6, Expired: -15, Declined: -50, Spoiled: -15,
 		DriftEveryTicks: 120, FrequencyAtZero: 1.6, FrequencyAt100: 0.7,
 		TipMax: 0.25, ChurnBelow: 15, ChurnTicks: 1200,
 		ReturnSatisfaction: 40, WinBackPrice: 150,
+	}
+	if !tiered {
+		// No authored ladder: derive one that unlocks the satisfaction block
+		// injected above, so a single decline reaches the churn threshold.
+		cfg.Tiers = []engine.TierConfig{engine.FreeStartTier(cfg)}
 	}
 	raw, err := json.Marshal(cfg)
 	if err != nil {

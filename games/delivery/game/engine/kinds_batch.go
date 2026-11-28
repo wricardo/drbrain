@@ -56,7 +56,9 @@ func (w *World) spawnBatchFor(first Customer, kitchen Kitchen, item string, quan
 	return true
 }
 
-func (w *World) assignBatch(selected *Order, car *Car) error {
+// checkBatchAssign is every refusal assignBatch can give, without changing
+// anything, so a quote and the assignment cannot disagree.
+func (w *World) checkBatchAssign(selected *Order, car *Car) error {
 	if err := w.requireMechanic(MechBatch, "batch"); err != nil {
 		return err
 	}
@@ -88,6 +90,12 @@ func (w *World) assignBatch(selected *Order, car *Car) error {
 	if car.FreeBoxes() < reserved+additional {
 		return fmt.Errorf("%s cannot take batch %s: %d additional boxes, %d already assigned, %d free", car.Name, selected.BatchID, additional, reserved, car.FreeBoxes())
 	}
+	return nil
+}
+
+// assignBatch reserves every uncollected member for one car. Call
+// checkBatchAssign first.
+func (w *World) assignBatch(selected *Order, car *Car) {
 	for _, o := range w.Orders {
 		if o.BatchID != selected.BatchID || o.State.Terminal() || o.State == OrderPickedUp {
 			continue
@@ -99,7 +107,6 @@ func (w *World) assignBatch(selected *Order, car *Car) error {
 			}
 		}
 	}
-	return nil
 }
 
 func (w *World) unassignBatch(selected *Order) error {

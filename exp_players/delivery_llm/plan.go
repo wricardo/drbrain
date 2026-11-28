@@ -25,23 +25,39 @@ type BuildAction struct {
 	Y    int    `json:"y"`
 }
 
+// AutoRunAction hands one car to the engine autopilot (true) or takes it back
+// (false). A manual move or a tow also cancels automation.
+type AutoRunAction struct {
+	Car     string `json:"car"`
+	Enabled bool   `json:"enabled"`
+}
+
+// DriveAction sends one car to an engine-planned destination.
+type DriveAction struct {
+	Car string `json:"car"`
+	X   int    `json:"x"`
+	Y   int    `json:"y"`
+}
+
 var buildKinds = []string{"CHARGER", "ROAD", "BRIDGE", "DEPOT", "CHARGING_HUB"}
 
 type Plan struct {
-	Read           string        `json:"read"`
-	Assign         []Assign      `json:"assign"`
-	Unassign       []string      `json:"unassign"`
-	Decline        []string      `json:"decline"`
-	Buy            []string      `json:"buy"`
-	Sell           []string      `json:"sell"`
-	Build          []BuildAction `json:"build"`
-	BuyTier        bool          `json:"buy_tier"`
-	WinBack        []string      `json:"win_back"`
-	AcceptContract []string      `json:"accept_contract"`
-	Retire         bool          `json:"retire"`
-	WakeIn         int           `json:"wake_in_ticks"`
-	WakeOn         []string      `json:"wake_on"`
-	Notebook       string        `json:"notebook"`
+	Read           string          `json:"read"`
+	Assign         []Assign        `json:"assign"`
+	Unassign       []string        `json:"unassign"`
+	Decline        []string        `json:"decline"`
+	Buy            []string        `json:"buy"`
+	Sell           []string        `json:"sell"`
+	Build          []BuildAction   `json:"build"`
+	BuyLicense     []string        `json:"buy_license"`
+	Transfer       []Assign        `json:"transfer"`
+	WinBack        []string        `json:"win_back"`
+	AcceptContract []string        `json:"accept_contract"`
+	AutoRun        []AutoRunAction `json:"auto_run"`
+	DriveTo        []DriveAction   `json:"drive_to"`
+	WakeIn         int             `json:"wake_in_ticks"`
+	WakeOn         []string        `json:"wake_on"`
+	Notebook       string          `json:"notebook"`
 }
 
 // wakeChoices are the sleep lengths the LLM may pick. A short list keeps the
@@ -83,6 +99,13 @@ type planSpec struct {
 	tier       bool     // a next tier exists
 	churned    []string // churned customers a win-back can recover
 	offers     []string // contract offers inside their window
+	// Automation: licences still buyable and picked-up orders that can be
+	// transferred.
+	licenses []string
+	picked   []string
+	autoRun  bool // auto_run usable this turn (AUTOPILOT owned or bought)
+	driveTo  bool // drive_to usable this turn (ROUTE_PLANNER owned or bought)
+	transfer bool // cargo transfer mechanic is on
 }
 
 func newPlanSpec(s *Snapshot, m *Menu) planSpec {
@@ -127,7 +150,41 @@ func newPlanSpec(s *Snapshot, m *Menu) planSpec {
 			sp.offers = append(sp.offers, o.ID)
 		}
 	}
-	for _, l := range [][]string{sp.orders, sp.assigned, sp.declinable, sp.cars, sp.classes, sp.fleet, sp.churned, sp.offers} {
+	for _, o := range s.OpenOrders {
+		if o.State == "PICKED_UP" {
+			sp.picked = append(sp.picked, o.ID)
+		}
+	}
+	// A city without a tier ladder unlocks every mechanic whose config block is
+	// present (the engine's legacy rule); with a ladder only applied tiers count.
+	mechanicOn := func(name string) bool {
+		if len(s.Tiers) == 0 {
+			return true
+		}
+		return s.Unlocked(name)
+	}
+	// Licences run after they are bought within one plan, so a licence offered
+	// this turn already makes its action usable. Auto-run needs both licences
+	// (the autopilot drives the routes the planner makes), so it is offered only
+	// when the planner is owned or bought in the same plan.
+	owns := func(l string) bool { return s.OwnsLicense(l) }
+	offered := func(l string) bool { return slices.Contains(sp.licenses, l) }
+	sp.driveTo = owns("ROUTE_PLANNER")
+	if m != nil && m.Automation != nil && mechanicOn("route_planner") {
+		for _, l := range []string{"ROUTE_PLANNER", "AUTOPILOT"} {
+			if owns(l) {
+				continue
+			}
+			sp.licenses = append(sp.licenses, l)
+		}
+		if offered("ROUTE_PLANNER") {
+			sp.driveTo = true
+		}
+	}
+	sp.autoRun = (owns("AUTOPILOT") || offered("AUTOPILOT")) && (owns("ROUTE_PLANNER") || offered("ROUTE_PLANNER"))
+	slices.Sort(sp.licenses)
+	sp.transfer = mechanicOn("transfer")
+	for _, l := range [][]string{sp.orders, sp.assigned, sp.declinable, sp.cars, sp.classes, sp.fleet, sp.churned, sp.offers, sp.licenses, sp.picked} {
 		slices.Sort(l)
 	}
 	return sp
@@ -177,9 +234,33 @@ func (sp planSpec) schema() (map[string]any, []string) {
 			"properties": map[string]any{"kind": enum(sp.kinds), "x": map[string]any{"type": "integer"}, "y": map[string]any{"type": "integer"}},
 		})
 	}
-	if sp.tier {
-		order = append(order, "buy_tier")
-		props["buy_tier"] = map[string]any{"type": "boolean"}
+	if len(sp.licenses) > 0 {
+		order = append(order, "buy_license")
+		props["buy_license"] = arr(enum(sp.licenses))
+	}
+	if sp.transfer && len(sp.picked) > 0 && len(sp.fleet) > 0 {
+		order = append(order, "transfer")
+		props["transfer"] = arr(map[string]any{
+			"type": "object", "additionalProperties": false,
+			"required":   []string{"order", "car"},
+			"properties": map[string]any{"order": enum(sp.picked), "car": enum(sp.fleet)},
+		})
+	}
+	if sp.autoRun && len(sp.fleet) > 0 {
+		order = append(order, "auto_run")
+		props["auto_run"] = arr(map[string]any{
+			"type": "object", "additionalProperties": false,
+			"required":   []string{"car", "enabled"},
+			"properties": map[string]any{"car": enum(sp.fleet), "enabled": map[string]any{"type": "boolean"}},
+		})
+	}
+	if sp.driveTo && len(sp.fleet) > 0 {
+		order = append(order, "drive_to")
+		props["drive_to"] = arr(map[string]any{
+			"type": "object", "additionalProperties": false,
+			"required":   []string{"car", "x", "y"},
+			"properties": map[string]any{"car": enum(sp.fleet), "x": map[string]any{"type": "integer"}, "y": map[string]any{"type": "integer"}},
+		})
 	}
 	if len(sp.churned) > 0 {
 		order = append(order, "win_back")
@@ -189,8 +270,6 @@ func (sp planSpec) schema() (map[string]any, []string) {
 		order = append(order, "accept_contract")
 		props["accept_contract"] = arr(enum(sp.offers))
 	}
-	order = append(order, "retire")
-	props["retire"] = map[string]any{"type": "boolean"}
 	order = append(order, "wake_in_ticks", "wake_on", "notebook")
 	props["wake_in_ticks"] = map[string]any{"type": "integer", "enum": wakeChoices}
 	props["wake_on"] = arr(enum(wakeEvents))
@@ -201,6 +280,16 @@ func (sp planSpec) schema() (map[string]any, []string) {
 		"required":             order,
 		"properties":           props,
 	}, order
+}
+
+// listEnum is an array whose items are an enum when there is something to name,
+// otherwise any string (an empty array is still a valid value).
+func listEnum(vals []string) map[string]any {
+	item := map[string]any{"type": "string"}
+	if len(vals) > 0 {
+		item["enum"] = vals
+	}
+	return map[string]any{"type": "array", "items": item}
 }
 
 // parsePlan decodes the reply. Each action is checked on its own against this
@@ -241,6 +330,28 @@ func parsePlan(content string, sp planSpec) (Plan, []string, error) {
 	p.AcceptContract = slices.DeleteFunc(p.AcceptContract, func(v string) bool { return !keep("accept_contract", v, sp.offers) })
 	p.Buy = slices.DeleteFunc(p.Buy, func(v string) bool { return !keep("buy", v, sp.classes) })
 	p.Sell = slices.DeleteFunc(p.Sell, func(v string) bool { return !keep("sell", v, sp.fleet) })
+	p.BuyLicense = slices.DeleteFunc(p.BuyLicense, func(v string) bool { return !keep("buy_license", v, sp.licenses) })
+	p.Transfer = slices.DeleteFunc(p.Transfer, func(a Assign) bool {
+		if !sp.transfer {
+			dropped = append(dropped, "transfer: cargo transfer is locked")
+			return true
+		}
+		return !keep("transfer order", a.Order, sp.picked) || !keep("transfer car", a.Car, sp.fleet)
+	})
+	p.AutoRun = slices.DeleteFunc(p.AutoRun, func(a AutoRunAction) bool {
+		if !sp.autoRun {
+			dropped = append(dropped, "auto_run: the autopilot licence is not owned")
+			return true
+		}
+		return !keep("auto_run car", a.Car, sp.fleet)
+	})
+	p.DriveTo = slices.DeleteFunc(p.DriveTo, func(a DriveAction) bool {
+		if !sp.driveTo {
+			dropped = append(dropped, "drive_to: the route-planner licence is not owned")
+			return true
+		}
+		return !keep("drive_to car", a.Car, sp.fleet)
+	})
 	p.Build = slices.DeleteFunc(p.Build, func(v BuildAction) bool {
 		if !sp.build {
 			dropped = append(dropped, "build: infrastructure is locked")
@@ -248,10 +359,6 @@ func parsePlan(content string, sp planSpec) (Plan, []string, error) {
 		}
 		return !keep("build kind", v.Kind, sp.kinds)
 	})
-	if p.BuyTier && !sp.tier {
-		dropped = append(dropped, "buy_tier: there is no next tier")
-		p.BuyTier = false
-	}
 	if !slices.Contains(wakeChoices, p.WakeIn) {
 		dropped = append(dropped, fmt.Sprintf("wake_in_ticks %d: not one of %v; used %d", p.WakeIn, wakeChoices, wakeChoices[1]))
 		p.WakeIn = wakeChoices[1]
@@ -262,6 +369,19 @@ func parsePlan(content string, sp planSpec) (Plan, []string, error) {
 		p.Notebook = p.Notebook[:maxNotebook]
 	}
 	return p, dropped, nil
+}
+
+// filterValues keeps the entries the schema allows. Unknown values inside a
+// rule are dropped rather than refused: the engine matches an empty list as
+// "every", which is the safe reading.
+func filterValues(vals, allowed []string) []string {
+	out := make([]string, 0, len(vals))
+	for _, v := range vals {
+		if slices.Contains(allowed, v) {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func truncate(s string, n int) string {
@@ -296,17 +416,35 @@ func (p Plan) summary() string {
 	for _, v := range p.Build {
 		parts = append(parts, fmt.Sprintf("build %s at %d,%d", v.Kind, v.X, v.Y))
 	}
-	if p.BuyTier {
-		parts = append(parts, "buy tier")
+	if len(p.BuyLicense) > 0 {
+		parts = append(parts, "licence "+strings.Join(p.BuyLicense, ","))
+	}
+	if len(p.Transfer) > 0 {
+		a := make([]string, len(p.Transfer))
+		for i, x := range p.Transfer {
+			a[i] = x.Order + "->" + x.Car
+		}
+		parts = append(parts, "transfer "+strings.Join(a, ","))
+	}
+	if len(p.AutoRun) > 0 {
+		a := make([]string, len(p.AutoRun))
+		for i, x := range p.AutoRun {
+			a[i] = fmt.Sprintf("%s=%t", x.Car, x.Enabled)
+		}
+		parts = append(parts, "auto_run "+strings.Join(a, ","))
+	}
+	if len(p.DriveTo) > 0 {
+		a := make([]string, len(p.DriveTo))
+		for i, x := range p.DriveTo {
+			a[i] = fmt.Sprintf("%s->%d,%d", x.Car, x.X, x.Y)
+		}
+		parts = append(parts, "drive "+strings.Join(a, ","))
 	}
 	if len(p.WinBack) > 0 {
 		parts = append(parts, "win back "+strings.Join(p.WinBack, ","))
 	}
 	if len(p.AcceptContract) > 0 {
 		parts = append(parts, "accept contract "+strings.Join(p.AcceptContract, ","))
-	}
-	if p.Retire {
-		parts = append(parts, "retire")
 	}
 	if len(parts) == 0 {
 		parts = append(parts, "no actions")

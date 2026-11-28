@@ -4,11 +4,11 @@ import TransferCargo from './TransferCargo.svelte';
 import type { CarView, CityView, OrderView } from './api';
 
 afterEach(cleanup);
-const car = { id: 'source', name: 'Truck', x: 1, y: 1, cargo: ['cold', 'pending'], freeBoxes: 8 } as CarView;
-const target = { id: 'target', name: 'Scooter', x: 1, y: 1, cargo: [], freeBoxes: 4 } as unknown as CarView;
-const order = { id: 'cold', state: 'PICKED_UP', assignedCar: 'source', kind: 'COLD', quantity: 3, itemName: 'Ice cream', customerName: 'Harbour', spoilTick: 80 } as OrderView;
+const order = { id: 'cold', state: 'PICKED_UP', assignedCar: 'source', kind: 'COLD', quantity: 3, itemName: 'Ice cream', customer: { id: 'harbour', name: 'Harbour' }, spoilTick: 80 } as OrderView;
+const car = { id: 'source', name: 'Truck', x: 1, y: 1, cargo: ['cold', 'pending'], freeBoxes: 8, cargoOrders: [order] } as CarView;
+const target = { id: 'target', name: 'Scooter', x: 1, y: 1, cargo: [], freeBoxes: 4, cargoOrders: [] } as unknown as CarView;
 const depots = [{ id: 'depot', x: 1, y: 1 }] as CityView['depots'];
-const props = { car, cars: [car, target], orders: [order, { ...order, id: 'pending', state: 'ASSIGNED' as const }], depots };
+const props = { car, cars: [car, target], depots };
 
 it('offers only picked-up cargo and another car parked at the same depot', () => {
 	render(TransferCargo, { ...props, cars: [...props.cars, { ...target, id: 'away', name: 'Away', x: 2 }], onTransfer: vi.fn() });
@@ -41,6 +41,6 @@ it('removes the action when a fresh snapshot says the cargo has left', async () 
 	const onTransfer = vi.fn().mockResolvedValue(undefined);
 	const view = render(TransferCargo, { ...props, onTransfer });
 	await fireEvent.click(screen.getByRole('button', { name: 'Transfer cargo' }));
-	await view.rerender({ ...props, car: { ...car, cargo: [] }, orders: [{ ...order, assignedCar: 'target' }], onTransfer });
+	await view.rerender({ ...props, car: { ...car, cargo: [], cargoOrders: [] }, onTransfer });
 	expect(screen.queryByRole('button', { name: 'Transfer cargo' })).toBeNull();
 });

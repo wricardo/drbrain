@@ -105,7 +105,7 @@ func TestDeliveryAliasedMovesRunInOrder(t *testing.T) {
 	var doc strings.Builder
 	doc.WriteString("mutation {")
 	for i, dir := range route {
-		fmt.Fprintf(&doc, ` m%d: deliveryMoveCar(id: %q, carId: "car_1", direction: %s, ownerToken: %q) { id }`, i, id, dir, token)
+		fmt.Fprintf(&doc, ` m%d: deliveryMoveCar(id: %q, carId: "car_1", directions: [%s], ownerToken: %q) { id }`, i, id, dir, token)
 	}
 	doc.WriteString(" }")
 	body, _ := json.Marshal(map[string]string{"query": doc.String()})

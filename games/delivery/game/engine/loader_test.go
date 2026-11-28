@@ -152,6 +152,36 @@ func minimalCityConfig() *CityConfig {
 	})
 }
 
+// A class restricted from the terrain around its purchase depot would be
+// trapped on day one; saopaulo shipped exactly that (truck, ground ring).
+func TestDepotMustHaveARoadExitForRestrictedClasses(t *testing.T) {
+	cfg := completeConfig(&CityConfig{
+		Name:   "Trap",
+		Width:  5,
+		Height: 5,
+		Layout: []string{".....", ".ggg.", ".gDg.", ".ggg.", "....."},
+		Legend: map[string]string{".": "road", "g": "ground", "D": "depot"},
+		Depots: []DepotConfig{{ID: "home", Pos: Position{X: 2, Y: 2}}},
+		CarClasses: map[string]CarClassConfig{
+			"truck": {Capacity: 40, MaxBattery: 96, StepCost: 1, Price: 2100, RestrictedTerrain: []string{"ground"}},
+		},
+	})
+	err := ValidateCityConfig(cfg)
+	if err == nil || !strings.Contains(err.Error(), `dead end for car class "truck"`) {
+		t.Fatalf("ground-ringed depot accepted for a truck: %v", err)
+	}
+	// A draft must stay saveable while the author reworks the layout.
+	if err := ValidateCityConfigStructural(cfg); err != nil {
+		t.Fatalf("draft with a trapped depot refused: %v", err)
+	}
+
+	// One paved exit tile is enough.
+	cfg.Layout[1] = ".g.g."
+	if err := ValidateCityConfig(cfg); err != nil {
+		t.Fatalf("paved depot exit rejected: %v", err)
+	}
+}
+
 func TestCurveAtClampsLinearResponse(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -504,13 +534,12 @@ func TestEconomyBillingCalendarFallback(t *testing.T) {
 		name     string
 		calendar bool
 		tiers    []TierConfig
-		wantErr  bool
+		wantErr  string
 	}{
-		{"no calendar", false, nil, true},
-		{"legacy calendar", true, nil, false},
-		{"calendar from start", true, []TierConfig{{Unlocks: []string{"calendar"}}}, false},
-		{"calendar stays locked", true, []TierConfig{{Unlocks: []string{"economy"}}}, true},
-		{"calendar unlocks later", true, []TierConfig{{Unlocks: []string{"economy"}}, {Unlocks: []string{"calendar"}}}, true},
+		{"no calendar", false, nil, "tiers"},
+		{"calendar at tier 0", true, []TierConfig{{Unlocks: []string{"calendar"}}}, ""},
+		{"calendar stays locked", true, []TierConfig{{Unlocks: []string{"economy"}}}, "economy.billing_day_ticks"},
+		{"calendar unlocks later", true, []TierConfig{{Unlocks: []string{"economy"}}, {Unlocks: []string{"calendar"}}}, "economy.billing_day_ticks"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := minimalCityConfig()
@@ -521,9 +550,9 @@ func TestEconomyBillingCalendarFallback(t *testing.T) {
 				cfg.Calendar = &CalendarConfig{DayTicks: 120, DemandCurve: [][2]float64{{0, 1}, {1, 1}}}
 			}
 			err := cfg.validate()
-			if tc.wantErr {
-				if err == nil || !strings.Contains(err.Error(), "economy.billing_day_ticks") {
-					t.Fatalf("want billing fallback error, got %v", err)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("want %s error, got %v", tc.wantErr, err)
 				}
 			} else if err != nil {
 				t.Fatal(err)

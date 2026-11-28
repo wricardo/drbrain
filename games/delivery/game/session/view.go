@@ -65,6 +65,10 @@ func (s *Session) Snapshot() Snapshot {
 	snap.ID = s.ID
 	snap.City.ID = s.cityID
 	snap.CreatedAt = s.CreatedAt
+	snap.Seq = s.seq
+	// The world's Seed is derived; the label is what the player supplied and
+	// what a replay must echo back.
+	snap.Seed = s.seedLabel
 	snap.Speed = s.speed
 	snap.Paused = s.speed == SpeedPaused
 	snap.DisplayName = s.displayName
@@ -78,6 +82,14 @@ func (s *Session) BuildQuote(pos engine.Position, kind engine.BuildKind) engine.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.world.BuildPreview(pos, kind)
+}
+
+// AssignQuote prices an assignment without publishing or persisting a command.
+// It takes the write lock because route reads fill the world's route cache.
+func (s *Session) AssignQuote(orderID, carID string) (engine.AssignQuote, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.world.AssignQuote(orderID, carID)
 }
 
 // Summary
@@ -97,6 +109,8 @@ func (s *Session) Summary() Summary {
 		Money:       s.world.Ledger.Money,
 		Reputation:  s.world.Ledger.Reputation,
 		Deliveries:  s.world.Ledger.Deliveries,
+		Tier:        s.world.Tier(),
+		CarCount:    len(s.world.Cars),
 		Loaded:      true,
 		Mode:        s.world.Mode,
 		RunOver:     s.world.RunOver,
@@ -123,31 +137,40 @@ type Snapshot struct {
 	CreatedAt         time.Time                     `json:"created_at"`
 	// DisplayName is the player's name for this save; "" means unnamed, which
 	// every view renders as the city name.
-	DisplayName   string `json:"display_name,omitempty"`
+	DisplayName string `json:"display_name,omitempty"`
+	// Seed is the player's seed label, returned verbatim so the run can be
+	// replayed. Numeric for a seed that was numeric; any text otherwise.
 	Seed          string `json:"seed"`
 	StartingMoney int    `json:"starting_money"`
 
-	Tick   int64 `json:"tick"`
-	Speed  int   `json:"speed"`
-	Paused bool  `json:"paused"`
-	TickMS int   `json:"tick_ms"`
+	Tick int64 `json:"tick"`
+	// Seq is the state-change counter, not the tick. It increments on every
+	// change to the session, including the ones that leave the clock alone (a
+	// queued move, a purchase, a rename), so a client can order or drop frames
+	// with the same tick and recognise a stale one after a reconnect.
+	Seq    uint64 `json:"seq"`
+	Speed  int    `json:"speed"`
+	Paused bool   `json:"paused"`
+	TickMS int    `json:"tick_ms"`
 	// DurationSeconds is the wall-clock time from the first completed tick to
 	// the latest one. 0 before the first tick; it freezes while paused.
 	DurationSeconds int `json:"duration_seconds"`
 
 	// Mode is the run mode. RunOver is true once the run has ended, with
 	// EndReason and EndTick describing how and when ("" and 0 while live).
-	Mode                engine.Mode        `json:"mode"`
-	RunOver             bool               `json:"run_over"`
-	EndReason           string             `json:"end_reason,omitempty"`
-	EndTick             int64              `json:"end_tick,omitempty"`
-	Score               int                `json:"score"`
-	FinalScore          *int               `json:"final_score"`
-	CreditLimit         int                `json:"credit_limit"`
-	InterestDueEstimate int                `json:"interest_due_estimate"`
-	BankruptcyRisk      bool               `json:"bankruptcy_risk"`
-	Licenses            []string           `json:"licenses"`
-	Rules               []DispatchRuleView `json:"rules"`
+	Mode                engine.Mode `json:"mode"`
+	RunOver             bool        `json:"run_over"`
+	EndReason           string      `json:"end_reason,omitempty"`
+	EndTick             int64       `json:"end_tick,omitempty"`
+	Score               int         `json:"score"`
+	FinalScore          *int        `json:"final_score"`
+	CreditLimit         int         `json:"credit_limit"`
+	InterestDueEstimate int         `json:"interest_due_estimate"`
+	BankruptcyRisk      bool        `json:"bankruptcy_risk"`
+	Licenses            []string    `json:"licenses"`
+	// LicenseOffers prices every automation licence this city sells, whether
+	// owned or not, in purchase order. Empty when the city prices none.
+	LicenseOffers []LicenseOfferView `json:"license_offers"`
 
 	City CityView `json:"city"`
 	// Customers includes all revealed relationships, not just active map markers.
@@ -179,26 +202,6 @@ type Snapshot struct {
 	// older than the oldest retained row are gone, and without this a poller
 	// cannot tell a quiet stretch from a gap it missed.
 	EventCapacity int `json:"event_capacity"`
-
-	// Closures are the street works live right now. Empty when none are, so a
-	// client can treat "no closures" as the common case without a nil check.
-	Closures []ClosureView `json:"closures"`
-}
-
-// DispatchRuleView exposes policy and current-month counters, not saved epochs.
-type DispatchRuleView struct {
-	ID                string   `json:"id"`
-	Priority          int      `json:"priority"`
-	Enabled           bool     `json:"enabled"`
-	Kinds             []string `json:"kinds"`
-	Districts         []string `json:"districts"`
-	Classes           []string `json:"classes"`
-	MaxBoxes          int      `json:"max_boxes"`
-	MinPay            int      `json:"min_pay"`
-	Pick              string   `json:"pick"`
-	AutoDecline       bool     `json:"auto_decline"`
-	AssignedThisMonth int      `json:"assigned_this_month"`
-	DeclinedThisMonth int      `json:"declined_this_month"`
 }
 
 // EconomyView quotes recurring costs and current fleet resale values.
@@ -217,10 +220,23 @@ type EconomyView struct {
 
 type CarCostView struct {
 	CarID             string `json:"car_id"`
+	Name              string `json:"name"`
 	WagePerDay        int    `json:"wage_per_day"`
 	MaintenancePerDay int    `json:"maintenance_per_day"`
 	Odometer          int    `json:"odometer"`
 	SaleValue         int    `json:"sale_value"`
+}
+
+// LicenseOfferView quotes one automation licence's authored terms so a client
+// can show a price before buying rather than learning it from a cash entry.
+type LicenseOfferView struct {
+	License string `json:"license"`
+	Price   int    `json:"price"`
+	// PerDay is the authored daily fee, before the pressure cost multiplier.
+	PerDay int  `json:"per_day"`
+	Owned  bool `json:"owned"`
+	// Requires is the licence that must be bought first; "" for none.
+	Requires string `json:"requires,omitempty"`
 }
 
 // DistrictView is rolling service quality and the current pay share for one district.
@@ -273,6 +289,8 @@ type ChargingView struct {
 	ChargerRate int `json:"charger_rate"`
 	// ChargerPricePerTick is the default dollar price of one full charger tick.
 	ChargerPricePerTick int `json:"charger_price_per_tick"`
+	// DepotPricePerTick is the dollar price of one full depot tick; 0 is free.
+	DepotPricePerTick int `json:"depot_price_per_tick"`
 }
 
 // PointView is a named entity at a coordinate.
@@ -287,6 +305,9 @@ type PointView struct {
 	Satisfaction *float64 `json:"satisfaction"`
 	Churned      bool     `json:"churned"`
 	ChurnedUntil *int64   `json:"churned_until"`
+	// District is the customer's district name, or "" for a site that is not a
+	// customer (kitchen, depot, charger). The GraphQL resolver turns "" into null.
+	District string `json:"district,omitempty"`
 	// Kitchen-only live preparation feedback; nil for other entity kinds.
 	QueueLength *int `json:"queue_length"`
 	Slots       *int `json:"slots"`
@@ -321,6 +342,10 @@ type CarView struct {
 	PurchasePrice int `json:"purchase_price,omitempty"`
 	// ResaleValue is the cash a sale banks now, after the resale cut.
 	ResaleValue int `json:"resale_value"`
+	// StepCost is the battery this class spends per road step, before the city's
+	// ground surcharge. Carried here so a client quotes routes from the car it is
+	// holding instead of joining carClasses by class name.
+	StepCost int `json:"step_cost"`
 
 	// ChargeDue is the unpaid balance of a charging session in progress. It is
 	// zero on an uncharged car and after the session settles, so a client can
@@ -352,15 +377,17 @@ type CarClassView struct {
 // on-time pay, Paid is what was actually paid (the late rate after the
 // deadline), and State is the lifecycle position.
 type OrderView struct {
-	ID            string  `json:"id"`
-	Kind          string  `json:"kind"`
-	Item          string  `json:"item"`
-	ItemName      string  `json:"item_name"`
-	Quantity      int     `json:"quantity"`
-	KitchenID     string  `json:"kitchen_id"`
-	KitchenName   string  `json:"kitchen_name"`
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	Item     string `json:"item"`
+	ItemName string `json:"item_name"`
+	Quantity int    `json:"quantity"`
+	// KitchenID names the pickup site; like CustomerID the site itself is one
+	// shared entry in City.Kitchens.
+	KitchenID string `json:"kitchen_id"`
+	// CustomerID names the dropoff site; the site itself (name, position,
+	// relationship) is one shared entry in Snapshot.Customers.
 	CustomerID    string  `json:"customer_id"`
-	CustomerName  string  `json:"customer_name"`
 	District      string  `json:"district"`
 	PayMultiplier float64 `json:"pay_multiplier"`
 	State         string  `json:"state"`
@@ -375,33 +402,6 @@ type OrderView struct {
 	Reward        int     `json:"reward"`
 	Paid          int     `json:"paid,omitempty"`
 	Late          bool    `json:"late,omitempty"`
-}
-
-// ClosureView is one stretch of street closed for works.
-//
-// TicksLeft is derived, not stored: EndTick - now.
-//
-// The minimum observed value is 1, never 0. The closure window is half-open
-// (ActiveAt is StartTick <= tick < EndTick), so the closure is already absent
-// from the snapshot on the tick it counts down to; there is no snapshot in which
-// TicksLeft is 0. A countdown UI should therefore read 1 as "reopens next tick"
-// rather than expecting to see the street reopen while a closure is still listed.
-//
-// The bounding box (MinX..MaxY) is inclusive and exists so a client can decide
-// which map chunk to repaint without iterating Tiles, which is the authoritative
-// set. A closure is always a straight run along one street, so one of the two
-// spans is 1 wide.
-type ClosureView struct {
-	ID        string      `json:"id"`
-	Reason    string      `json:"reason"`
-	StartTick int64       `json:"start_tick"`
-	EndTick   int64       `json:"end_tick"`
-	TicksLeft int64       `json:"ticks_left"`
-	Tiles     []PointView `json:"tiles"`
-	MinX      int         `json:"min_x"`
-	MinY      int         `json:"min_y"`
-	MaxX      int         `json:"max_x"`
-	MaxY      int         `json:"max_y"`
 }
 
 // LedgerView is money, reputation and the counters the economy reads.
@@ -493,21 +493,18 @@ type MonthCategoryView struct {
 
 // TierView is one rung of the city's progression ladder.
 type TierView struct {
-	ID           string `json:"id"`
-	Index        int    `json:"index"`
-	Title        string `json:"title"`
-	Description  string `json:"description"`
-	LicensePrice int    `json:"license_price"`
-	Applied      bool   `json:"applied"`
-	AppliedTick  int64  `json:"applied_tick"`
-	Forced       bool   `json:"forced"`
-	Eligible     bool   `json:"eligible"`
-	// Unmet is the plain-words reasons the tier cannot be bought; never nil.
-	Unmet []string `json:"unmet"`
-	// CouncilDueTick is the tick the council forces the tier; nil when its
-	// clock is not running.
-	CouncilDueTick *int64   `json:"council_due_tick"`
-	Unlocks        []string `json:"unlocks"`
+	ID          string `json:"id"`
+	Index       int    `json:"index"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Applied     bool   `json:"applied"`
+	AppliedTick int64  `json:"applied_tick"`
+	// Eligible is true for the next tier when its requirements are met; the
+	// tier applies itself on the next tick.
+	Eligible bool `json:"eligible"`
+	// Unmet is the requirements still outstanding; never nil.
+	Unmet   []string `json:"unmet"`
+	Unlocks []string `json:"unlocks"`
 }
 
 // EventView is one entry of the feed.
@@ -526,6 +523,7 @@ func chargingView(c engine.ChargingConfig) ChargingView {
 		DepotRate:           c.DepotRate,
 		ChargerRate:         c.ChargerRate,
 		ChargerPricePerTick: c.ChargerPricePerTick,
+		DepotPricePerTick:   c.DepotPricePerTick,
 	}
 }
 
@@ -547,6 +545,7 @@ func BuildCarView(c *engine.Car, w *engine.World) CarView {
 		ChargeDue:     c.ChargeDue,
 		PurchasePrice: c.PaidPrice(),
 		ResaleValue:   w.CarSaleValue(c),
+		StepCost:      c.Class.StepCost,
 		Stops:         make([]PositionView, len(c.Stops)),
 		AutoRun:       c.AutoRun,
 	}
@@ -585,7 +584,6 @@ func BuildSnapshot(w *engine.World) Snapshot {
 		Builds:              append([]engine.Build{}, w.Builds...),
 		Seed:                strconv.FormatUint(w.Seed, 10),
 		StartingMoney:       w.StartingMoney(),
-		Rules:               []DispatchRuleView{},
 		Tick:                w.Tick,
 		TickMS:              city.TickMS,
 		Mode:                w.Mode,
@@ -606,7 +604,8 @@ func BuildSnapshot(w *engine.World) Snapshot {
 		CarClasses: []CarClassView{},
 		Tiers:      []TierView{},
 		Events:     []EventView{},
-		Closures:   []ClosureView{},
+		// Empty when the city prices no automation.
+		LicenseOffers: []LicenseOfferView{},
 		City: CityView{
 			Name:      city.Name,
 			Width:     city.Width,
@@ -630,15 +629,16 @@ func BuildSnapshot(w *engine.World) Snapshot {
 		}
 	}
 	sort.Strings(snap.Licenses)
-	for _, rule := range w.DispatchRules() {
-		snap.Rules = append(snap.Rules, DispatchRuleView{
-			ID: rule.ID, Priority: rule.Priority, Enabled: rule.Enabled,
-			Kinds: nonNilStrings(rule.Kinds), Districts: nonNilStrings(rule.Districts), Classes: nonNilStrings(rule.Classes),
-			MaxBoxes: rule.MaxBoxes, MinPay: rule.MinPay, Pick: rule.Pick, AutoDecline: rule.AutoDecline,
-			AssignedThisMonth: rule.AssignedThisMonth, DeclinedThisMonth: rule.DeclinedThisMonth,
-		})
+	for _, offer := range w.LicenseOffers() {
+		view := LicenseOfferView{
+			License: string(offer.License), Price: offer.Price,
+			PerDay: offer.PerDay, Owned: offer.Owned,
+		}
+		if offer.Requires != "" {
+			view.Requires = string(offer.Requires)
+		}
+		snap.LicenseOffers = append(snap.LicenseOffers, view)
 	}
-
 	for _, d := range w.Districts() {
 		snap.Districts = append(snap.Districts, DistrictView{
 			Name: d.Name, Rate: d.Rate, Outcomes: d.Outcomes,
@@ -666,7 +666,7 @@ func BuildSnapshot(w *engine.World) Snapshot {
 		}
 		for _, c := range e.CarCosts {
 			snap.Economy.CarCosts = append(snap.Economy.CarCosts, CarCostView{
-				CarID: c.CarID, WagePerDay: c.WagePerDay, MaintenancePerDay: c.MaintenancePerDay,
+				CarID: c.CarID, Name: c.Name, WagePerDay: c.WagePerDay, MaintenancePerDay: c.MaintenancePerDay,
 				Odometer: c.Odometer, SaleValue: c.SaleValue,
 			})
 		}
@@ -683,7 +683,7 @@ func BuildSnapshot(w *engine.World) Snapshot {
 		if city.IsHidden(c.Pos) {
 			continue
 		}
-		p := PointView{ID: c.ID, Name: c.Name, X: c.Pos.X, Y: c.Pos.Y}
+		p := PointView{ID: c.ID, Name: c.Name, X: c.Pos.X, Y: c.Pos.Y, District: w.CustomerDistrict(c.ID)}
 		if score, enabled := w.CustomerSatisfaction(c.ID); enabled {
 			p.Satisfaction = &score
 		}
@@ -694,7 +694,7 @@ func BuildSnapshot(w *engine.World) Snapshot {
 		snap.Customers = append(snap.Customers, p)
 	}
 	for _, d := range city.Depots {
-		snap.City.Depots = append(snap.City.Depots, PointView{ID: d.ID, X: d.Pos.X, Y: d.Pos.Y, ChargeSlots: d.ChargeSlots})
+		snap.City.Depots = append(snap.City.Depots, PointView{ID: d.ID, Name: d.Name, X: d.Pos.X, Y: d.Pos.Y, ChargeSlots: d.ChargeSlots})
 	}
 	for _, ch := range city.Chargers {
 		snap.City.Chargers = append(snap.City.Chargers, PointView{ID: ch.ID, X: ch.Pos.X, Y: ch.Pos.Y})
@@ -710,26 +710,13 @@ func BuildSnapshot(w *engine.World) Snapshot {
 			tick := o.SpoilTick
 			spoilTick = &tick
 		}
-		kitchenName, customerName := "", ""
-		for _, k := range city.Kitchens {
-			if k.ID == o.KitchenID {
-				kitchenName = k.Name
-			}
-		}
-		for _, c := range city.Customers {
-			if c.ID == o.CustomerID {
-				customerName = c.Name
-			}
-		}
 		snap.Orders = append(snap.Orders, OrderView{
 			ID: o.ID, Item: o.Item,
 			Kind:          string(o.EffectiveKind()),
 			ItemName:      itemName(city, o.Item),
 			Quantity:      o.Boxes(),
 			KitchenID:     o.KitchenID,
-			KitchenName:   kitchenName,
 			CustomerID:    o.CustomerID,
-			CustomerName:  customerName,
 			District:      w.CustomerDistrict(o.CustomerID),
 			PayMultiplier: w.DistrictPayMultiplier(o.CustomerID),
 			State:         string(o.State),
@@ -804,12 +791,8 @@ func BuildSnapshot(w *engine.World) Snapshot {
 	for _, t := range w.Tiers() {
 		tv := TierView{
 			ID: t.ID, Index: t.Index, Title: t.Title, Description: t.Description,
-			LicensePrice: t.LicensePrice, Applied: t.Applied, AppliedTick: t.AppliedTick,
-			Forced: t.Forced, Eligible: t.Eligible, Unmet: t.Unmet, Unlocks: t.Unlocks,
-		}
-		if t.CouncilDueTick >= 0 {
-			due := t.CouncilDueTick
-			tv.CouncilDueTick = &due
+			Applied: t.Applied, AppliedTick: t.AppliedTick,
+			Eligible: t.Eligible, Unmet: t.Unmet, Unlocks: t.Unlocks,
 		}
 		snap.Tiers = append(snap.Tiers, tv)
 	}
@@ -821,26 +804,6 @@ func BuildSnapshot(w *engine.World) Snapshot {
 		})
 	}
 	snap.EventCapacity = w.MaxEvents()
-	for _, c := range w.ActiveClosures() {
-		cv := ClosureView{
-			ID: c.ID, Reason: c.Reason,
-			StartTick: c.StartTick, EndTick: c.EndTick,
-			TicksLeft: c.EndTick - w.Tick,
-			MinX:      -1, MinY: -1, MaxX: -1, MaxY: -1,
-		}
-		for i, p := range c.Tiles {
-			cv.Tiles = append(cv.Tiles, PointView{X: p.X, Y: p.Y})
-			if i == 0 {
-				cv.MinX, cv.MinY, cv.MaxX, cv.MaxY = p.X, p.Y, p.X, p.Y
-				continue
-			}
-			cv.MinX = min(cv.MinX, p.X)
-			cv.MinY = min(cv.MinY, p.Y)
-			cv.MaxX = max(cv.MaxX, p.X)
-			cv.MaxY = max(cv.MaxY, p.Y)
-		}
-		snap.Closures = append(snap.Closures, cv)
-	}
 	return snap
 }
 

@@ -275,3 +275,26 @@ func toHistory(h *service.HistoryResponse) *model.HistoryResponse {
 	return &model.HistoryResponse{Moves: toMoveHistory(h.Moves), TotalMoves: h.TotalMoves, Page: h.Page, PageSize: h.PageSize, TotalPages: h.TotalPages, HasNext: h.HasNext, HasPrevious: h.HasPrevious}
 }
 func directionString(d model.Direction) string { return strings.ToLower(string(d)) }
+
+// progressMetricOf maps the GraphQL enum onto the service metric. The enum
+// values are identical, so this is a straight cast; keeping it explicit means a
+// renamed enum value fails to compile rather than silently reading the wrong
+// column.
+func progressMetricOf(m model.ProgressMetric) service.ProgressMetric {
+	return service.ProgressMetric(m)
+}
+
+// toProgressSeries converts stored series to the GraphQL shape. Points are
+// copied element by element: the model is generated and must not alias the
+// service's slices.
+func toProgressSeries(rows []service.ProgressSeries) []*model.ProgressSeries {
+	out := make([]*model.ProgressSeries, len(rows))
+	for i, row := range rows {
+		points := make([]*model.ProgressPoint, len(row.Points))
+		for j, p := range row.Points {
+			points[j] = &model.ProgressPoint{Move: int(p.Move), Value: p.Value}
+		}
+		out[i] = &model.ProgressSeries{SessionID: row.SessionID, Points: points}
+	}
+	return out
+}

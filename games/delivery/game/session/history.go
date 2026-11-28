@@ -45,12 +45,16 @@ type historySnapshot struct {
 	DisplayName string
 	SavedAt     time.Time
 	Mode        engine.Mode
-	Seed        uint64
-	Tier        int
-	Score       int
-	RunOver     bool
-	EndReason   string
-	EndTick     int64
+	// Seed is the uint64 the engine derived, kept for compatibility with the
+	// bigint column older rows use; SeedLabel is the player's seed and is what
+	// a row reports back.
+	Seed      uint64
+	SeedLabel string
+	Tier      int
+	Score     int
+	RunOver   bool
+	EndReason string
+	EndTick   int64
 
 	// Cash is the batch to insert. Entries already projected are omitted.
 	Cash []engine.CashEntry
@@ -90,8 +94,8 @@ func (h *historyWriter) Project(ctx context.Context, s historySnapshot) error {
 	if _, err := tx.Exec(ctx, `
 INSERT INTO delivery_sessions
     (id, city_id, account_id, created_at, tick, money, reputation, last_cash_seq, last_reputation_seq,
-     display_name, mode, seed, tier, score, run_over, end_reason, end_tick, projection_saved_at_ns, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, now())
+     display_name, mode, seed, seed_label, tier, score, run_over, end_reason, end_tick, projection_saved_at_ns, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, now())
 ON CONFLICT (id) DO UPDATE SET
     city_id       = EXCLUDED.city_id,
     account_id    = EXCLUDED.account_id,
@@ -103,6 +107,7 @@ ON CONFLICT (id) DO UPDATE SET
     display_name  = EXCLUDED.display_name,
     mode          = EXCLUDED.mode,
     seed          = EXCLUDED.seed,
+    seed_label    = EXCLUDED.seed_label,
     tier          = EXCLUDED.tier,
     score         = EXCLUDED.score,
     run_over      = EXCLUDED.run_over,
@@ -117,6 +122,7 @@ WHERE (NOT delivery_sessions.run_over OR EXCLUDED.run_over)
            AND EXCLUDED.tick >= delivery_sessions.tick))`,
 		s.ID, s.CityID, s.AccountID, s.CreatedAt, s.Tick, s.Money, s.Reputation,
 		s.LastCashSeq, s.LastReputationSeq, s.DisplayName, string(mode), int64(s.Seed),
+		s.SeedLabel,
 		s.Tier, s.Score, s.RunOver, s.EndReason, endTick, savedAt,
 	); err != nil {
 		return fmt.Errorf("history: upsert session %s: %w", s.ID, err)
@@ -357,6 +363,7 @@ func (s *Session) projectHistory(data persisted) {
 		SavedAt:           data.SavedAt,
 		Mode:              data.World.Mode,
 		Seed:              data.World.Seed,
+		SeedLabel:         data.SeedLabel,
 		Tier:              data.Tier,
 		Score:             data.Score,
 		RunOver:           data.World.RunOver,
@@ -535,6 +542,7 @@ ORDER BY id`)
 			SavedAt:           savedAt,
 			Mode:              p.World.Mode,
 			Seed:              p.World.Seed,
+			SeedLabel:         p.SeedLabel,
 			Tier:              tier,
 			Score:             score,
 			RunOver:           p.World.RunOver,

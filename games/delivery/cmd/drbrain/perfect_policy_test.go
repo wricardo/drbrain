@@ -12,19 +12,19 @@ func perfectPolicyPilot(t *testing.T) *pilot {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Tiers = nil
+	// Derive special rules from the loaded, complete standard rule, matching
+	// the engine's specializedKindConfig fixture rather than partial configs.
 	for name, class := range cfg.CarClasses {
 		class.LaneAccess = true
 		cfg.CarClasses[name] = class
 	}
-	// Derive special rules from the loaded, complete standard rule, matching
-	// the engine's specializedKindConfig fixture rather than partial configs.
 	batch := cfg.OrderKinds[engine.KindStandard]
 	batch.Mechanic, batch.DropsMin, batch.DropsMax = engine.MechBatch, 2, 2
 	cfg.OrderKinds[engine.KindBatch] = batch
 	cold := cfg.OrderKinds[engine.KindStandard]
 	cold.Mechanic, cold.MaxCargoTicks = engine.MechColdChain, 20
 	cfg.OrderKinds[engine.KindCold] = cold
+	cfg.Tiers = []engine.TierConfig{engine.FreeStartTier(cfg)}
 	w, err := engine.NewWorldSeeded(city, cfg, 1)
 	if err != nil {
 		t.Fatal(err)

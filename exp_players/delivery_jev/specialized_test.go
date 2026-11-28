@@ -13,8 +13,8 @@ import (
 func batchFixture() *Snapshot {
 	batch := "batch_1"
 	return corridor([]Car{scooter("car_a", 0)}, []Order{
-		{ID: "a", Kind: "BATCH", BatchID: &batch, Quantity: 2, KitchenID: "k1", CustomerID: "c1", State: "PENDING", TicksLeft: 100},
-		{ID: "b", Kind: "BATCH", BatchID: &batch, Quantity: 2, KitchenID: "k1", CustomerID: "c1", State: "PENDING", TicksLeft: 100},
+		{ID: "a", Kind: "BATCH", BatchID: &batch, Quantity: 2, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "PENDING", TicksLeft: 100},
+		{ID: "b", Kind: "BATCH", BatchID: &batch, Quantity: 2, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "PENDING", TicksLeft: 100},
 	})
 }
 
@@ -73,7 +73,7 @@ func TestBatchAssignmentSurvivesUnavailableRefresh(t *testing.T) {
 	}))
 	defer srv.Close()
 	_, err := Execute(context.Background(), NewClient(srv.URL, "session", "owner"), s,
-		&Decision{TakeOrders: []string{"a", "b"}}, newFleetLedger())
+		&Decision{TakeOrders: []string{"a", "b"}}, newFleetLedger(), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,8 +89,8 @@ func TestColdAssignmentsRespectActualCargo(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := corridor([]Car{scooter("car_a", 0)}, []Order{
-				{ID: "aboard", Kind: tc.carriedKind, Quantity: 1, KitchenID: "k1", CustomerID: "c1", State: "PICKED_UP", AssignedCar: "car_a", TicksLeft: 100},
-				{ID: "new", Kind: tc.newKind, Quantity: 1, KitchenID: "k1", CustomerID: "c1", State: "PENDING", TicksLeft: 100},
+				{ID: "aboard", Kind: tc.carriedKind, Quantity: 1, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "PICKED_UP", AssignedCar: "car_a", TicksLeft: 100},
+				{ID: "new", Kind: tc.newKind, Quantity: 1, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "PENDING", TicksLeft: 100},
 			})
 			s.Cars[0].Load = 1
 			if a := newRouter(newGrid(s)).assess(s, s.OpenOrders[1]); a.OK {
@@ -102,8 +102,8 @@ func TestColdAssignmentsRespectActualCargo(t *testing.T) {
 
 func TestColdTourDropsCargoBeforeAnotherPickup(t *testing.T) {
 	s := corridor([]Car{scooter("car_a", 6)}, []Order{
-		{ID: "cold", Kind: "COLD", Quantity: 1, CustomerID: "c1", State: "PICKED_UP", AssignedCar: "car_a", TicksLeft: 100},
-		{ID: "other", Kind: "STANDARD", Quantity: 1, KitchenID: "k1", CustomerID: "c1", State: "ASSIGNED", AssignedCar: "car_a", TicksLeft: 100},
+		{ID: "cold", Kind: "COLD", Quantity: 1, Customer: Point{ID: "c1"}, State: "PICKED_UP", AssignedCar: "car_a", TicksLeft: 100},
+		{ID: "other", Kind: "STANDARD", Quantity: 1, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "ASSIGNED", AssignedCar: "car_a", TicksLeft: 100},
 	})
 	stops, ok := newRouter(newGrid(s)).orderStops(s.Cars[0], s.LiveOrdersFor("car_a"))
 	if !ok || len(stops) != 3 || stops[0].Order != "cold" || !stops[0].Drop {
@@ -116,7 +116,7 @@ func TestColdCargoWindowIncludesLastSafeTick(t *testing.T) {
 	t.Cleanup(func() { cityRules = old })
 	cityRules = &MechanicRules{OrderKinds: map[string]KindRule{"cold": {MaxCargoTicks: 1}}}
 	s := corridor([]Car{scooter("car_a", 0)}, []Order{
-		{ID: "cold", Kind: "COLD", Quantity: 1, KitchenID: "k1", CustomerID: "c1", State: "PENDING", TicksLeft: 100},
+		{ID: "cold", Kind: "COLD", Quantity: 1, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "PENDING", TicksLeft: 100},
 	})
 	if a := newRouter(newGrid(s)).assess(s, s.OpenOrders[0]); !a.OK {
 		t.Fatalf("delivery at last safe cargo tick rejected: %+v", a)
@@ -130,7 +130,7 @@ func TestColdCargoWindowIncludesLastSafeTick(t *testing.T) {
 
 func TestScheduledTourWaitsWithoutQueueingDeparture(t *testing.T) {
 	s := corridor([]Car{scooter("car_a", 0)}, []Order{
-		{ID: "scheduled", Kind: "SCHEDULED", Quantity: 1, KitchenID: "k1", CustomerID: "c1", State: "ASSIGNED", AssignedCar: "car_a", ReadyTick: 120, TicksLeft: 25},
+		{ID: "scheduled", Kind: "SCHEDULED", Quantity: 1, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "ASSIGNED", AssignedCar: "car_a", ReadyTick: 120, TicksLeft: 25},
 	})
 	r := newRouter(newGrid(s))
 	tour := r.planTour(s.Cars[0], s.LiveOrdersFor("car_a"))
@@ -150,7 +150,7 @@ func TestScheduledTourWaitsWithoutQueueingDeparture(t *testing.T) {
 
 func TestAssignmentAtKitchenWaitsForAutomaticPickup(t *testing.T) {
 	s := corridor([]Car{scooter("car_a", 7)}, []Order{
-		{ID: "a", Kind: "STANDARD", Quantity: 1, KitchenID: "k1", CustomerID: "c1", State: "ASSIGNED", AssignedCar: "car_a", TicksLeft: 100},
+		{ID: "a", Kind: "STANDARD", Quantity: 1, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "ASSIGNED", AssignedCar: "car_a", TicksLeft: 100},
 	})
 	tour := newRouter(newGrid(s)).planTour(s.Cars[0], s.OpenOrders)
 	if !tour.OK || !tour.Hold || len(tour.Moves) != 0 || tour.WaitTicks != 1 {
@@ -221,7 +221,7 @@ func TestSessionDecodesOpaqueSeedAndSpecializedFields(t *testing.T) {
 
 func TestPickupWaitWakesOnNextTick(t *testing.T) {
 	s := corridor([]Car{scooter("car_a", 7)}, []Order{
-		{ID: "cold", Kind: "COLD", Quantity: 1, KitchenID: "k1", CustomerID: "c1", State: "ASSIGNED", AssignedCar: "car_a", ReadyTick: 101, TicksLeft: 100},
+		{ID: "cold", Kind: "COLD", Quantity: 1, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "ASSIGNED", AssignedCar: "car_a", ReadyTick: 101, TicksLeft: 100},
 	})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		fmt.Fprint(w, `{"data":{}}`)

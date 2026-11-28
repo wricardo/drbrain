@@ -627,20 +627,22 @@ func TestNoSpawnForItemWithNoKitchen(t *testing.T) {
 func TestTierAppliesExactlyOnce(t *testing.T) {
 	w := orderWorld(t)
 	raw := json.RawMessage(`{"id":"ch_growth","pos":{"x":5,"y":1},"capacity":1}`)
-	w.tiers = []TierConfig{{
-		ID: "g1", Title: "Charger", Requires: TierRequires{MinTick: 1}, CouncilGraceTicks: 1,
+	w.tiers = append(w.tiers, TierConfig{
+		ID: "g1", Title: "Charger", Requires: TierRequires{MinTick: 1},
 		Effects: []TierEffect{{Type: EffectAddCharger, Entities: []json.RawMessage{raw}}},
-	}}
+	})
+	// Tier 0 applies at construction, so the ladder starts with one entry.
+	applied := len(w.TierLog)
 
 	w.Advance()
-	if len(w.TierLog) != 0 {
+	if len(w.TierLog) != applied {
 		t.Fatal("tier applied before its tick")
 	}
 	for range 5 {
 		w.Advance()
 	}
-	if len(w.TierLog) != 1 {
-		t.Fatalf("tiers applied = %d, want 1", len(w.TierLog))
+	if len(w.TierLog) != applied+1 {
+		t.Fatalf("tiers applied = %d, want %d", len(w.TierLog), applied+1)
 	}
 	chargers := 0
 	for _, ch := range w.City.Chargers {
@@ -663,12 +665,12 @@ func TestTierLicensesCarClass(t *testing.T) {
 	if err := w.BuyCarClass("van"); err == nil {
 		t.Fatal("class buyable before its tier licensed it")
 	}
-	w.tiers = []TierConfig{{
+	w.tiers = append(w.tiers, TierConfig{
 		ID: "g1", Title: "Fleet licence",
 		Effects: []TierEffect{{Type: EffectGrantCarClass, Class: "van"}},
-	}}
-	if err := w.BuyTier(); err != nil {
-		t.Fatalf("BuyTier: %v", err)
+	})
+	if err := w.ApplyNextTierForTest(); err != nil {
+		t.Fatalf("apply tier: %v", err)
 	}
 	if err := w.BuyCarClass("van"); err != nil {
 		t.Fatalf("class still locked after its tier applied: %v", err)

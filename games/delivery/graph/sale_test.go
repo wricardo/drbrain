@@ -18,7 +18,7 @@ func TestSellCarMutationRejectsTheLastVehicle(t *testing.T) {
 			OwnerToken string
 		}
 	}
-	mustQuery(t, ts, `mutation { createSession(seed: 3) { session { id cars { id } } ownerToken } }`, nil, &created)
+	mustQuery(t, ts, `mutation { createSession(seed: "3") { session { id cars { id } } ownerToken } }`, nil, &created)
 	cars := created.CreateSession.Session.Cars
 	if len(cars) != 1 {
 		t.Fatalf("starter fleet = %d cars, want 1", len(cars))

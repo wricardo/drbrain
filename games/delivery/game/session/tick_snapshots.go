@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -76,6 +77,10 @@ type snapshotOp struct {
 	// tick. It is a level, not a counter: a late delivery or an expiry resets
 	// it, which is only visible if every tick is recorded.
 	onTimeStreak int
+	// fleet is the per-car-class census at this tick, ordered by class key.
+	// Fleet size and mix are levels a cash ledger cannot rebuild, so they are
+	// recorded here rather than derived later.
+	fleet []fleetCount
 	// del removes the session's rows instead of inserting a frame.
 	del bool
 	// ack receives the delete's result; nil for inserts.
@@ -152,6 +157,7 @@ func (r *tickSnapshotRecorder) Record(sessionID string, frame engine.SavedState)
 		return
 	}
 	open, unassigned, carrying := orderCounts(frame.Orders)
+	fleet := fleetCounts(frame.Cars)
 	blob, err := json.Marshal(frame)
 	if err != nil {
 		// The frame is engine-owned JSON; a marshal failure is a programming
@@ -172,6 +178,7 @@ func (r *tickSnapshotRecorder) Record(sessionID string, frame engine.SavedState)
 		openOrders:       open,
 		unassignedOrders: unassigned,
 		carryingOrders:   carrying,
+		fleet:            fleet,
 	}
 	if frame.Ledger != nil {
 		op.onTimeStreak = frame.Ledger.OnTimeStreak
@@ -206,6 +213,44 @@ func orderCounts(orders []*engine.Order) (open, unassigned, carrying int) {
 		}
 	}
 	return open, unassigned, carrying
+}
+
+// fleetTotalClass is the class key of the whole-fleet total row in
+// delivery_fleet_ticks. The empty string cannot collide with a catalogue class
+// key, and it keeps both fleet charts a single-row-per-tick read.
+const fleetTotalClass = ""
+
+// fleetCount is one class's car count at a tick.
+type fleetCount struct {
+	Class string
+	Cars  int
+}
+
+// fleetCounts is the census for one completed tick: one entry per class present
+// in the fleet, plus the total under fleetTotalClass. Classes with no cars are
+// omitted so an empty hold writes one row rather than one row per class in the
+// catalogue; the per-class chart then reads only classes that ever existed.
+func fleetCounts(cars []*engine.Car) []fleetCount {
+	byClass := map[string]int{}
+	total := 0
+	for _, c := range cars {
+		if c == nil {
+			continue
+		}
+		byClass[c.ClassName]++
+		total++
+	}
+	out := make([]fleetCount, 0, len(byClass)+1)
+	out = append(out, fleetCount{Class: fleetTotalClass, Cars: total})
+	for class, n := range byClass {
+		if class == fleetTotalClass {
+			// A car with no class would otherwise land on the total row.
+			class = "unknown"
+		}
+		out = append(out, fleetCount{Class: class, Cars: n})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Class < out[j].Class })
+	return out
 }
 
 func (r *tickSnapshotRecorder) run() {
@@ -296,6 +341,22 @@ ON CONFLICT (session_id, tick) DO NOTHING`, op.sessionID, op.tick, op.openOrders
 		return
 	}
 
+	fleet := &pgx.Batch{}
+	for _, op := range batch {
+		for _, f := range op.fleet {
+			fleet.Queue(`
+INSERT INTO delivery_fleet_ticks (session_id, tick, car_class, cars)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (session_id, tick, car_class) DO NOTHING`, op.sessionID, op.tick, f.Class, f.Cars)
+		}
+	}
+	if fleet.Len() > 0 {
+		if err := tx.SendBatch(ctx, fleet).Close(); err != nil {
+			r.fail("insert fleet", err)
+			return
+		}
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		r.fail("commit", err)
 	}
@@ -319,6 +380,11 @@ func (r *tickSnapshotRecorder) deleteRows(sessionID string) error {
 	if _, err := r.pool.Exec(ctx,
 		`DELETE FROM delivery_order_ticks WHERE session_id = $1`, sessionID); err != nil {
 		slog.Default().Warn("delivery order ticks: delete", "session", sessionID, "err", err)
+		return err
+	}
+	if _, err := r.pool.Exec(ctx,
+		`DELETE FROM delivery_fleet_ticks WHERE session_id = $1`, sessionID); err != nil {
+		slog.Default().Warn("delivery fleet ticks: delete", "session", sessionID, "err", err)
 		return err
 	}
 	return nil

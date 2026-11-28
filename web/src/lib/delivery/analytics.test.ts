@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from './api';
-import { MAX_SESSIONS, selectionFromParam, sessionLabel } from './analytics';
+import {
+	emptyMetrics,
+	fleetByClass,
+	fleetClassLabel,
+	fleetTotal,
+	latestSeriesMax,
+	latestSeriesTotal,
+	latestSeriesValue,
+	MAX_SESSIONS,
+	MONEY_CHARTS,
+	OPERATING_CHARTS,
+	ORDER_CHARTS,
+	OVERVIEW_CHARTS,
+	selectionFromParam,
+	sessionLabel
+} from './analytics';
 import { formatDuration } from './analytics-format';
 
 function save(id: string, overrides: Partial<SessionSummary> = {}): SessionSummary {
@@ -55,17 +70,15 @@ describe('analytics labels', () => {
 });
 
 describe('analytics chart coverage', () => {
-	it('charts every metric exactly once across the play-screen groups', async () => {
-		const { emptyMetrics, MONEY_CHARTS, ORDER_CHARTS, OVERVIEW_CHARTS } = await import('./analytics');
-		const metrics = [...OVERVIEW_CHARTS, ...ORDER_CHARTS, ...MONEY_CHARTS].map((c) => c.metric);
+	it('charts every metric exactly once across the play-screen groups', () => {
+		const metrics = [...OVERVIEW_CHARTS, ...ORDER_CHARTS, ...MONEY_CHARTS, ...OPERATING_CHARTS].map((c) => c.metric);
 		expect([...metrics].sort()).toEqual(Object.keys(emptyMetrics()).sort());
 		expect(new Set(metrics).size).toBe(metrics.length);
 	});
 });
 
 describe('analytics headings', () => {
-	it('sums counters but takes the highest latest value for levels', async () => {
-		const { latestSeriesMax, latestSeriesTotal, latestSeriesValue } = await import('./analytics');
+	it('sums counters but takes the highest latest value for levels', () => {
 		const series = (a: number, b: number) => [
 			{ sessionId: 's1', cityId: 'city', points: [{ tick: 1, value: a }] },
 			{ sessionId: 's2', cityId: 'city', points: [{ tick: 1, value: b }] }
@@ -83,13 +96,35 @@ describe('analytics headings', () => {
 		expect(latestSeriesValue(level, series(3, 4))).toBe(4);
 	});
 
-	it('marks every per-tick level chart, and no cumulative counter', async () => {
-		const { MONEY_CHARTS, ORDER_CHARTS, OVERVIEW_CHARTS } = await import('./analytics');
-		const levels = [...OVERVIEW_CHARTS, ...ORDER_CHARTS, ...MONEY_CHARTS]
+	it('marks every per-tick level chart, and no cumulative counter', () => {
+		const levels = [...OVERVIEW_CHARTS, ...ORDER_CHARTS, ...MONEY_CHARTS, ...OPERATING_CHARTS]
 			.filter((c) => c.level)
 			.map((c) => c.metric)
 			.sort();
 		expect(levels).toEqual(['MONEY', 'ORDERS_CARRYING', 'ORDERS_OPEN', 'ORDERS_UNASSIGNED', 'REPUTATION', 'STREAK']);
+	});
+});
+
+describe('fleet census grouping', () => {
+	it('labels the total and prettifies class keys', () => {
+		expect(fleetClassLabel('')).toBe('All vehicles');
+		expect(fleetClassLabel('scooter')).toBe('Scooter');
+		expect(fleetClassLabel('cargo_bike')).toBe('Cargo bike');
+	});
+
+	it('splits the total from per-class series, sorted by class', () => {
+		const rows = [
+			{ sessionId: 's1', cityId: 'city', carClass: 'van', points: [{ tick: 1, value: 1 }] },
+			{ sessionId: 's1', cityId: 'city', carClass: '', points: [{ tick: 1, value: 3 }] },
+			{ sessionId: 's1', cityId: 'city', carClass: 'scooter', points: [{ tick: 1, value: 2 }] }
+		];
+		expect(fleetTotal(rows)).toEqual([
+			{ sessionId: 's1', cityId: 'city', points: [{ tick: 1, value: 3 }] }
+		]);
+		const classes = fleetByClass(rows);
+		expect(classes.map((c) => c.carClass)).toEqual(['scooter', 'van']);
+		expect(classes[0].label).toBe('Scooter');
+		expect(classes[1].series[0].points[0].value).toBe(1);
 	});
 });
 

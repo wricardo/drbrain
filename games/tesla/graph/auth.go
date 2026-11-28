@@ -176,3 +176,36 @@ func (r *Resolver) visibleSession(ctx context.Context, id string) (*service.Sess
 	}
 	return s, nil
 }
+
+// visibleProgressIDs drops analytics ids the caller may not read, so a series
+// query cannot become a side channel that lists sessions on another player's
+// draft map. Unknown ids are kept: the reader simply finds no rows for them.
+func (r *Resolver) visibleProgressIDs(ctx context.Context, ids []string) ([]string, error) {
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		s, err := r.Service.GetSession(ctx, id)
+		if err != nil {
+			// Unknown or unreadable id: no rows, which the contract documents as
+			// "ignored rather than an error".
+			continue
+		}
+		if r.sessionVisible(ctx, s) {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+// progressServiceError maps the progress sentinels onto GraphQL codes. Anything
+// else is an internal failure the transport reports as INTERNAL.
+func progressServiceError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, service.ErrProgressMetric), errors.Is(err, service.ErrProgressID):
+		return codedGraphQLError("INVALID_ARGUMENT", err.Error())
+	case errors.Is(err, service.ErrProgressLimit):
+		return codedGraphQLError("LIMIT_REACHED", err.Error())
+	}
+	return codedGraphQLError("INTERNAL", "progress history is unavailable")
+}

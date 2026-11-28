@@ -419,6 +419,36 @@ func (r *queryResolver) History(ctx context.Context, sessionID string, page *int
 	return toHistory(h), nil
 }
 
+// ProgressHistory is the resolver for the progressHistory field.
+//
+// Ids are filtered through sessionVisible so a session on somebody else's DRAFT
+// map is dropped, exactly like session/gameState hiding it. The service then
+// reads the stored per-move log; a metric the store has no column for is
+// refused by the store, not silently zeroed.
+func (r *queryResolver) ProgressHistory(ctx context.Context, metric model.ProgressMetric, ids []string, fromMove *int, toMove *int, maxPoints *int) ([]*model.ProgressSeries, error) {
+	visible, err := r.visibleProgressIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	q := service.ProgressQuery{IDs: visible, Metric: progressMetricOf(metric)}
+	if fromMove != nil {
+		v := int64(*fromMove)
+		q.FromMove = &v
+	}
+	if toMove != nil {
+		v := int64(*toMove)
+		q.ToMove = &v
+	}
+	if maxPoints != nil {
+		q.MaxPoints = *maxPoints
+	}
+	rows, err := r.Service.ProgressHistory(ctx, q)
+	if err != nil {
+		return nil, progressServiceError(err)
+	}
+	return toProgressSeries(rows), nil
+}
+
 // Maps is the resolver for the maps field: published maps plus the caller's
 // own drafts.
 func (r *queryResolver) Maps(ctx context.Context) ([]*model.MapInfo, error) {

@@ -37,6 +37,10 @@ type GraphQLBindings struct {
 	// Accounts and Authn are the global services every namespace may use.
 	Accounts *account.Service
 	Authn    *auth.Auth
+	// Metrics is the process-wide Prometheus registry, nil when the metrics
+	// listener is disabled. The builder registers operation instrumentation on
+	// it so every game's traffic is counted at the one /graphql handler.
+	Metrics *prometheus.Registry
 }
 
 // GraphQLBuilder constructs the single /graphql handler from the mounted
@@ -246,6 +250,7 @@ func (h *Host) mount(enabled []platform.Game) (http.Handler, error) {
 		Resolvers: make(map[string]any, len(enabled)),
 		Accounts:  h.accounts,
 		Authn:     h.auth,
+		Metrics:   registry,
 	}
 	for _, g := range enabled {
 		mux := http.NewServeMux()

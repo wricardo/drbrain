@@ -217,7 +217,7 @@ func run(ctx context.Context, client *Client, jev *JevClient, cfg config) error 
 		}
 
 		actCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-		res, execErr := Execute(actCtx, client, s, decision, fleet)
+		res, execErr := Execute(actCtx, client, s, decision, fleet, cfg.ticks)
 		cancel()
 		for _, a := range res.Logs {
 			logAt(a.Level, "  act %s", a.Text)
@@ -255,6 +255,12 @@ func run(ctx context.Context, client *Client, jev *JevClient, cfg config) error 
 		if advance > 0 {
 			if err := client.SetSpeed(ctx, cfg.speed); err != nil {
 				errorf("  resume failed: %v", err)
+				// A sealed run refuses pausing too; without this read the stale
+				// snapshot looks live and the player keeps paying for decisions
+				// it can never act on.
+				if fresh, serr := client.Session(ctx); serr == nil && fresh.RunOver {
+					prev, s = s, fresh
+				}
 			} else {
 				before := s
 				next, err := client.WaitUntil(ctx, advance)
@@ -267,6 +273,9 @@ func run(ctx context.Context, client *Client, jev *JevClient, cfg config) error 
 				}
 				if err != nil {
 					errorf("  waitUntil(%d) failed: %v", advance, err)
+					if fresh, serr := client.Session(ctx); serr == nil && fresh.RunOver {
+						prev, s = before, fresh
+					}
 				} else if next != nil {
 					logDelta(before, next)
 					prev = before

@@ -36,6 +36,8 @@ type Game struct {
 	publicURL string
 	cancel    context.CancelFunc
 	resolver  *graph.Resolver
+	// progress is the per-move analytics writer; Shutdown flushes and stops it.
+	progress service.ProgressStore
 	// hooksRegistered guards the account-deletion hook: Mount runs once, but a
 	// second Mount must not double-register it.
 	hooksRegistered bool
@@ -99,7 +101,11 @@ func (g *Game) Mount(mux *http.ServeMux, deps platform.Deps) error {
 	if err := sessionManager.LoadPersistedSessions(); err != nil {
 		deps.Logger.Warn("loading persisted sessions", "err", err)
 	}
-	gameService := service.NewGameService(sessionManager, configManager)
+	// Per-move analytics log: derived data written beside the authoritative
+	// save, so a dropped write never costs a move.
+	progress := session.NewProgressStore(deps.DB)
+	g.progress = progress
+	gameService := service.NewGameService(sessionManager, configManager, service.WithProgress(progress))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	g.cancel = cancel
@@ -125,10 +131,14 @@ func (g *Game) Mount(mux *http.ServeMux, deps platform.Deps) error {
 }
 
 // Shutdown stops the maintenance loops. Sessions are already persisted per
-// operation, as they were before the migration.
+// operation, as they were before the migration; the progress writer is flushed
+// so the last moves of a run reach the analytics log.
 func (g *Game) Shutdown(context.Context) error {
 	if g.cancel != nil {
 		g.cancel()
+	}
+	if g.progress != nil {
+		_ = g.progress.Close()
 	}
 	return nil
 }

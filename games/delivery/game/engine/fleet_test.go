@@ -11,6 +11,7 @@ func economyWorld(t *testing.T, day int) *World {
 		DepotRentPerMonth: 10, ChargerRentPerMonth: 5,
 		ResaleShare: .7, ResaleFloor: .2, ResaleLifeFactor: 4,
 	}
+	grant(w, MechEconomy)
 	w.ticksPerMonth = 60
 	w.pressureCfg.Curves.CostMultiplier = Curve{Base: 1, Min: 1, Max: 1}
 	for _, car := range w.Cars {

@@ -15,11 +15,11 @@ func featureConfig() *CityConfig {
 	cfg.Automation = &AutomationConfig{RoutePlannerPrice: 500, RechargeTo: 0.9, ChargeMargin: 3}
 	cfg.Tiers = []TierConfig{{ID: "start"}}
 	cfg.Procedural = &ProceduralConfig{
-		ChunkSize: 11, ChunksPerTier: 1, LicenseBase: 4000, LicenseGrowth: 1.35,
-		MinTicksInTier: 2400, CouncilGraceTicks: 4800, ForcedFeeShare: 0.5,
-		Customers: ProceduralCustomersConfig{Min: 3, Max: 6, IntervalMin: 45, IntervalMax: 80, Jitter: 15},
-		Kitchens:  ProceduralKitchensConfig{Min: 1, Max: 2, MenuMin: 1, MenuMax: 2},
-		Chargers:  ProceduralChargersConfig{Min: 0, Max: 1}, WaterFromTier: 15, MaxAttempts: 8,
+		ChunkSize: 11, ChunksPerTier: 1,
+		MinTicksInTier: 2400,
+		Customers:      ProceduralCustomersConfig{Min: 3, Max: 6, IntervalMin: 45, IntervalMax: 80, Jitter: 15},
+		Kitchens:       ProceduralKitchensConfig{Min: 1, Max: 2, MenuMin: 1, MenuMax: 2},
+		Chargers:       ProceduralChargersConfig{Min: 0, Max: 1}, WaterFromTier: 15, MaxAttempts: 8,
 	}
 	cfg.OrderKinds["bulk"] = OrderKindConfig{
 		Mechanic: "bulk", Weight: Curve{PerP: 1, Max: 6}, MinSize: 5, MaxSize: 40,
@@ -77,9 +77,6 @@ func TestDecodeFeatureConfigExplicitAndOptional(t *testing.T) {
 	zero := featureConfig()
 	zero.Credit = &CreditConfig{}
 	zero.Automation = &AutomationConfig{RechargeTo: 0.9}
-	zero.Procedural.LicenseBase = 0
-	zero.Procedural.CouncilGraceTicks = 0
-	zero.Procedural.ForcedFeeShare = 0
 	zero.Procedural.Customers.Min = 0
 	zero.Procedural.Customers.Max = 0
 	zero.Procedural.Customers.Jitter = 0
@@ -103,7 +100,7 @@ func TestDecodeFeatureConfigRequiresEveryAuthoredKnob(t *testing.T) {
 	for _, path := range []string{
 		"credit.credit_base", "credit.credit_per_tier", "credit.interest_rate",
 		"automation.route_planner_price", "automation.route_planner_per_day", "automation.recharge_to", "automation.idle_return_depot", "automation.charge_margin",
-		"procedural.chunk_size", "procedural.chunks_per_tier", "procedural.license_base", "procedural.license_growth", "procedural.min_ticks_in_tier", "procedural.council_grace_ticks", "procedural.forced_fee_share",
+		"procedural.chunk_size", "procedural.chunks_per_tier", "procedural.min_ticks_in_tier",
 		"procedural.customers", "procedural.kitchens", "procedural.chargers", "procedural.water_from_tier", "procedural.max_attempts",
 		"procedural.customers.min", "procedural.customers.max", "procedural.customers.interval_min", "procedural.customers.interval_max", "procedural.customers.jitter",
 		"procedural.kitchens.min", "procedural.kitchens.max", "procedural.kitchens.menu_min", "procedural.kitchens.menu_max", "procedural.chargers.min", "procedural.chargers.max",
@@ -160,15 +157,10 @@ func TestValidateFeatureConfigRanges(t *testing.T) {
 		{"automation.recharge_to", func(c *CityConfig) { c.Automation.RechargeTo = 0 }},
 		{"automation.recharge_to", func(c *CityConfig) { c.Automation.RechargeTo = 1.1 }},
 		{"automation.charge_margin", func(c *CityConfig) { c.Automation.ChargeMargin = -1 }},
-		{"procedural", func(c *CityConfig) { c.Tiers = nil }},
 		{"procedural.chunk_size", func(c *CityConfig) { c.Procedural.ChunkSize = 3 }},
 		{"procedural.chunk_size", func(c *CityConfig) { c.Procedural.ChunkSize = MaxDimension + 1 }},
 		{"procedural.chunks_per_tier", func(c *CityConfig) { c.Procedural.ChunksPerTier = 0 }},
-		{"procedural.license_base", func(c *CityConfig) { c.Procedural.LicenseBase = -1 }},
-		{"procedural.license_growth", func(c *CityConfig) { c.Procedural.LicenseGrowth = 0.9 }},
 		{"procedural.min_ticks_in_tier", func(c *CityConfig) { c.Procedural.MinTicksInTier = 0 }},
-		{"procedural.council_grace_ticks", func(c *CityConfig) { c.Procedural.CouncilGraceTicks = -1 }},
-		{"procedural.forced_fee_share", func(c *CityConfig) { c.Procedural.ForcedFeeShare = 1.1 }},
 		{"procedural.customers.min", func(c *CityConfig) { c.Procedural.Customers.Min = -1 }},
 		{"procedural.customers.max", func(c *CityConfig) { c.Procedural.Customers.Max = 2 }},
 		{"procedural.customers.interval_min", func(c *CityConfig) { c.Procedural.Customers.IntervalMin = 0 }},
@@ -200,8 +192,6 @@ func TestValidateFeatureConfigFiniteFloats(t *testing.T) {
 	}{
 		{"credit.interest_rate", func(c *CityConfig, v float64) { c.Credit.InterestRate = v }},
 		{"automation.recharge_to", func(c *CityConfig, v float64) { c.Automation.RechargeTo = v }},
-		{"procedural.license_growth", func(c *CityConfig, v float64) { c.Procedural.LicenseGrowth = v }},
-		{"procedural.forced_fee_share", func(c *CityConfig, v float64) { c.Procedural.ForcedFeeShare = v }},
 	} {
 		for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
 			cfg := featureConfig()
@@ -330,57 +320,18 @@ func TestStandardKindAllowsAuthoredEligibilityAndZeroWeight(t *testing.T) {
 	}
 }
 
-func TestDispatcherConfigIsOptionalAndRequiresEnabledKnobs(t *testing.T) {
-	for _, path := range []string{"automation.dispatcher_price", "automation.dispatcher_per_day"} {
-		for _, null := range []bool{false, true} {
-			doc := featureDocument(t)
-			automation := doc["automation"].(map[string]any)
-			automation["max_rules"], automation["dispatcher_price"], automation["dispatcher_per_day"] = 8, 1500, 0
-			parent, key := configFieldParent(doc, path)
-			if null {
-				parent[key] = nil
-			} else {
-				delete(parent, key)
-			}
-			if _, err := decodeFeatureDocument(t, doc); err == nil || !strings.Contains(err.Error(), path) {
-				t.Fatalf("enabled dispatcher missing %s: %v", path, err)
-			}
+func TestRetiredDispatcherKnobsAreRejected(t *testing.T) {
+	// Assignment is always manual, so the dispatcher's three knobs are gone.
+	// The automation block is decoded strictly, which is what makes removing
+	// them safe: a stale document fails loudly at load instead of silently
+	// keeping a capability the engine no longer has.
+	for _, key := range []string{"max_rules", "dispatcher_price", "dispatcher_per_day"} {
+		doc := featureDocument(t)
+		doc["automation"].(map[string]any)[key] = 8
+		// The strict decoder names the offending key, not its full path.
+		if _, err := decodeFeatureDocument(t, doc); err == nil || !strings.Contains(err.Error(), `unknown field "`+key+`"`) {
+			t.Fatalf("retired automation.%s accepted: %v", key, err)
 		}
-	}
-	doc := featureDocument(t)
-	automation := doc["automation"].(map[string]any)
-	automation["max_rules"], automation["dispatcher_price"], automation["dispatcher_per_day"] = 8, 0, 0
-	cfg, err := decodeFeatureDocument(t, doc)
-	if err != nil || cfg.Automation.MaxRules != 8 || cfg.Automation.DispatcherPrice != 0 {
-		t.Fatalf("explicit free dispatcher: %v", err)
-	}
-	delete(automation, "dispatcher_price")
-	delete(automation, "dispatcher_per_day")
-	delete(automation, "max_rules")
-	if cfg, err = decodeFeatureDocument(t, doc); err != nil || cfg.Automation.MaxRules != 0 {
-		t.Fatalf("old route-only config changed: %v", err)
-	}
-	for _, tc := range []struct {
-		path   string
-		change func(*AutomationConfig)
-	}{
-		{"automation.max_rules", func(a *AutomationConfig) { a.MaxRules = -1 }},
-		{"automation.dispatcher_price", func(a *AutomationConfig) { a.DispatcherPrice = -1 }},
-		{"automation.dispatcher_per_day", func(a *AutomationConfig) { a.DispatcherPerDay = -1 }},
-		{"automation.dispatcher_per_day", func(a *AutomationConfig) { a.DispatcherPerDay = 4 }},
-	} {
-		cfg := featureConfig()
-		cfg.Automation.MaxRules = 8
-		tc.change(cfg.Automation)
-		if err := cfg.validate(); err == nil || !strings.Contains(err.Error(), tc.path) || !strings.Contains(err.Error(), "suggested") {
-			t.Errorf("%s: %v", tc.path, err)
-		}
-	}
-	cfg = featureConfig()
-	cfg.Automation.MaxRules, cfg.Automation.DispatcherPerDay = 8, 4
-	cfg.Economy = defaultEconomyConfig()
-	if err := cfg.validate(); err != nil {
-		t.Fatalf("dispatcher fee with billing clock: %v", err)
 	}
 }
 

@@ -18,7 +18,7 @@
 			</tbody></table>
 			<p class="my-2 text-xs text-muted">Estimates exclude future income and purchases. Next bill: tick {economy.nextBillingTick}.</p>
 			<table class="w-full text-left text-xs"><caption class="text-left font-semibold">Per-vehicle costs and sale quotes</caption><thead><tr><th>Vehicle</th><th>Wage/day</th><th>Maint./day</th><th>Steps</th><th>Sale</th></tr></thead><tbody>
-				{#each economy.carCosts as cost (cost.carId)}<tr><th class="font-normal">{snap.cars.find(c => c.id === cost.carId)?.name ?? cost.carId}</th><td>${cost.wagePerDay}</td><td>${cost.maintenancePerDay}</td><td>{cost.odometer}</td><td>${cost.saleValue}</td></tr>{/each}
+				{#each economy.carCosts as cost (cost.carId)}<tr><th class="font-normal">{cost.name}</th><td>${cost.wagePerDay}</td><td>${cost.maintenancePerDay}</td><td>{cost.odometer}</td><td>${cost.saleValue}</td></tr>{/each}
 			</tbody></table>
 			<p class="mt-2 text-xs text-muted">Sell vehicles with confirmation in Fleet below.</p>
 		</div>

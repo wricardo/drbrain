@@ -24,7 +24,7 @@
 {#each notices as tier (tier.id)}
 	<section class="rounded-lg border border-[var(--db-line)] bg-[var(--db-tint)] pb-3" aria-label="Tier unlocked">
 		<Toast
-			message={`Tier ${tier.index}: ${tier.title} ${tier.forced ? 'was applied by the council' : 'is now open'}. ${tier.description}`}
+			message={`Tier ${tier.index}: ${tier.title} is now open. ${tier.description}`}
 			onclose={() => notices = notices.filter((notice) => notice.id !== tier.id)}
 		/>
 		<div class="space-y-2 px-4 text-sm">
@@ -32,7 +32,7 @@
 				{@const help = unlockHelp(mechanic)}
 				<p>{help.sentence} <a class="db-text-link" href={help.href}>Help: {help.title}</a></p>
 			{:else}
-				<p>This tier’s city changes are now active. <a class="db-text-link" href="/delivery/how-to-play#growth">Help: tiers and growth</a></p>
+				<p>This tier’s city changes are now active. <a class="db-text-link" href="/delivery/how-to-play/city#tiers">Help: tiers and growth</a></p>
 			{/each}
 		</div>
 	</section>

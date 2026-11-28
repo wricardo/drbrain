@@ -10,12 +10,13 @@ const cars: CarView[] = ['c1', 'c2'].map<CarView>((id, i) => ({
 	id, name: `Van ${i + 1}`, className: 'van', x: 1, y: 1,
 	battery: 20, maxBattery: 40, batteryPct: 50, capacity: 24, load: 0, freeBoxes: 24,
 	cargo: [], state: 'IDLE', queuedMove: null, queuedMoves: [], lastReject: null,
-	chargeDue: 0, purchasePrice: 600, resaleValue: i === 0 ? 217 : 360, stops: [], autoRun: false
+	chargeDue: 0, purchasePrice: 600, resaleValue: i === 0 ? 217 : 360, stepCost: 1, stops: [], autoRun: false,
+	cargoOrders: []
 }));
 const economy: NonNullable<Snapshot['economy']> = {
 	dailyCostEstimate: 12, monthlyCostEstimate: 145, runwayMonths: 2.4, nextBillingTick: 120,
 	wagePerDay: 8, maintenancePerDay: 4, rentPerMonth: 1, automationPerDay: 0, daysPerMonth: 12,
-	carCosts: [{ carId: 'c1', wagePerDay: 8, maintenancePerDay: 4, odometer: 900, saleValue: 217 }]
+	carCosts: [{ carId: 'c1', name: 'Van 1', wagePerDay: 8, maintenancePerDay: 4, odometer: 900, saleValue: 217 }]
 };
 const props = { cars, selectedCarId: 'c1', assignedCarIds: new Set<string>() };
 

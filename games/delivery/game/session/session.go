@@ -102,6 +102,24 @@ type Session struct {
 	// city name. Guarded by mu because rename may race a summary read.
 	displayName string
 
+	// seedLabel is the player's seed exactly as they supplied it — "7",
+	// "euaeuaeu", anything — and what a snapshot returns so a run can be
+	// replayed verbatim. The world's Seed is derived from it once at creation
+	// (engine.SeedFromLabel), so the label never has to be numeric.
+	seedLabel string
+
+	// seq counts state changes, not ticks. Guarded by mu and bumped inside the
+	// same critical section that mutates the world, so a snapshot's seq always
+	// describes exactly the state it was built from. Tick alone cannot order
+	// frames: a queued move, a purchase or a rename changes the world without
+	// advancing the clock, so a subscriber would see several distinct frames
+	// claiming the same tick and could not tell which was newer. Mazes solved
+	// the same problem with its Session.Seq; this is the same contract.
+	//
+	// It is persisted, so a reloaded save never re-issues sequence numbers a
+	// client may already have seen from the live session.
+	seq uint64
+
 	// lastSavedTick is the world tick of the newest autosave. Storing it before
 	// the write means a failing store costs one interval per attempt instead of
 	// retrying on every tick.
@@ -174,6 +192,11 @@ func (s *Session) Do(fn func(w *engine.World)) {
 			// loop idles instead of spinning on a world that never advances.
 			s.speed = SpeedPaused
 		}
+		// Every mutating entry point comes through here, and each call is one
+		// state change even when it leaves the tick alone (a queued move, a
+		// purchase). Bumping here is what lets a subscriber order same-tick
+		// frames.
+		s.touch()
 		return s.world.Tick != before
 	}()
 	// A paused clock never reaches the loop's autosave interval, so record that
@@ -206,6 +229,13 @@ func New(id string, city *engine.City, cfg *engine.CityConfig, seed uint64) (*Se
 // constructor, which never persists). snapshots, when non-nil, receives a frame
 // after every completed tick.
 func newWithStore(id string, city *engine.City, cfg *engine.CityConfig, cityID string, seed uint64, st sessionstore.Store, accountID, ownerHash string, snapshots *tickSnapshotRecorder) (*Session, error) {
+	return newWithSeedLabel(id, city, cfg, cityID, engine.SeedText(seed), seed, st, accountID, ownerHash, snapshots)
+}
+
+// newWithSeedLabel is the real constructor: it keeps the player's seed label
+// alongside the uint64 the world derives from it, so a snapshot can return the
+// label and a replayed run is identical.
+func newWithSeedLabel(id string, city *engine.City, cfg *engine.CityConfig, cityID, seedLabel string, seed uint64, st sessionstore.Store, accountID, ownerHash string, snapshots *tickSnapshotRecorder) (*Session, error) {
 	if !ValidID(id) {
 		return nil, fmt.Errorf("invalid session id %q", id)
 	}
@@ -219,6 +249,7 @@ func newWithStore(id string, city *engine.City, cfg *engine.CityConfig, cityID s
 		cityID:    cityID,
 		cfg:       cfg,
 		world:     w,
+		seedLabel: seedLabel,
 		accountID: accountID,
 		ownerHash: ownerHash,
 		// Sessions start PAUSED. This game is manual driving: the player must
@@ -232,6 +263,9 @@ func newWithStore(id string, city *engine.City, cfg *engine.CityConfig, cityID s
 		store:     st,
 		snapshots: snapshots,
 		hub:       newWatchHub(),
+		// seq starts at 1, like mazes, so the earliest snapshot a client ever
+		// sees is above the zero value it initialises its watermark with.
+		seq: 1,
 		// -1 means "nothing projected yet"; the first save loads the real
 		// watermark from the history table.
 		historyCashSeq:       -1,
@@ -278,7 +312,11 @@ func (s *Session) Rename(name string) {
 	}
 	s.mu.Lock()
 	s.displayName = name
+	s.touch()
 	s.mu.Unlock()
+	// A rename changes what every view shows, so subscribers must hear about it
+	// the same way they hear about a world mutation.
+	s.notify()
 }
 
 // MaxDisplayNameLen bounds a session name. It matches the city name bound so a
@@ -361,6 +399,7 @@ func (s *Session) loop() {
 			if s.speed != SpeedPaused {
 				s.world.Advance()
 				advanced = true
+				s.touch()
 				tick = s.world.Tick
 				if s.world.RunOver {
 					s.speed = SpeedPaused
@@ -426,6 +465,7 @@ func (s *Session) SetSpeed(speed int) error {
 		return nil
 	}
 	s.speed = speed
+	s.touch()
 	s.mu.Unlock()
 	// A speed change is a state change: subscribers must see `paused` flip even
 	// though no tick occurred.
@@ -449,6 +489,20 @@ func (s *Session) CurrentTick() int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.world.Tick
+}
+
+// touch records a state change by bumping seq. The caller must hold mu, which
+// is what ties the new seq to the mutation it describes.
+func (s *Session) touch() {
+	s.seq++
+}
+
+// Seq returns the current state-change counter. It is monotonic per session and
+// never repeats, so a client can drop a stale frame with seq <= last seen.
+func (s *Session) Seq() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.seq
 }
 
 // WaitUntil blocks until the world reaches target, or ctx ends.
@@ -522,6 +576,16 @@ type persisted struct {
 	// DisplayName is the player's name for this save. "" falls back to the
 	// city name in every view, so old payloads keep working unchanged.
 	DisplayName string `json:"display_name,omitempty"`
+	// SeedLabel is the seed exactly as the player supplied it, so replay is
+	// verbatim even for a non-numeric seed. Absent in payloads written before
+	// labels existed; those load from the numeric world seed instead.
+	SeedLabel string `json:"seed_label,omitempty"`
+	// Seq is the state-change counter, saved so a reloaded session continues
+	// the numbering instead of restarting at 1. A client that keeps the last
+	// seq it rendered would otherwise accept a stale frame from the new
+	// process. Absent in payloads written before it existed, which load as 0
+	// and are bumped on the first change.
+	Seq uint64 `json:"seq,omitempty"`
 	// SavedAt reuses the platform save timestamp to order same-tick projections.
 	// Its absence identifies old payloads whose score must be reconstructed.
 	SavedAt time.Time `json:"saved_at,omitempty"`
@@ -597,6 +661,8 @@ func (s *Session) save() error {
 		AccountID:   s.accountID,
 		OwnerHash:   s.ownerHash,
 		DisplayName: s.displayName,
+		SeedLabel:   s.seedLabel,
+		Seq:         s.seq,
 		SavedAt:     time.Now().UTC(),
 		Score:       s.world.Score(),
 		Tier:        s.world.Tier(),
@@ -605,6 +671,8 @@ func (s *Session) save() error {
 		Tick:    data.World.Tick,
 		Mode:    string(data.World.Mode),
 		RunOver: data.World.RunOver,
+		Tier:    data.Tier,
+		Cars:    len(data.World.Cars),
 	}
 	if data.World.Ledger != nil {
 		counters.Money = data.World.Ledger.Money

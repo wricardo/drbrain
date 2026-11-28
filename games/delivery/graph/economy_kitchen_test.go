@@ -115,6 +115,7 @@ func TestRemovedRunningCostSchemaFieldsRejected(t *testing.T) {
 func TestEconomySnapshotAbsentAndMileageSaleQuote(t *testing.T) {
 	cfg := reputationCalendarConfig(t)
 	cfg.Economy = nil
+	deriveTiers(cfg)
 	city, err := engine.CityFromConfig(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -131,6 +132,9 @@ func TestEconomySnapshotAbsentAndMileageSaleQuote(t *testing.T) {
 		c.WagePerDay, c.MaintenancePerDay, c.AgingSteps = 10, 4, 100
 		cfg.CarClasses[id] = c
 	}
+	// Economy was absent for the first build; re-derive so the ladder unlocks it.
+	cfg.Tiers = nil
+	deriveTiers(cfg)
 	city, err = engine.CityFromConfig(cfg)
 	if err != nil {
 		t.Fatal(err)

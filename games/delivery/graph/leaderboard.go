@@ -10,7 +10,7 @@ import (
 	"github.com/wricardo/drbrain/games/delivery/graph/model"
 )
 
-func leaderboardQuery(cityID string, mode *model.Mode, seed *int, finishedOnly *bool, limit *int) (session.LeaderboardQuery, error) {
+func leaderboardQuery(cityID string, mode *model.Mode, seed *string, finishedOnly *bool, limit *int) (session.LeaderboardQuery, error) {
 	q := session.LeaderboardQuery{
 		CityID: cityID, Mode: engine.ModeStandard,
 		FinishedOnly: true, Limit: session.DefaultLeaderboardLimit,
@@ -22,8 +22,11 @@ func leaderboardQuery(cityID string, mode *model.Mode, seed *int, finishedOnly *
 		}
 	}
 	if seed != nil {
-		value := int64(*seed)
-		q.Seed = &value
+		normalised, err := seedLabel(*seed)
+		if err != nil {
+			return q, err
+		}
+		q.SeedLabel = &normalised
 	}
 	if finishedOnly != nil {
 		q.FinishedOnly = *finishedOnly
@@ -40,7 +43,7 @@ func leaderboardQuery(cityID string, mode *model.Mode, seed *int, finishedOnly *
 	return q, nil
 }
 
-func (r *Resolver) leaderboard(ctx context.Context, cityID string, mode *model.Mode, seed *int, finishedOnly *bool, limit *int) ([]*model.LeaderboardRow, error) {
+func (r *Resolver) leaderboard(ctx context.Context, cityID string, mode *model.Mode, seed *string, finishedOnly *bool, limit *int) ([]*model.LeaderboardRow, error) {
 	q, err := leaderboardQuery(cityID, mode, seed, finishedOnly, limit)
 	if err != nil {
 		return nil, err

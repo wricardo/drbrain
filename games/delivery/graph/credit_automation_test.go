@@ -15,6 +15,8 @@ func creditAutomationConfig(t *testing.T) *engine.CityConfig {
 	cfg.StartMoney = 0
 	cfg.Credit = &engine.CreditConfig{CreditBase: 100, CreditPerTier: 25, InterestRate: 0.1}
 	cfg.Automation = &engine.AutomationConfig{RoutePlannerPrice: 100, RoutePlannerPerDay: 0, RechargeTo: 0.9, ChargeMargin: 2}
+	// Automation is part of the final config, so the derived tier 0 unlocks it.
+	deriveTiers(cfg)
 	return cfg
 }
 
@@ -163,6 +165,9 @@ func TestAutomationRoutesOverridesAndOwnershipAPI(t *testing.T) {
 		t.Fatalf("unowned licence purchase = %+v", res)
 	}
 	mustQuery(t, ts, `mutation($t: String) { buyLicense(id: "route-api", license: ROUTE_PLANNER, ownerToken: $t) { licenses } }`, map[string]any{"t": token}, nil)
+	// Auto-run is the autopilot licence, which builds on the route planner; the
+	// planner alone licenses drive-to only.
+	mustQuery(t, ts, `mutation($t: String) { buyLicense(id: "route-api", license: AUTOPILOT, ownerToken: $t) { licenses } }`, map[string]any{"t": token}, nil)
 	from := engine.Position{X: car.X, Y: car.Y}
 	var target engine.Position
 	var path []engine.Direction
@@ -209,7 +214,7 @@ func TestAutomationRoutesOverridesAndOwnershipAPI(t *testing.T) {
 			QueuedMoves []string
 		}
 	}
-	mustQuery(t, ts, `mutation($t: String, $car: ID!) { moveCar(id: "route-api", carId: $car, direction: NORTH, ownerToken: $t) { autoRun stops { x y } queuedMoves } }`, map[string]any{"t": token, "car": car.ID}, &moved)
+	mustQuery(t, ts, `mutation($t: String, $car: ID!) { moveCar(id: "route-api", carId: $car, directions: [NORTH], ownerToken: $t) { autoRun stops { x y } queuedMoves } }`, map[string]any{"t": token, "car": car.ID}, &moved)
 	if m := moved.MoveCar; m.AutoRun || len(m.Stops) != 0 || len(m.QueuedMoves) != 1 {
 		t.Fatalf("manual override = %+v", m)
 	}
@@ -239,7 +244,7 @@ func TestOrderKindAndAutomationSnapshotConversions(t *testing.T) {
 	if got := orderFrom(session.OrderView{}).Kind; got != model.OrderKindStandard {
 		t.Fatalf("legacy kind = %q", got)
 	}
-	for _, license := range []engine.License{engine.LicenseRoutePlanner, engine.LicenseDispatcher} {
+	for _, license := range []engine.License{engine.LicenseRoutePlanner} {
 		out := snapshotFrom(session.Snapshot{Licenses: []string{string(license)}})
 		if len(out.Licenses) != 1 || !out.Licenses[0].IsValid() || engineLicense(out.Licenses[0]) != license {
 			t.Fatalf("licence %q conversion = %v", license, out.Licenses)
@@ -257,6 +262,52 @@ func TestOrderKindAndAutomationSnapshotConversions(t *testing.T) {
 	}
 }
 
+// A licence price is readable before it is spent: the snapshot quotes both
+// offers, and owning one flips its flag without hiding the other's terms.
+func TestSnapshotQuotesLicenceOffersBeforePurchase(t *testing.T) {
+	cfg, err := engine.LoadCityConfig(deliveryCityPath(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.StartMoney = 5000
+	cfg.Automation = &engine.AutomationConfig{
+		RoutePlannerPrice: 800, RoutePlannerPerDay: 8,
+		AutopilotPrice: 1200, AutopilotPerDay: 12,
+		RechargeTo: 0.9, ChargeMargin: 2,
+	}
+	cfg.Tiers = []engine.TierConfig{engine.FreeStartTier(cfg)}
+	ts, _ := newReputationCalendarServer(t, cfg)
+	token := createSession(t, ts, "offers", 1)
+	type offer struct {
+		License       string
+		Price, PerDay int
+		Owned         bool
+		Requires      *string
+	}
+	var before struct {
+		Session struct{ LicenseOffers []offer }
+	}
+	mustQuery(t, ts, `{ session(id: "offers") { licenseOffers { license price perDay owned requires } } }`, nil, &before)
+	offers := before.Session.LicenseOffers
+	if len(offers) != 2 || offers[0].License != "ROUTE_PLANNER" || offers[1].License != "AUTOPILOT" {
+		t.Fatalf("licence offers = %+v", offers)
+	}
+	if offers[0].Price != 800 || offers[0].PerDay != 8 || offers[0].Owned || offers[0].Requires != nil {
+		t.Fatalf("route planner offer = %+v", offers[0])
+	}
+	if offers[1].Price != 1200 || offers[1].PerDay != 12 || offers[1].Requires == nil || *offers[1].Requires != "ROUTE_PLANNER" {
+		t.Fatalf("autopilot offer = %+v", offers[1])
+	}
+	mustQuery(t, ts, `mutation($t: String) { buyLicense(id: "offers", license: ROUTE_PLANNER, ownerToken: $t) { licenseOffers { license owned } } }`, map[string]any{"t": token}, nil)
+	var after struct {
+		Session struct{ LicenseOffers []offer }
+	}
+	mustQuery(t, ts, `{ session(id: "offers") { licenseOffers { license price perDay owned requires } } }`, nil, &after)
+	if o := after.Session.LicenseOffers; !o[0].Owned || o[1].Owned || o[1].Price != 1200 {
+		t.Fatalf("offers after buying the planner = %+v", o)
+	}
+}
+
 func TestAutomationSnapshotOwnsSortedDecisions(t *testing.T) {
 	cfg := creditAutomationConfig(t)
 	city, err := engine.NewCity(cfg)
@@ -267,11 +318,11 @@ func TestAutomationSnapshotOwnsSortedDecisions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.Licenses = map[string]bool{"route_planner": true, "dispatcher": true, "unowned": false}
+	w.Licenses = map[string]bool{"route_planner": true, "unowned": false}
 	w.Cars[0].Stops = []engine.Position{{X: 3, Y: 4}}
 	w.Cars[0].AutoRun = true
 	snap := session.BuildSnapshot(w)
-	if len(snap.Licenses) != 2 || snap.Licenses[0] != "dispatcher" || snap.Licenses[1] != "route_planner" {
+	if len(snap.Licenses) != 1 || snap.Licenses[0] != "route_planner" {
 		t.Fatalf("owned licence order = %v", snap.Licenses)
 	}
 	w.Cars[0].Stops[0] = engine.Position{X: 8, Y: 9}

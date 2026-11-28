@@ -182,10 +182,6 @@ func (w *World) validateBuild(pos Position, kind BuildKind) error {
 		if terrain != RoadTile && terrain != GroundTile {
 			return fmt.Errorf("%s is %s; a charger needs an open road or ground tile", pos, terrain)
 		}
-		limit := w.infrastructureCfg.Limits.Chargers
-		if limit <= 0 || w.buildCount(BuildCharger) >= limit {
-			return fmt.Errorf("at most %d chargers can be built in this city", limit)
-		}
 	case BuildRoad:
 		if terrain != GroundTile && terrain != BuildingTile {
 			return fmt.Errorf("%s is %s; a road requires ground or a building tile", pos, terrain)

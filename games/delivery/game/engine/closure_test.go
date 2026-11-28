@@ -20,17 +20,15 @@ func closureWorld(t *testing.T) (*World, *CityConfig) {
 		},
 	}
 	cfg.Pressure.Curves.DisruptionRate = Curve{Base: 1, Min: 1, Max: 1}
-	if len(cfg.Tiers) > 0 {
-		unlocked := false
-		for _, mechanic := range cfg.Tiers[0].Unlocks {
-			if Mechanic(mechanic) == MechDisruptions {
-				unlocked = true
-				break
-			}
+	unlocked := false
+	for _, mechanic := range cfg.Tiers[0].Unlocks {
+		if Mechanic(mechanic) == MechDisruptions {
+			unlocked = true
+			break
 		}
-		if !unlocked {
-			cfg.Tiers[0].Unlocks = append(cfg.Tiers[0].Unlocks, string(MechDisruptions))
-		}
+	}
+	if !unlocked {
+		cfg.Tiers[0].Unlocks = append(cfg.Tiers[0].Unlocks, string(MechDisruptions))
 	}
 	w, err := NewWorldSeeded(city, cfg, 7)
 	if err != nil {
@@ -395,9 +393,6 @@ func TestClosureGuardSeedsFromDepotsOnly(t *testing.T) {
 // the city's tiers have to remain legal, in order, with the depot-only rule.
 func TestClosureGuardStillAcceptsTheWholeSchedule(t *testing.T) {
 	w, cfg := closureWorld(t)
-	if len(cfg.Tiers) == 0 {
-		t.Fatal("shipped city has no tiers")
-	}
 
 	applyAllTiers(t, w, cfg)
 

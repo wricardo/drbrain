@@ -103,8 +103,19 @@ type Customer struct {
 // Depot is a base that parks and recharges cars.
 type Depot struct {
 	ID          string
+	Name        string
 	Pos         Position
 	ChargeSlots int
+}
+
+// depotName is a depot's display label: the authored name, or its id when the
+// map does not name it. Every shipped map leaves it empty, so the ids players
+// already know ("d_main") stay the labels rather than turning into blanks.
+func depotName(d DepotConfig) string {
+	if d.Name != "" {
+		return d.Name
+	}
+	return d.ID
 }
 
 // Charger is a standalone charging point.
@@ -350,6 +361,9 @@ func parseCity(cfg *CityConfig) (*City, error) {
 	if c.Charging.ChargerPricePerTick < 0 {
 		return nil, fmt.Errorf("charging.charger_price_per_tick is %d; use 0 for free or a positive price", c.Charging.ChargerPricePerTick)
 	}
+	if c.Charging.DepotPricePerTick < 0 {
+		return nil, fmt.Errorf("charging.depot_price_per_tick is %d; use 0 for free or a positive price", c.Charging.DepotPricePerTick)
+	}
 	for k, v := range cfg.Items {
 		c.Items[k] = v
 	}
@@ -398,7 +412,7 @@ func parseCity(cfg *CityConfig) (*City, error) {
 	}
 	for _, d := range cfg.Depots {
 		c.Depots = append(c.Depots, Depot{
-			ID: d.ID, Pos: d.Pos, ChargeSlots: d.ChargeSlots,
+			ID: d.ID, Name: depotName(d), Pos: d.Pos, ChargeSlots: d.ChargeSlots,
 		})
 	}
 	for _, ch := range cfg.Chargers {

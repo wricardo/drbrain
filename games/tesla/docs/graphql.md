@@ -44,6 +44,7 @@ curl -s http://127.0.0.1:8181/graphql \
 | `unifiedSessions(mapName: String): UnifiedSessions!` | List sessions with each session's state and map bundled together. Optional `mapName` filters results. |
 | `gameState(sessionID: ID!): GameState!` | Get the current state for a session. |
 | `history(sessionID: ID!, page: Int = 1, limit: Int = 50, order: SortOrder = DESC): HistoryResponse!` | Page through move history. |
+| `progressHistory(metric: ProgressMetric!, ids: [ID!], fromMove: Int, toMove: Int, maxPoints: Int = 500): [ProgressSeries!]!` | The run's progress over its own move axis, sampled from the per-move log. `TOTAL_MOVES` and `RESETS` are cumulative; `PARKS_SINCE_RESET` and `MOVES_SINCE_RESET` are the current attempt's parks and attempts, so a reset drops them to zero while the cumulative lines keep climbing. Sessions with no recorded rows are omitted and unknown ids are ignored; at most 6 ids per call. |
 | `maps: [MapInfo!]!` | Published maps plus the signed-in caller's own drafts. Another player's draft is never listed. Each row carries `status` (`DRAFT`/`PUBLISHED`), `ownedByMe` and `builtin`. |
 | `map(name: String!, password: String): GameMap!` | Load a full map definition by name/id. Another player's draft is hidden exactly like an unknown name. `layout(password:)` needs the map's grid password when one is set. |
 
@@ -266,6 +267,41 @@ mutation Route($sessionID: ID!) {
   }
 }
 ```
+
+### Progress by move
+
+Tesla has no clock, so a run's timeline is its total move count: the engine
+increments `totalMoves` on every attempt (successful or rejected) and preserves
+it across a reset. Progress is logged per move into `tesla_session_progress`,
+which keeps the four counters a run is judged on.
+
+```graphql
+query Progress($ids: [ID!]) {
+  resets: progressHistory(metric: RESETS, ids: $ids, maxPoints: 500) {
+    sessionId
+    points { move value }
+  }
+  parksSinceReset: progressHistory(metric: PARKS_SINCE_RESET, ids: $ids) {
+    sessionId
+    points { move value }
+  }
+  movesSinceReset: progressHistory(metric: MOVES_SINCE_RESET, ids: $ids) {
+    sessionId
+    points { move value }
+  }
+  totalMoves: progressHistory(metric: TOTAL_MOVES, ids: $ids) {
+    sessionId
+    points { move value }
+  }
+}
+```
+
+Every metric is a level sampled at the last row of each bucket, so a reset is
+visible as the per-attempt lines dropping to zero while `move` — and the
+`TOTAL_MOVES` series, which returns that same cumulative count as data — keeps
+climbing.
+With `fogEnabled` the log is written the same way; the series reveals only
+counters, never grid content.
 
 ### Sessions and history
 

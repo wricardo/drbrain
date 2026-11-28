@@ -29,13 +29,47 @@ scheduled deadlines remain fixed. Access planning reads class restrictions and
 authored terrain/district geometry from `cityConfig`, using live calendar peaks
 and closure overlays. Unknown geometry/access remains subject to server checks.
 
-Optional credit, automation, dispatcher and procedural blocks are carried from
-`cityConfig` only when present; unavailable config does not imply zero fees.
-This remains a manual-routing player: it does not purchase automation licences
-or invent dispatcher policies. It clears auto-run and server stops before
-manual planning, including parked cars and otherwise reusable queues.
-Procedural tiers may extend the authored ladder; geometry and entities are
-read from each current snapshot rather than assumed from the original city.
+Triage is explicit but late: an order is declined only when its whole
+uncollected group would expire during the next clock chunk and no car can serve
+it now (a batch settles once; a batch with collected cargo is left to the
+engine). An unservable order with time left stays pending for a later car or a
+fleet purchase, because declining early still pulls the rolling reputation and
+district pay down even though it scores better than an expiry. Monthly contract offers and churned customers are
+put to Jev as typed choice questions (`contract`, `win_back`) with the bonus,
+penalty, acceptance window and win-back price in the criteria; execution
+rechecks the window, churn state and cash before spending. Active disruptions
+and forecasts are in the state text (storm, outage, festival, strike) and
+closure tiles still drive the router.
+
+Optional credit, automation and procedural blocks are carried from `cityConfig`
+only when present; unavailable config does not imply zero fees.
+Automation is a Jev decision, not a fixed policy: typed questions buy the
+`ROUTE_PLANNER` (drive-to) and `AUTOPILOT` (auto-run) licences, each with its daily fee, switch the fleet
+or one car between manual planning and engine auto-run, send an idle car to a
+likely next pickup with the engine route planner (`reposition`,
+`car@x,y`), and retire the run while the score is still positive. Order
+assignment is always Jev's own decision: there is no rule engine and no
+auto-dispatch, so auto-run only drives the orders Jev assigned. Assigning to a
+manual car while the licence is owned turns auto-run on automatically (the
+server pairs assign with go-collect), so the `auto_run` answer `none` is how Jev
+reclaims the fleet for its own planner. Cargo transfer
+between two cars on one depot is offered as a choice of `order>car` pairs.
+Engine-driven cars (`autoRun` or engine stops) are
+left alone by the manual planner; taking one back is the `auto_run` answer, not
+a side effect. Procedural tiers may extend
+the authored ladder; geometry and entities are read from each current snapshot
+rather than assumed from the original city.
+
+Fleet size is unbounded and entirely Jev's decision, made as one quantity
+question per unlocked class (`fleet_<class>`): keep the current count or choose
+a new one. The harness trades only the difference toward that count — sells
+surplus cars first (never cargo, a live order, or the last car), then buys the
+shortfall at the depot while cash/credit allows. A steady answer produces no
+trades, so the old buy-one/sell-one churn cannot happen; changing the target
+moves the fleet once. Sells prefer cars owned at least 120 ticks and the oldest
+`/`most idle first, and one cycle performs at most 10 sells and 10 buys, with
+the target persisting for the next cycle. Quantity is the decision; the menu
+bounds the option list, not the fleet.
 
 This is a hands-on player, not a benchmark harness: it drives a real server over
 `/graphql` with a real owner token, and its job is to answer "does an LLM in the
@@ -144,7 +178,7 @@ gqlcli mutation 'mutation($id: ID!, $cfg: String!) { deliveryCreateCity(id: $id,
 gqlcli mutation 'mutation { deliveryPublishCity(id: "jev_10000") { id status } }' -H "Authorization=Bearer <token>"
 
 # 3. a session, and its one-time owner token
-gqlcli mutation 'mutation { deliveryCreateSession(seed: 10000, cityId: "<city id>") { ownerToken session { id tick } } }' --format json
+gqlcli mutation 'mutation { deliveryCreateSession(seed: "10000", cityId: "<city id>") { ownerToken session { id tick } } }' --format json
 ```
 
 Sessions belong to the account that created them when one is signed in, but the
@@ -203,14 +237,16 @@ that used to be missing comes from the snapshot:
 
 | fact | source | used for |
 |---|---|---|
-| depot rate (`depot_rate`) | cityConfig | charge time at the depot |
+| depot rate + price (`depot_rate`, `depot_price_per_tick`) | cityConfig | charge time and cost at the depot (0 price = free) |
 | depot **bays** (`Delivery_PointView.chargeSlots`) | snapshot | shared rate: the engine charges at most N cars per depot tick, so 9 cars at 8 bays fill at 8/9 of the rate |
 | charger rate + price (`charger_rate`, `charger_price_per_tick`) | cityConfig | charge time and cost away from the depot |
+| class `step_cost` (`car_classes`) | cityConfig | battery per tile: the planner scales every leg by it (van 2, truck 3 on the shipped maps) |
 | infrastructure prices, limits and kinds | snapshot `infrastructure` | candidate kinds; authoritative build quotes determine actual price and validity |
 
 `chargeSlots` is the live value: the shipped São Paulo map authors 4 bays and the
 `upgrade_depot` tier raises it to 8, which `cityConfig` alone would not show (it
-reports the authored 4). Idle cars park on the depot for free charging.
+reports the authored 4). Idle cars park on the depot, whose energy is cheaper
+and faster than a charger's but no longer free.
 With economy active, parking uses the configured wage share; it does not
 guarantee zero costs. Maintenance grows with mileage and bills on moved days;
 extra depots and purchased chargers incur configured monthly rent.
@@ -246,8 +282,10 @@ contains rates and usage prices only, not infrastructure purchase prices or caps
 
 - **Routing still ignores price.** Charging cost is stated in the state text and
   in the charger question, but a route never compares a near paid charger with a
-  free depot detour; operating estimates, `cargo` and `deadlineTick` are not
-  part of the routing arithmetic either.
+  cheaper depot detour, and assignment picks the earliest arrival without
+  pricing the energy it burns (`assignQuote` exists for that); operating
+  estimates, `cargo` and `deadlineTick` are not part of the routing arithmetic
+  either.
 - **One depot.** `-depot` is a single id used for every purchase and for the
   `Depot()` fallback; multi-depot cities would need a per-purchase choice.
 - **The free tier runs out.** `jev-1.13-free` answers 429

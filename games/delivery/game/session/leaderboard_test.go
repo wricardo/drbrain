@@ -124,13 +124,13 @@ score=$5, run_over=$6, account_id=$7, created_at=$8 WHERE id=$1`,
 	if rows[1].AccountName == nil || *rows[1].AccountName != "public-account display" || rows[2].AccountName != nil || rows[0].AccountName != nil {
 		t.Fatalf("account privacy = %+v", rows)
 	}
-	seed := int64(-1)
-	q.Seed, q.Limit = &seed, 1
+	seed := "18446744073709551615"
+	q.SeedLabel, q.Limit = &seed, 1
 	rows, err = mgr.Leaderboard(ctx, q)
 	if err != nil || len(rows) != 1 || rows[0].SessionID != "score-a" || rows[0].Seed != "18446744073709551615" {
 		t.Fatalf("seed/limit rows = %+v, %v", rows, err)
 	}
-	q.Seed, q.Limit, q.FinishedOnly = nil, 200, false
+	q.SeedLabel, q.Limit, q.FinishedOnly = nil, 200, false
 	rows, err = mgr.Leaderboard(ctx, q)
 	if err != nil || len(rows) != 4 || rows[0].SessionID != "score-live" {
 		t.Fatalf("running rows = %+v, %v", rows, err)

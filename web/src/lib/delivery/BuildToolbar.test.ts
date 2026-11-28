@@ -9,7 +9,7 @@ const snap = {
 		enabled: true,
 		allowedKinds: ['ROAD', 'BRIDGE', 'DEPOT', 'CHARGING_HUB', 'CHARGER'],
 		prices: { charger: 150, roadGround: 30, roadDemolish: 150, bridge: 250, depot: 1200, chargingHub: 400 },
-		limits: { chargers: 6, hubLevels: 3 }
+		limits: { hubLevels: 3 }
 	}
 } as Snapshot;
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });

@@ -267,7 +267,7 @@ func TestMutationLookupErrorsAreNotFound(t *testing.T) {
 	sid, token := createSessionOnCity(t, env, env.alice, "city")
 
 	cases := []string{
-		`mutation ($id: ID!, $t: String) { moveCar(id: $id, carId: "nope", direction: NORTH, ownerToken: $t) { id } }`,
+		`mutation ($id: ID!, $t: String) { moveCar(id: $id, carId: "nope", directions: [NORTH], ownerToken: $t) { id } }`,
 		`mutation ($id: ID!, $t: String) { assignOrder(id: $id, orderId: "nope", carId: "nope", ownerToken: $t) { id } }`,
 		`mutation ($id: ID!, $t: String) { towCar(id: $id, carId: "nope", ownerToken: $t) { id } }`,
 	}

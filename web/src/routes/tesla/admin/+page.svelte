@@ -5,7 +5,9 @@
 
 	const DELETE_SESSION = `
 		mutation DeleteSession($id: ID!) {
-			deleteSession(id: $id) { message }
+			tesla {
+				deleteSession(id: $id) { message }
+			}
 		}
 	`;
 

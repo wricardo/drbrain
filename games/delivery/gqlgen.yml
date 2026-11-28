@@ -81,12 +81,39 @@ models:
         resolver: true
       cars:
         resolver: true
-  # Bound to the hand-written model for the same reason: orders and openOrders
-  # take arguments, so they resolve through SnapshotResolver.
+  # Bound to the hand-written model for the same reason: orders, openOrders and
+  # events take arguments, so they resolve through SnapshotResolver.
   Snapshot:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.Snapshot
     fields:
       orders:
         resolver: true
       openOrders:
+        resolver: true
+      events:
+        resolver: true
+  # Bound to the hand-written model so the dropoff site resolves through
+  # OrderViewResolver instead of widening every order row with a copy of it.
+  OrderView:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.OrderView
+    fields:
+      customer:
+        resolver: true
+      kitchen:
+        resolver: true
+      car:
+        resolver: true
+  # Hand-written for the same reason: district is a property of the customer
+  # relationship, not of the place.
+  PointView:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.PointView
+    fields:
+      district:
+        resolver: true
+  # Hand-written so a car's cargo is the snapshot's own order rows rather than a
+  # second copy of them.
+  CarView:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.CarView
+    fields:
+      cargoOrders:
         resolver: true

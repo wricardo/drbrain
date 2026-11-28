@@ -23,7 +23,7 @@ import (
 // config.
 
 // SavedStateVersion is the version exportState writes.
-const SavedStateVersion = 10
+const SavedStateVersion = 11
 
 // legacyEventMoved and legacyEventSpawned are event types the feed used to
 // store. Neither is emitted any more — movement is visible on the map and the
@@ -88,11 +88,11 @@ type SavedState struct {
 	// ImportState replays the log over the fresh city, so there is one
 	// description of what a tier does (the city config). A save older than
 	// version 3 has no log; ImportState synthesizes it from the saved tick.
-	TierLog []TierApplied `json:"tier_log,omitempty"`
-
-	// TierEligibleSince is the council's clock for the next tier; nil when the
-	// tier is not eligible yet (or the save predates tiers).
-	TierEligibleSince *int64 `json:"tier_eligible_since,omitempty"`
+	//
+	// TierEligibleSince is retained only so a save written before tiers became
+	// automatic still parses; nothing reads it any more.
+	TierLog           []TierApplied `json:"tier_log,omitempty"`
+	TierEligibleSince *int64        `json:"tier_eligible_since,omitempty"`
 
 	// Satisfaction and ChurnedUntil are sparse per-customer relationship state:
 	// a customer absent from the map uses the configured start value. Older
@@ -105,9 +105,7 @@ type SavedState struct {
 	DistrictWindows map[string]OutcomeWindow `json:"district_windows,omitempty"`
 	// Licenses records one-time automation purchases (route planner). Unknown
 	// entries are dropped on import rather than reaching a snapshot enum.
-	Licenses    map[string]bool `json:"licenses,omitempty"`
-	Rules       []DispatchRule  `json:"rules,omitempty"`
-	NextRuleSeq int             `json:"next_rule_seq,omitempty"`
+	Licenses map[string]bool `json:"licenses,omitempty"`
 
 	// Order spawner memory. Without it a reload looks like a fresh city and
 	// re-raises the forced first order.
@@ -161,8 +159,6 @@ func (w *World) exportState(full bool) SavedState {
 		GlobalWindow:     w.globalWindow.clone(),
 		DistrictWindows:  cloneDistrictWindows(w.districtWindows),
 		Licenses:         maps.Clone(w.Licenses),
-		Rules:            cloneDispatchRules(w.Rules),
-		NextRuleSeq:      w.NextRuleSeq,
 		NextEligibleTick: make(map[string]int64, len(w.spawn.NextEligibleTick)),
 		LastSpawnTick:    w.spawn.LastSpawnTick,
 		HasSpawned:       w.spawn.HasSpawned,
@@ -170,10 +166,6 @@ func (w *World) exportState(full bool) SavedState {
 	}
 	if !full {
 		s.Events = nil
-	}
-	if w.tierEligibleSince >= 0 {
-		since := w.tierEligibleSince
-		s.TierEligibleSince = &since
 	}
 	for i, c := range w.Cars {
 		s.Cars[i] = c.Clone()
@@ -283,10 +275,24 @@ func (w *World) ImportState(s SavedState) error {
 	if w.Licenses == nil {
 		w.Licenses = map[string]bool{}
 	}
-	w.Rules = cloneDispatchRules(s.Rules)
-	w.NextRuleSeq = s.NextRuleSeq
-	if w.NextRuleSeq < 1 {
-		w.NextRuleSeq = 1
+	// Saved licences are a free-form map, so a save written by an older build
+	// can name a capability this build no longer sells. Drop those here rather
+	// than letting them reach the snapshot and fail the enum.
+	for license := range w.Licenses {
+		if !knownLicense(License(license)) {
+			delete(w.Licenses, license)
+		}
+	}
+	// Before v11 the route planner licence also sold auto-run. Whoever paid for
+	// it keeps the capability they bought, as the autopilot licence.
+	if s.Version < 11 && w.Licenses[string(LicenseRoutePlanner)] {
+		w.Licenses[string(LicenseAutopilot)] = true
+	}
+	// The autopilot licence now requires the route planner. A save written while
+	// the two were independent can own auto-run alone; grant the prerequisite
+	// rather than take back a capability the player paid for.
+	if w.Licenses[string(LicenseAutopilot)] {
+		w.Licenses[string(LicenseRoutePlanner)] = true
 	}
 	w.satisfaction = maps.Clone(s.Satisfaction)
 	w.churnedUntil = maps.Clone(s.ChurnedUntil)
@@ -309,9 +315,6 @@ func (w *World) ImportState(s SavedState) error {
 		return err
 	}
 	w.restoreReputationWindows(s)
-	if s.TierEligibleSince != nil {
-		w.tierEligibleSince = *s.TierEligibleSince
-	}
 
 	if err := w.restoreBuilds(s.Builds, s.PlacedChargers); err != nil {
 		return err

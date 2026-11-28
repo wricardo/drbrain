@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"math"
 	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -20,7 +22,7 @@ func TestMigrateCityJSONStampsOldDocumentsAndKeepsNumbers(t *testing.T) {
 		t.Fatalf("original version = %d, want 1", from)
 	}
 	s := string(out)
-	for _, want := range []string{`"schema_version":11`, `9007199254740993`, `5.0`, `2.50`} {
+	for _, want := range []string{`"schema_version":16`, `9007199254740993`, `5.0`, `2.50`} {
 		if !strings.Contains(s, want) {
 			t.Errorf("migrated document lost %s: %s", want, s)
 		}
@@ -28,7 +30,7 @@ func TestMigrateCityJSONStampsOldDocumentsAndKeepsNumbers(t *testing.T) {
 }
 
 func TestMigrateCityJSONLeavesCurrentDocumentUntouched(t *testing.T) {
-	in := []byte(`{"schema_version": 11,  "name":"x"}`)
+	in := []byte(`{"schema_version": 16,  "name":"x"}`)
 	out, from, err := MigrateCityJSON(in)
 	if err != nil {
 		t.Fatal(err)
@@ -39,7 +41,7 @@ func TestMigrateCityJSONLeavesCurrentDocumentUntouched(t *testing.T) {
 }
 
 func TestMigrateCityJSONRejectsNewerAndInvalidVersions(t *testing.T) {
-	for _, doc := range []string{`{"schema_version": 12}`, `{"schema_version": -1}`} {
+	for _, doc := range []string{`{"schema_version": 17}`, `{"schema_version": -1}`} {
 		if _, _, err := MigrateCityJSON([]byte(doc)); err == nil {
 			t.Errorf("%s was accepted", doc)
 		}
@@ -173,8 +175,15 @@ func TestMigrateV3WithoutGrowthIsAnEmptyLadder(t *testing.T) {
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatal(err)
 	}
-	if _, has := got["tiers"]; has {
-		t.Errorf("a city with no growth gained tiers: %v", got["tiers"])
+	// v3→v4 leaves a document with no growth stages tierless; the later
+	// v11→v12 step gives it the free tier 0 every city now needs.
+	tiers, _ := got["tiers"].([]any)
+	if len(tiers) != 1 {
+		t.Fatalf("tiers = %v, want the injected free tier 0", got["tiers"])
+	}
+	tier, _ := tiers[0].(map[string]any)
+	if tier["id"] != "t00_start" || tier["requires"] == nil {
+		t.Fatalf("injected tier = %v", tier)
 	}
 	if _, has := got["growth"]; has || got["max_chapter"] != nil {
 		t.Errorf("old keys survived: %v", got)
@@ -678,7 +687,7 @@ func TestDecodeV9MigratesChargerCatalogueWithoutEnablingInfrastructure(t *testin
 			t.Fatalf("legacy charger city: %v", err)
 		}
 		if cfg.Infrastructure == nil || cfg.Infrastructure.Enabled ||
-			cfg.Infrastructure.Prices.Charger != price || cfg.Infrastructure.Limits.Chargers != 3 {
+			cfg.Infrastructure.Prices.Charger != price {
 			t.Fatalf("legacy charger purchase changed: %+v", cfg.Infrastructure)
 		}
 		migrated, _, err := MigrateCityJSON(raw)
@@ -730,5 +739,212 @@ func TestDecodeV10MigratesOnlyEnabledStreetWorks(t *testing.T) {
 		if !unlocked || cfg.Pressure.Curves.DisruptionRate.At(0) != 1 || cfg.Pressure.Curves.DisruptionRate.At(100) != 1 {
 			t.Fatal("legacy closure cadence or tier gate was lost")
 		}
+	}
+}
+
+// A v12 city still carries the retired dispatcher knobs and mechanic. The
+// automation block is decoded strictly, so the migration must remove them or
+// every stored custom city stops loading.
+func TestDecodeV12DropsRetiredDispatcherKnobs(t *testing.T) {
+	doc := featureDocument(t)
+	doc["schema_version"] = 12
+	automation := doc["automation"].(map[string]any)
+	automation["max_rules"], automation["dispatcher_price"], automation["dispatcher_per_day"] = 12, 2500, 25
+	doc["tiers"] = []any{
+		map[string]any{"id": "t0", "unlocks": []any{"dispatcher", "route_planner"}},
+		map[string]any{"id": "t1", "unlocks": []any{"dispatcher"}},
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := DecodeCityConfig(raw)
+	if err != nil {
+		t.Fatalf("v12 city with dispatcher knobs failed to decode: %v", err)
+	}
+	if cfg.Automation == nil {
+		t.Fatal("automation block lost")
+	}
+	for _, tier := range cfg.Tiers {
+		for _, mechanic := range tier.Unlocks {
+			if Mechanic(mechanic) == "dispatcher" {
+				t.Errorf("tier %q still unlocks the retired dispatcher", tier.ID)
+			}
+		}
+		if tier.ID == "t0" && !slices.Contains(tier.Unlocks, string(MechRoutePlanner)) {
+			t.Errorf("tier 0 lost its route planner: %v", tier.Unlocks)
+		}
+	}
+	// Removing an emptied unlock list would break the ladder validator, so an
+	// emptied tier must still carry a present (possibly empty) list.
+	if cfg.Tiers[1].Unlocks == nil {
+		t.Error("emptied unlock list was dropped instead of kept as []")
+	}
+	migrated, from, err := MigrateCityJSON(raw)
+	if err != nil || from != 12 {
+		t.Fatalf("migrate from v%d: %v", from, err)
+	}
+	if bytes.Contains(migrated, []byte("max_rules")) || bytes.Contains(migrated, []byte("dispatcher")) {
+		t.Fatalf("migrated document still carries dispatcher keys: %s", migrated)
+	}
+}
+
+// A city stored before the ladder was mandatory gains a tier 0 that unlocks
+// exactly what its config blocks enabled, so an old custom city keeps every
+// capability it had and gains none it did not author.
+func TestDecodeV11GivesTierlessCityItsLadder(t *testing.T) {
+	doc := featureDocument(t)
+	doc["schema_version"] = 11
+	delete(doc, "tiers")
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := DecodeCityConfig(raw)
+	if err != nil {
+		t.Fatalf("tierless city failed to decode: %v", err)
+	}
+	if len(cfg.Tiers) != 1 {
+		t.Fatalf("tiers = %+v, want a single injected tier 0", cfg.Tiers)
+	}
+	tier := cfg.Tiers[0]
+	if tier.ID != "t00_start" || tier.Requires != (TierRequires{}) {
+		t.Fatalf("injected tier = %+v, want an unconditional tier 0", tier)
+	}
+	got := map[Mechanic]bool{}
+	for _, mechanic := range tier.Unlocks {
+		got[Mechanic(mechanic)] = true
+	}
+	// featureConfig authors credit, automation, procedural and a bulk kind, so
+	// those and the always-on pair unlock; the blocks it omits do not.
+	for _, want := range []Mechanic{MechChargingPurchase, MechDecline, MechCredit, MechRoutePlanner, MechProcedural, MechBulk} {
+		if !got[want] {
+			t.Errorf("tier 0 does not unlock %q: %v", want, tier.Unlocks)
+		}
+	}
+	for _, unwanted := range []Mechanic{MechInfrastructure, MechContracts, MechDisruptions, MechTransfer, MechSatisfaction} {
+		if got[unwanted] {
+			t.Errorf("tier 0 invented the %q unlock: %v", unwanted, tier.Unlocks)
+		}
+	}
+	// Re-encoding stamps the new version, so the upgrade happens once.
+	migrated, from, err := MigrateCityJSON(raw)
+	if err != nil || from != 11 {
+		t.Fatalf("migrate from v%d: %v", from, err)
+	}
+	again, _, err := MigrateCityJSON(migrated)
+	if err != nil || !bytes.Equal(again, migrated) {
+		t.Fatalf("migrated city is not stable: %v", err)
+	}
+}
+
+// v13 -> v14 prices the autopilot licence, because automation is decoded
+// strictly and the document would otherwise stop loading.
+func TestMigrateAddsAutopilotLicencePrice(t *testing.T) {
+	in := []byte(`{"schema_version":13,"automation":{"route_planner_price":800,"route_planner_per_day":8,"recharge_to":0.9,"idle_return_depot":true,"charge_margin":3}}`)
+	out, from, err := MigrateCityJSON(in)
+	if err != nil || from != 13 {
+		t.Fatalf("migrate: from=%d err=%v", from, err)
+	}
+	var doc struct {
+		Automation AutomationConfig `json:"automation"`
+	}
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	a := doc.Automation
+	if a.AutopilotPrice != 1200 || a.AutopilotPerDay != 12 || a.RoutePlannerPrice != 800 || len(a.missing) != 0 {
+		t.Fatalf("automation = %+v", a)
+	}
+}
+
+// v14 -> v15 removes the charger cap: infrastructure is decoded strictly, so a
+// document that still carries limits.chargers would stop loading. A city that
+// set the cap to 0 had disabled charger purchases, which the mechanic unlock
+// now has to express.
+func TestMigrateDropsChargerLimit(t *testing.T) {
+	capped := []byte(`{"schema_version":14,"infrastructure":{"enabled":true,"limits":{"chargers":6,"hub_levels":3}}}`)
+	out, from, err := MigrateCityJSON(capped)
+	if err != nil || from != 14 {
+		t.Fatalf("migrate: from=%d err=%v", from, err)
+	}
+	if strings.Contains(string(out), `"chargers"`) || !strings.Contains(string(out), `"hub_levels":3`) {
+		t.Fatalf("limits after migration: %s", out)
+	}
+	disabled := []byte(`{"schema_version":14,"infrastructure":{"limits":{"chargers":0,"hub_levels":3}},"tiers":[{"id":"t0","unlocks":["economy","charging_purchase","bulk"]}]}`)
+	out, _, err = MigrateCityJSON(disabled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "charging_purchase") || !strings.Contains(string(out), `"bulk"`) {
+		t.Fatalf("a city that disabled charger purchases still unlocks them: %s", out)
+	}
+}
+
+// v15 -> v16 removes paid tiers: tiers apply themselves for free, so the
+// licence price, council grace and forced-fee share are gone from every tier
+// and from the procedural block. Both structs decode strictly, so a document
+// still carrying them would stop loading.
+func TestMigrateDropsTierPricing(t *testing.T) {
+	doc := []byte(`{"schema_version":15,"tiers":[
+		{"id":"t0","license_price":0,"council_grace_ticks":0,"forced_fee_share":0.5,"unlocks":["economy"]},
+		{"id":"t1","license_price":15000,"council_grace_ticks":2400,"forced_fee_share":0.5,"requires":{"min_tick":1900}}
+	],"procedural":{"chunk_size":11,"chunks_per_tier":1,"license_base":1200,"license_growth":2.5,
+		"min_ticks_in_tier":1500,"council_grace_ticks":1500,"forced_fee_share":0.5,
+		"customers":{"min":1,"max":2,"interval_min":45,"interval_max":80,"jitter":15},
+		"kitchens":{"min":1,"max":2,"menu_min":1,"menu_max":2},
+		"chargers":{"min":1,"max":1},"water_from_tier":15,"max_attempts":8}}`)
+	out, from, err := MigrateCityJSON(doc)
+	if err != nil || from != 15 {
+		t.Fatalf("migrate: from=%d err=%v", from, err)
+	}
+	for _, gone := range []string{"license_price", "council_grace_ticks", "forced_fee_share", "license_base", "license_growth"} {
+		if strings.Contains(string(out), gone) {
+			t.Errorf("%q survived the migration:\n%s", gone, out)
+		}
+	}
+	if !strings.Contains(string(out), `"min_tick":1900`) || !strings.Contains(string(out), `"min_ticks_in_tier":1500`) {
+		t.Errorf("the retained requirements were dropped:\n%s", out)
+	}
+}
+
+// A v15 city document is decoded by the strict decoder after migration: the
+// whole point of dropping the keys is that their absence is now the shape.
+// The document is a shipped map rewound to v15 with the old pricing keys put
+// back, so it exercises the real config surface rather than a toy subset.
+func TestDecodeV15CityWithPricesLoads(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "maps", "city.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["schema_version"] = json.Number("15")
+	tiers, _ := doc["tiers"].([]any)
+	for _, raw := range tiers {
+		tier, _ := raw.(map[string]any)
+		tier["license_price"] = json.Number("1500")
+		tier["council_grace_ticks"] = json.Number("2400")
+		tier["forced_fee_share"] = json.Number("0.5")
+	}
+	procedural, _ := doc["procedural"].(map[string]any)
+	if procedural != nil {
+		procedural["license_base"] = json.Number("1200")
+		procedural["license_growth"] = json.Number("2.5")
+		procedural["council_grace_ticks"] = json.Number("1500")
+		procedural["forced_fee_share"] = json.Number("0.5")
+	}
+	v15, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := DecodeCityConfig(v15)
+	if err != nil {
+		t.Fatalf("a v15 document must migrate and load: %v", err)
+	}
+	if len(cfg.Tiers) < 2 || cfg.Tiers[1].ID == "" {
+		t.Fatalf("tiers = %+v", cfg.Tiers)
 	}
 }

@@ -179,13 +179,13 @@ func TestEconomyStableCanaryWorkload(t *testing.T) {
 	if cfg.Economy == nil {
 		t.Fatal("shipped map has no economy configured")
 	}
-	cfg.Tiers = nil
 	cfg.Pressure.AlphaPerMonth = 0
 	cfg.Pressure.Curves.TargetPerCustomer = Curve{Base: 0.5, Min: 0.5, Max: 0.5}
 	cfg.Pressure.Curves.CooldownScale = Curve{Base: 1, Min: 1, Max: 1}
 	cfg.OrderKinds = map[OrderKind]OrderKindConfig{
 		KindStandard: {Weight: Curve{Base: 1, Min: 1, Max: 1}, MinSize: 1, MaxSize: 3, DeadlineMult: 1, PayMult: 1},
 	}
+	cfg.Tiers = []TierConfig{FreeStartTier(cfg)}
 	w, err := NewWorldSeeded(city, cfg, canarySeed)
 	if err != nil {
 		t.Fatal(err)

@@ -321,7 +321,8 @@ func (g *grid) isCharger(p Point) bool {
 	return false
 }
 
-// bestDepot finds the cheapest reachable depot for charging and parked wages.
+// bestDepot finds the nearest reachable depot for charging and parked wages.
+// The returned cost is battery: path cost times the car's step cost.
 func (g *grid) bestDepot(car Car) (Point, []string, int, bool) {
 	g = g.forCar(car)
 	var best Point
@@ -334,11 +335,12 @@ func (g *grid) bestDepot(car Car) (Point, []string, int, bool) {
 			best, bestPath, bestCost, found = p, path, cost, true
 		}
 	}
-	return best, bestPath, bestCost, found
+	return best, bestPath, bestCost * stepCostOf(car.ClassName), found
 }
 
-// bestCharge picks the cheapest reachable charge spot; depots win ties because
-// they are free and hold any number of cars.
+// bestCharge picks the nearest reachable charge spot; depots win ties because
+// they sell cheaper, faster energy and hold any number of cars. The returned
+// cost is battery: path cost times the car's step cost.
 func (g *grid) bestCharge(car Car) (Point, []string, int, bool) {
 	g = g.forCar(car)
 	var best Point
@@ -361,5 +363,5 @@ func (g *grid) bestCharge(car Car) (Point, []string, int, bool) {
 			best, bestPath, bestCost, found = p, path, cost, true
 		}
 	}
-	return best, bestPath, bestCost, found
+	return best, bestPath, bestCost * stepCostOf(car.ClassName), found
 }

@@ -410,9 +410,10 @@ func (w *World) recordReputation(delta float64, reason ReputationReason, orderID
 
 // recordCash applies one movement to the balance and appends it to the ledger.
 //
-// It returns the signed amount recorded. Recurring operations remain owed
-// when cash runs out; other expenses clamp to available cash. Zero amounts
-// produce no statement row.
+// It returns the signed amount recorded. Recurring operations and energy
+// (charging) remain owed when cash runs out, so being broke never makes driving
+// free; other expenses clamp to available cash. Zero amounts produce no
+// statement row.
 //
 // Every money mutation in the engine goes through here. If a new one does not,
 // the balance still changes but the statement silently loses the line, so add
@@ -422,7 +423,7 @@ func (w *World) recordCash(kind CashEntryKind, amount int, car *Car, orderID, me
 		return 0
 	}
 	applied := amount
-	if applied < 0 && !w.creditEnabled() && kind != CashWage && kind != CashMaintenance && kind != CashRent && kind != CashAutomation {
+	if applied < 0 && !w.creditEnabled() && kind != CashWage && kind != CashMaintenance && kind != CashRent && kind != CashAutomation && kind != CashCharging {
 		// Without credit, incidental expenses use only available cash.
 		available := w.Ledger.Money
 		if available < 0 {

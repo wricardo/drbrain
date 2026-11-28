@@ -9,7 +9,7 @@ import (
 // shippedMaps are the builtin cities. Every content rule below holds for all of
 // them: São Paulo may unlock mechanics in a different order than the default
 // city, but it must still deliver the whole game by tier 10.
-var shippedMaps = []string{"city", "saopaulo", "saopaulo2"}
+var shippedMaps = []string{"city", "saopaulo", "saopaulo2", "sandbox"}
 
 // authoredTiers is the number of hand-authored tiers (0 to 10); the city grows
 // procedurally after the last one.
@@ -161,8 +161,8 @@ func TestTierScheduleIsCoherent(t *testing.T) {
 		if len(cfg.Tiers) != authoredTiers {
 			t.Fatalf("authored tiers = %d, want %d", len(cfg.Tiers), authoredTiers)
 		}
-		if t0 := cfg.Tiers[0]; t0.LicensePrice != 0 || t0.Requires != (TierRequires{}) {
-			t.Errorf("tier 0 = %+v, want free with no requirements", t0)
+		if t0 := cfg.Tiers[0]; t0.Requires != (TierRequires{}) {
+			t.Errorf("tier 0 = %+v, want no requirements", t0)
 		}
 		seen := map[string]bool{}
 		for i, g := range cfg.Tiers {
@@ -174,15 +174,9 @@ func TestTierScheduleIsCoherent(t *testing.T) {
 				continue
 			}
 			prev := cfg.Tiers[i-1]
-			if g.LicensePrice <= 0 {
-				t.Errorf("tier %q is free: only tier 0 may be", g.ID)
-			}
-			if g.LicensePrice < prev.LicensePrice || g.Requires.MinTick < prev.Requires.MinTick ||
+			if g.Requires.MinTick < prev.Requires.MinTick ||
 				g.Requires.MinDeliveries < prev.Requires.MinDeliveries || g.Requires.MinReputation < prev.Requires.MinReputation {
-				t.Errorf("tier %q is easier than %q: price, tick, deliveries and reputation must not decrease", g.ID, prev.ID)
-			}
-			if g.CouncilGraceTicks <= 0 {
-				t.Errorf("tier %q has no council grace: a stalled player could never be pushed on", g.ID)
+				t.Errorf("tier %q is easier than %q: tick, deliveries and reputation must not decrease", g.ID, prev.ID)
 			}
 		}
 	})
@@ -248,7 +242,7 @@ func TestDefaultCityFollowsTheEpicArc(t *testing.T) {
 		{MechContracts},
 		{MechInfrastructure, MechTransfer},
 		{MechDisruptions},
-		{MechDispatcher, MechColdChain, MechScheduled, MechBatch, MechVIP, MechProcedural},
+		{MechColdChain, MechScheduled, MechBatch, MechVIP, MechProcedural},
 	}
 	for i, want := range arc {
 		got := map[Mechanic]bool{}
@@ -300,7 +294,6 @@ func TestUnlockedMechanicsHaveTheirConfig(t *testing.T) {
 			MechDistrictRep:    cfg.Reputation != nil,
 			MechCalendar:       cfg.Calendar != nil,
 			MechRoutePlanner:   cfg.Automation != nil,
-			MechDispatcher:     cfg.Automation != nil && cfg.Automation.MaxRules > 0,
 			MechProcedural:     cfg.Procedural != nil && cfg.Ascension != nil && len(cfg.Ascension.Pool) > 0,
 			MechInfrastructure: cfg.Infrastructure != nil && cfg.Infrastructure.Enabled,
 			MechContracts:      cfg.Contracts != nil,
@@ -346,7 +339,7 @@ func TestUnlockedMechanicsHaveTheirConfig(t *testing.T) {
 }
 
 // TestEveryTierIsReachable walks the ladder as a player would: meet the
-// requirements, pay the licence, and the tier applies and unlocks what it says.
+// requirements and the tier applies itself, unlocking what it says.
 func TestEveryTierIsReachable(t *testing.T) {
 	forEachShippedMap(t, func(t *testing.T, city *City, cfg *CityConfig) {
 		w := newShippedWorld(t, city, cfg, 1)
@@ -355,15 +348,14 @@ func TestEveryTierIsReachable(t *testing.T) {
 			w.Tick = req.MinTick
 			w.Ledger.Deliveries = req.MinDeliveries
 			w.Ledger.Reputation = max(w.Ledger.Reputation, req.MinReputation)
-			w.Ledger.Money = cfg.Tiers[i].LicensePrice + 1000
 			if ok, unmet := w.Eligible(i); !ok {
 				t.Fatalf("tier %d (%s) not eligible with its own requirements met: %v", i, cfg.Tiers[i].ID, unmet)
 			}
-			if err := w.BuyTier(); err != nil {
-				t.Fatalf("buy tier %d (%s): %v", i, cfg.Tiers[i].ID, err)
+			if err := w.ApplyNextTierForTest(); err != nil {
+				t.Fatalf("apply tier %d (%s): %v", i, cfg.Tiers[i].ID, err)
 			}
 			if got := w.Tier(); got != i {
-				t.Fatalf("tier = %d after buying tier %d", got, i)
+				t.Fatalf("tier = %d after applying tier %d", got, i)
 			}
 			for _, m := range cfg.Tiers[i].Unlocks {
 				if !w.Unlocked(Mechanic(m)) {
@@ -378,12 +370,11 @@ func TestEveryTierIsReachable(t *testing.T) {
 		}
 		// Procedural tiers continue the ladder.
 		w.Tick += 100000
-		w.Ledger.Money = 1 << 40
-		if err := w.BuyTier(); err != nil {
+		if err := w.ApplyNextTierForTest(); err != nil {
 			t.Fatalf("first procedural tier: %v", err)
 		}
 		if w.Tier() != authoredTiers {
-			t.Fatalf("tier = %d after the first procedural purchase, want %d", w.Tier(), authoredTiers)
+			t.Fatalf("tier = %d after the first procedural tier, want %d", w.Tier(), authoredTiers)
 		}
 	})
 }
@@ -514,34 +505,27 @@ func TestShippedProceduralConfigGeneratesValidChunks(t *testing.T) {
 	})
 }
 
-// TestCouncilPushesAStalledPlayerThroughTheLadder plays the clock with no
-// player at all: once requirements are met (granted here), the council applies
-// every authored tier on its own after its grace, charging the forced fee.
-func TestCouncilPushesAStalledPlayerThroughTheLadder(t *testing.T) {
+// TestClockAloneWalksTheWholeLadder plays the clock with no player input at
+// all beyond the requirements: each tier applies itself the tick its min_tick
+// is reached, so the map opens completely without anything being bought.
+func TestClockAloneWalksTheWholeLadder(t *testing.T) {
 	forEachShippedMap(t, func(t *testing.T, city *City, cfg *CityConfig) {
 		w := newShippedWorld(t, city, cfg, 0x5eed5eed)
 		w.Mode = ModeRelaxed
-		var last int64
-		for i := 1; i < authoredTiers; i++ {
-			last += cfg.Tiers[i].CouncilGraceTicks
-		}
-		limit := cfg.Tiers[authoredTiers-1].Requires.MinTick + last + 100
+		limit := cfg.Tiers[authoredTiers-1].Requires.MinTick + 100
 		for w.Tick < limit && len(w.TierLog) < authoredTiers {
-			// Requirements are the player's job; the council clock is under test.
+			// Requirements are the player's job; the clock is under test.
 			w.Ledger.Deliveries = 1 << 20
 			w.Ledger.Reputation = cfg.MaxReputation
 			w.AdvanceNoPause()
 		}
 		if len(w.TierLog) < authoredTiers {
-			t.Fatalf("council applied %d tiers by tick %d, want %d", len(w.TierLog), w.Tick, authoredTiers)
+			t.Fatalf("only %d tiers applied by tick %d, want %d", len(w.TierLog), w.Tick, authoredTiers)
 		}
 		for i := 1; i < authoredTiers; i++ {
 			entry := w.TierLog[i]
-			if !entry.Forced {
-				t.Errorf("tier %d applied without the council", i)
-			}
-			if min := cfg.Tiers[i].Requires.MinTick + cfg.Tiers[i].CouncilGraceTicks; entry.Tick < min {
-				t.Errorf("tier %d applied at tick %d, before eligibility plus grace (%d)", i, entry.Tick, min)
+			if min := cfg.Tiers[i].Requires.MinTick; entry.Tick < min {
+				t.Errorf("tier %d applied at tick %d, before its min_tick %d", i, entry.Tick, min)
 			}
 		}
 		if w.City.HiddenCount() != 0 {

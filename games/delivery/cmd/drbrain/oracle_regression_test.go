@@ -24,8 +24,9 @@ func oracleRegressionWorld(t *testing.T, battery, prep int) (*oracle, *driver, *
 	cfg.Orders.RewardBase = map[string]int{"pizza": cfg.Orders.RewardBase["pizza"]}
 	cfg.Customers = []engine.CustomerConfig{{ID: "c", Pos: P{X: 8, Y: 1}, Demands: []string{"pizza"}, OrderIntervalTicks: 10000}}
 	cfg.Depots = []engine.DepotConfig{{ID: "d", Pos: P{X: 1, Y: 1}, ChargeSlots: 2}}
-	cfg.Chargers, cfg.Districts, cfg.Tiers = nil, nil, nil
+	cfg.Chargers, cfg.Districts = nil, nil
 	cfg.Economy, cfg.Credit, cfg.Procedural = nil, nil, nil
+	cfg.Tiers = []engine.TierConfig{engine.FreeStartTier(cfg)}
 	cfg.CarClasses = map[string]engine.CarClassConfig{"test": {Capacity: 40, MaxBattery: battery, StepCost: 1}}
 	cfg.InitialCars = []engine.InitialCarConfig{{Class: "test", Pos: P{X: 1, Y: 1}}}
 	cfg.Orders.ForceFirstOrderAtTick = 10000

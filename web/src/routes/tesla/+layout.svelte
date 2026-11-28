@@ -14,6 +14,7 @@
 		{ href: '/tesla', label: 'Play' },
 		{ href: '/tesla/maps', label: 'Maps' },
 		{ href: '/tesla/lobby', label: 'Sessions' },
+		{ href: '/tesla/analytics', label: 'Progress' },
 		{ href: '/tesla/learn', label: 'How it works' },
 		{ href: '/tesla/multi', label: 'Watch multiple' },
 		{ href: '/tesla/editor', label: 'Editor' },

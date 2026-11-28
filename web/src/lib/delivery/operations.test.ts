@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { automationPrices, moneyWithCredit, runwayTone, scoreBreakdown, seedLiteral, validateRule, type RuleDraft } from './operations';
+import { moneyWithCredit, runwayTone, scoreBreakdown, unsignedSeed } from './operations';
 import type { Snapshot } from './api';
 
-const rule: RuleDraft = { priority: 0, enabled: true, kinds: [], districts: [], maxBoxes: 0, minPay: 0, classes: [], pick: 'NEAREST', autoDecline: false };
 describe('economy display', () => {
 	it('uses exact runway thresholds', () => {
 		expect([0, .99, 1, 1.99, 2, 10].map(runwayTone)).toEqual(['red', 'red', 'amber', 'amber', 'green', 'green']);
@@ -17,29 +16,15 @@ describe('economy display', () => {
 		expect(scoreBreakdown(snap).service).toBe(500);
 	});
 });
-describe('exact unsigned seed literals', () => {
-	it('preserves every bit through the signed GraphQL scalar', () => {
-		expect(seedLiteral('18446744073709551615')).toBe('-1');
-		expect(seedLiteral('9223372036854775808')).toBe('-9223372036854775808');
-		expect(seedLiteral('9007199254740993')).toBe('9007199254740993');
+describe('exact seed labels', () => {
+	it('accepts any text, so a word names a world as well as a number', () => {
+		expect(unsignedSeed('7')).toBe('7');
+		expect(unsignedSeed('euaeuaeu')).toBe('euaeuaeu');
+		expect(unsignedSeed('18446744073709551615')).toBe('18446744073709551615');
+		// Trimmed, never mangled: the trimmed form is what the server stores.
+		expect(unsignedSeed('  rush hour  ')).toBe('rush hour');
 	});
-	it('rejects non-decimal input and overflow', () => {
-		for (const value of ['-1', '1e3', '0) { injected }', '18446744073709551616']) expect(() => seedLiteral(value)).toThrow();
-	});
-});
-describe('dispatcher form validation', () => {
-	it('allows empty filters and unrestricted box count', () => expect(validateRule(rule)).toBeNull());
-	it('rejects negative and fractional bounds', () => {
-		for (const maxBoxes of [-1, 1.5, NaN]) expect(validateRule({ ...rule, maxBoxes })).not.toBeNull();
-		for (const minPay of [-1, 1.5, Infinity]) expect(validateRule({ ...rule, minPay })).not.toBeNull();
-	});
-	it('rejects empty district/class names and invalid policies', () => {
-		expect(validateRule({ ...rule, districts: [' '] })).not.toBeNull();
-		expect(validateRule({ ...rule, classes: [''] })).not.toBeNull();
-		expect(validateRule({ ...rule, pick: 'OTHER' as RuleDraft['pick'] })).not.toBeNull();
-	});
-	it('reads configured prices without inventing a fallback', () => {
-		expect(automationPrices(null)).toBeNull();
-		expect(automationPrices('{"automation":{"route_planner_price":10,"route_planner_per_day":2}}')?.route_planner_price).toBe(10);
+	it('rejects only what cannot name a world', () => {
+		for (const value of ['', '   ', 'x'.repeat(65)]) expect(() => unsignedSeed(value)).toThrow();
 	});
 });

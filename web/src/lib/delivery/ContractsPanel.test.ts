@@ -8,7 +8,7 @@ import { contractProgress } from './lateMechanics';
 afterEach(cleanup);
 const offer: ContractOffer = {
 	id: 'offer', kind: 'district_volume', month: 1, startTick: 0, endTick: 120,
-	offerUntilTick: 24, district: 'Harbour', kitchenID: '', target: 5,
+	offerUntilTick: 24, district: 'Harbour', kitchenID: '', kitchen: null, target: 5,
 	minOnTimeRate: 0.8, bonus: 90, penalty: 40, penaltyEach: 0
 };
 const active: Contract = {
@@ -64,11 +64,12 @@ it('shows exclusive kitchen penalties and settled contract history without offer
 });
 
 it('shows forecast countdowns, affected areas, and the transition to active', async () => {
-	const storm: Disruption = { id: 'storm', kind: 'storm', announceTick: 1, startTick: 20, endTick: 40, district: 'Harbour', kitchenID: '', tiles: [{ x: 1, y: 2 }] };
-	const strike: Disruption = { ...storm, id: 'strike', kind: 'strike', startTick: 15, kitchenID: 'k_market', district: '' };
+	const storm: Disruption = { id: 'storm', kind: 'storm', announceTick: 1, startTick: 20, endTick: 40, district: 'Harbour', kitchenID: '', kitchen: null, tiles: [{ x: 1, y: 2 }] };
+	const strike: Disruption = { ...storm, id: 'strike', kind: 'strike', startTick: 15, kitchenID: 'k_market', district: '',
+		kitchen: { id: 'k_market', name: "Market Kitchen", x: 3, y: 0, chargeSlots: 0, queueLength: null, slots: null, satisfaction: null, churned: false, churnedUntil: null, district: null } };
 	const view = render(ForecastStrip, { forecast: [storm, strike], tick: 10 });
 	expect(screen.getAllByRole('listitem')[0].textContent).toContain('Strike in 5 ticks');
-	expect(screen.getByText(/Kitchen k_market/)).toBeTruthy();
+	expect(screen.getByText(/Market Kitchen/)).toBeTruthy();
 	expect(screen.getByText(/Storm in 10 ticks/)).toBeTruthy();
 	await view.rerender({ forecast: [], active: [storm], tick: 25 });
 	expect(screen.getByText(/ends in 15 ticks/)).toBeTruthy();

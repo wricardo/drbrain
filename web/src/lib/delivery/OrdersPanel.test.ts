@@ -12,10 +12,8 @@ const order = {
 	itemName: 'Pizza',
 	quantity: 19,
 	kind: 'STANDARD',
-	kitchenId: 'k1',
-	kitchenName: 'Kitchen',
-	customerId: 'c1',
-	customerName: 'Customer',
+	kitchen: { id: 'k1', name: 'Kitchen', x: 0, y: 0, chargeSlots: 0, queueLength: null, slots: null, satisfaction: null, churned: false, churnedUntil: null, district: null },
+	customer: { id: 'c1', name: 'Customer', x: 1, y: 1, chargeSlots: 0, queueLength: null, slots: null, satisfaction: null, churned: false, churnedUntil: null, district: null },
 	state: 'PENDING',
 	assignedCar: null,
 	createdTick: 0,
@@ -210,7 +208,7 @@ describe('specialized order presentation', () => {
 		for (const button of screen.getAllByRole('button', { name: 'Needs a 13-box vehicle' })) expect((button as HTMLButtonElement).disabled).toBe(true);
 		await rerender({ ...props, selectedCarCapacity: 13 });
 		await fireEvent.click(screen.getAllByRole('button', { name: 'Assign batch' })[0]);
-		expect(onAssign).toHaveBeenCalledExactlyOnceWith('first');
+		expect(onAssign).toHaveBeenCalledExactlyOnceWith('first', 'car');
 	});
 });
 

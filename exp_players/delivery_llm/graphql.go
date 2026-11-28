@@ -20,8 +20,8 @@ var depotID = "d_main"
 // months and the event feed (Events) say what they would at a fraction of the
 // payload.
 const sessionFields = `
-    id tick paused speed runOver endReason mode score finalScore creditLimit interestDueEstimate bankruptcyRisk licenses pressure
-    infrastructure { enabled prices { charger roadGround roadDemolish bridge depot chargingHub } limits { chargers hubLevels } allowedKinds }
+    id tick seq paused speed runOver endReason mode score finalScore creditLimit interestDueEstimate bankruptcyRisk licenses pressure
+    infrastructure { enabled prices { charger roadGround roadDemolish bridge depot chargingHub } limits { hubLevels } allowedKinds }
     city {
       id name width height rows
       kitchens { id name x y }
@@ -35,12 +35,12 @@ const sessionFields = `
     contractOffers { id kind month startTick endTick offerUntilTick district kitchenID target minOnTimeRate bonus penalty penaltyEach }
     activeContracts { id kind month startTick endTick offerUntilTick district kitchenID target minOnTimeRate bonus penalty penaltyEach acceptedTick delivered onTime outcomes failures settled succeeded settledTick }
     cars { id name className x y capacity load freeBoxes battery maxBattery batteryPct state queuedMove queuedMoves stops { x y } autoRun lastReject chargeDue purchasePrice resaleValue }
-    openOrders { id kind itemName quantity kitchenId kitchenName customerId customerName state assignedCar createdTick readyTick ticksLeft reward district payMultiplier spoilTick batchId }
+    openOrders { id kind itemName quantity kitchen { id name x y } customer { id name x y } state assignedCar createdTick readyTick ticksLeft reward district payMultiplier spoilTick batchId }
     batches { id members delivered onTime bonus }
     modifiers { id title description stacks }
     carClasses { className price capacity maxBattery stepCost unlocked affordable }
     tier
-    tiers { id index title description licensePrice applied appliedTick forced eligible unmet councilDueTick unlocks }
+    tiers { id index title description applied appliedTick eligible unmet unlocks }
     ledger {
       money moneyEarned deliveries lateDeliveries expiredOrders ordersSpawned onTimeStreak tows
       operationsPaid towFees reputation ticksPerMonth
@@ -174,7 +174,7 @@ func (c *Client) ClearMoves(ctx context.Context, carID string) error {
 
 func (c *Client) BuyCar(ctx context.Context, className string) error {
 	return c.mutate(ctx,
-		`mutation($id: ID!, $cls: String!, $d: String!, $t: String) { deliveryBuyCar(id: $id, className: $cls, depotId: $d, ownerToken: $t) { tick } }`,
+		`mutation($id: ID!, $cls: String!, $d: ID!, $t: String) { deliveryBuyCar(id: $id, className: $cls, depotId: $d, ownerToken: $t) { tick } }`,
 		map[string]any{"id": c.ID, "cls": className, "d": depotID, "t": c.Token})
 }
 
@@ -203,21 +203,31 @@ type Move struct {
 	Dir   string
 }
 
-// MoveCars queues steps one request at a time, in order. Root-level aliased
-// mutation fields would also execute in document order, but sequential
-// requests are kept for simplicity.
+// MoveCars queues a route per car in one request per car: the whole path for a
+// car goes through a single deliveryMoveCar call, so a long route does not cost
+// one round trip per tile.
 func (c *Client) MoveCars(ctx context.Context, moves []Move) error {
+	// Preserve request order per car, and the order cars first appear.
+	byCar := make([]string, 0, len(moves))
+	dirs := make(map[string][]string, len(moves))
 	for _, m := range moves {
 		switch m.Dir {
 		case "NORTH", "SOUTH", "EAST", "WEST":
 		default:
 			return fmt.Errorf("move %s: invalid direction %q", m.CarID, m.Dir)
 		}
+		if _, seen := dirs[m.CarID]; !seen {
+			byCar = append(byCar, m.CarID)
+		}
+		dirs[m.CarID] = append(dirs[m.CarID], m.Dir)
+	}
+	for _, carID := range byCar {
+		list := "[" + strings.Join(dirs[carID], ", ") + "]"
 		q := fmt.Sprintf(
-			`mutation($id: ID!, $c: ID!, $t: String) { deliveryMoveCar(id: $id, carId: $c, direction: %s, ownerToken: $t) { id } }`,
-			m.Dir)
-		if err := c.mutate(ctx, q, map[string]any{"id": c.ID, "c": m.CarID, "t": c.Token}); err != nil {
-			return fmt.Errorf("move %s %s: %w", m.CarID, m.Dir, err)
+			`mutation($id: ID!, $c: ID!, $t: String) { deliveryMoveCar(id: $id, carId: $c, directions: %s, ownerToken: $t) { id } }`,
+			list)
+		if err := c.mutate(ctx, q, map[string]any{"id": c.ID, "c": carID, "t": c.Token}); err != nil {
+			return fmt.Errorf("move %s: %w", carID, err)
 		}
 	}
 	return nil

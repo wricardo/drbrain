@@ -2,7 +2,7 @@
 	import type { ConnectionState } from '../session';
 
 	/** Live-update indicator shared by every game; tone picks the game's border/ink colours. */
-	let { state, tone = 'indigo' }: { state: ConnectionState; tone?: 'indigo' | 'tesla' } = $props();
+	let { state, tone = 'accent' }: { state: ConnectionState; tone?: 'accent' | 'tesla' } = $props();
 
 	const text: Record<ConnectionState, string> = {
 		connecting: 'Connecting…',
@@ -19,7 +19,7 @@
 	const shell = $derived(
 		tone === 'tesla'
 			? 'border-[#e8e8e8] text-[#393c41]'
-			: 'border-indigo-200 text-indigo-900'
+			: 'border-[var(--db-accent)]/30 text-[var(--db-accent)]'
 	);
 </script>
 

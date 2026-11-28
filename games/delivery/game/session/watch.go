@@ -178,6 +178,8 @@ func (s *Session) StreamSnapshot() Snapshot {
 	snap.ID = s.ID
 	snap.City.ID = s.cityID
 	snap.CreatedAt = s.CreatedAt
+	snap.Seq = s.seq
+	snap.Seed = s.seedLabel
 	snap.Speed = s.speed
 	snap.Paused = s.speed == SpeedPaused
 	snap.DisplayName = s.displayName

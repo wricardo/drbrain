@@ -31,7 +31,7 @@ func TestInfrastructureOptionsReportPricesLimitsAndPaidLevels(t *testing.T) {
 			t.Fatalf("option%d=%+v", i, option)
 		}
 	}
-	if options[0].BasePrice != 10 || !options[0].Limited || options[0].Limit != 3 || options[0].LimitPerDepot {
+	if options[0].BasePrice != 10 || options[0].Limited || options[0].LimitPerDepot {
 		t.Fatalf("charger option=%+v", options[0])
 	}
 	if options[1].BasePrice != 20 || options[1].BaseDemolishPrice != 50 || options[1].DemolishPrice != 63 || options[1].Limited {
@@ -55,6 +55,7 @@ func TestInfrastructureOptionsReportPricesLimitsAndPaidLevels(t *testing.T) {
 func TestInfrastructureOptionsKeepLegacyChargersSeparateFromNetworkBuilds(t *testing.T) {
 	w, _ := infrastructureWorld(t)
 	w.infrastructureCfg.Enabled = false
+	w.unlocked[MechInfrastructure] = false
 	options := w.InfrastructureOptions()
 	if !options[0].Enabled || !options[0].Unlocked {
 		t.Fatalf("legacy chargers disabled: %+v", options[0])

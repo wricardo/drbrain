@@ -77,6 +77,9 @@ func multiCityConfig(name string) *engine.CityConfig {
 		},
 		Charging: engine.ChargingConfig{DepotRate: 6, ChargerRate: 2},
 		Fleet:    &engine.FleetConfig{},
+		// Validation requires a ladder; these tests are about the city
+		// catalogue and session persistence, not progression.
+		Tiers: []engine.TierConfig{{ID: "t0", Title: "Start"}},
 	}
 }
 

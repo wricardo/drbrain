@@ -125,6 +125,16 @@ func (r *adminResolver) SaveAll(ctx context.Context, obj *model.Admin) (int, err
 	return n, nil
 }
 
+// CargoOrders is the resolver for the cargoOrders field.
+//
+// The orders are the same rows the snapshot already carries, bound once by the
+// conversion, so this costs no scan and no second copy. A view built outside a
+// session snapshot (a carView window, a single-car mutation reply) has no order
+// list to resolve against and answers an empty list rather than an error.
+func (r *carViewResolver) CargoOrders(ctx context.Context, obj *model.CarView) ([]*model.OrderView, error) {
+	return nonNilOrders(obj.CargoOrders()), nil
+}
+
 // CashEntries is the resolver for the cashEntries field.
 //
 // With no arguments it returns the window the snapshot already carries, so the
@@ -198,7 +208,7 @@ func (r *ledgerViewResolver) Cars(ctx context.Context, obj *model.LedgerView, mo
 }
 
 // CreateSession is the resolver for the createSession field.
-func (r *mutationResolver) CreateSession(ctx context.Context, id *string, seed *int, cityID *string, mode *model.Mode, displayName *string) (*model.CreateSessionResult, error) {
+func (r *mutationResolver) CreateSession(ctx context.Context, id *string, seed *string, cityID *string, mode *model.Mode, displayName *string) (*model.CreateSessionResult, error) {
 	var sid string
 	if id != nil {
 		sid = *id
@@ -206,11 +216,15 @@ func (r *mutationResolver) CreateSession(ctx context.Context, id *string, seed *
 			return nil, errBadInput("invalid session id")
 		}
 	}
-	var s uint64
+	var label string
 	if seed != nil {
-		s = uint64(*seed)
+		normalised, err := seedLabel(*seed)
+		if err != nil {
+			return nil, err
+		}
+		label = normalised
 	} else {
-		s = engine.RandomSeed()
+		label = engine.RandomSeedLabel()
 	}
 	var cid string
 	if cityID != nil {
@@ -226,7 +240,7 @@ func (r *mutationResolver) CreateSession(ctx context.Context, id *string, seed *
 	if displayName != nil {
 		name = strings.TrimSpace(*displayName)
 	}
-	sess, token, err := r.Mgr.Create(sid, s, viewerID(ctx), cid, runMode, name)
+	sess, token, err := r.Mgr.CreateWithLabel(sid, label, viewerID(ctx), cid, runMode, name)
 	if err != nil {
 		switch {
 		case errors.Is(err, session.ErrCityNotFound):
@@ -246,21 +260,28 @@ func (r *mutationResolver) CreateSession(ctx context.Context, id *string, seed *
 
 // MoveCar is the resolver for the moveCar field.
 //
-// Queues one step. It deliberately does not advance the clock: that separation
+// Queues a route. It deliberately does not advance the clock: that separation
 // is what lets several cars be driven on the same tick.
-func (r *mutationResolver) MoveCar(ctx context.Context, id string, carID string, direction model.Direction, ownerToken *string) (*model.CarView, error) {
+func (r *mutationResolver) MoveCar(ctx context.Context, id string, carID string, directions []model.Direction, ownerToken *string) (*model.CarView, error) {
 	sess, err := r.authorize(ctx, id, ownerToken)
 	if err != nil {
 		return nil, err
 	}
-	dir := engineDirection(direction)
-	if dir == "" {
-		return nil, errBadInput("unknown direction")
+	if len(directions) == 0 {
+		return nil, errBadInput("pass at least one direction")
+	}
+	dirs := make([]engine.Direction, 0, len(directions))
+	for _, direction := range directions {
+		dir := engineDirection(direction)
+		if dir == "" {
+			return nil, errBadInput("unknown direction")
+		}
+		dirs = append(dirs, engine.Direction(dir))
 	}
 	var opErr error
 	var car session.CarView
 	sess.Do(func(w *engine.World) {
-		if opErr = w.QueueMove(carID, engine.Direction(dir)); opErr == nil {
+		if opErr = w.QueueMoves(carID, dirs); opErr == nil {
 			c, _ := w.Car(carID)
 			car = session.BuildCarView(c, w)
 		}
@@ -297,6 +318,10 @@ func (r *mutationResolver) ClearMoves(ctx context.Context, id string, carID stri
 // advances the world itself, so a paused session is rejected rather than
 // blocking until the client gives up. A pause arriving mid-wait ends the call
 // with the same error, because the target can no longer be reached on the clock.
+// The returned snapshot's `events` is only the window this call waited through,
+// from the tick it started on to the one it reached: the ring keeps the whole
+// history, so returning it by default made every poll re-pay for events the
+// caller had already read. The events query is the way to ask for history.
 func (r *mutationResolver) WaitUntil(ctx context.Context, id string, tick *int, ticks *int, ownerToken *string) (*model.Snapshot, error) {
 	sess, err := r.authorize(ctx, id, ownerToken)
 	if err != nil {
@@ -305,6 +330,9 @@ func (r *mutationResolver) WaitUntil(ctx context.Context, id string, tick *int, 
 	if (tick == nil) == (ticks == nil) {
 		return nil, errBadInput("pass exactly one of tick or ticks")
 	}
+	// Where the wait starts. Read before blocking, because the snapshot is
+	// taken after the clock has moved.
+	start := sess.CurrentTick()
 
 	var target int64
 	if tick != nil {
@@ -321,6 +349,20 @@ func (r *mutationResolver) WaitUntil(ctx context.Context, id string, tick *int, 
 			return nil, errBadInput(fmt.Sprintf("ticks must be <= %d", maxWaitTicks))
 		}
 		target = sess.CurrentTick() + n
+	}
+
+	// A wait holds this request open for its whole span, so cap the span rather
+	// than only the tick count: the tick budget a clock delivers in a minute
+	// depends on its speed, and 1000 ticks at 1x is ten minutes. A paused clock
+	// is skipped here so the caller gets the paused error, not a size error.
+	if speed := sess.Speed(); speed > 0 {
+		if wait := waitDuration(sess.TickInterval(), speed, target-start); wait > maxWaitWallClock {
+			// Round up: a 60.15 s wait must not read "about 1m0s" while being
+			// rejected for exceeding a minute.
+			return nil, errBadInput(fmt.Sprintf(
+				"wait would take about %s at speed %d, over the one minute limit; wait in smaller steps",
+				ceilSecond(wait), speed))
+		}
 	}
 
 	// A finished run never advances, so a wait can only time out. Report the
@@ -342,7 +384,9 @@ func (r *mutationResolver) WaitUntil(ctx context.Context, id string, tick *int, 
 	case err != nil:
 		return nil, err
 	}
-	return r.snapshotView(ctx, sess.Snapshot()), nil
+	out := r.snapshotView(ctx, sess.Snapshot())
+	clipEventsSince(out, start)
+	return out, nil
 }
 
 // SetSpeed is the resolver for the setSpeed field.
@@ -502,22 +546,6 @@ func (r *mutationResolver) SellCar(ctx context.Context, id string, carID string,
 	return r.snapshotView(ctx, sess.Snapshot()), nil
 }
 
-// BuyTier is the resolver for the buyTier field.
-func (r *mutationResolver) BuyTier(ctx context.Context, id string, ownerToken *string) (*model.Snapshot, error) {
-	sess, err := r.authorize(ctx, id, ownerToken)
-	if err != nil {
-		return nil, err
-	}
-	var opErr error
-	sess.Do(func(w *engine.World) {
-		opErr = w.BuyTier()
-	})
-	if opErr != nil {
-		return nil, engineMutationError(opErr)
-	}
-	return r.snapshotView(ctx, sess.Snapshot()), nil
-}
-
 // BuyLicense is the resolver for the buyLicense field.
 func (r *mutationResolver) BuyLicense(ctx context.Context, id string, license model.License, ownerToken *string) (*model.Snapshot, error) {
 	sess, err := r.authorize(ctx, id, ownerToken)
@@ -526,48 +554,6 @@ func (r *mutationResolver) BuyLicense(ctx context.Context, id string, license mo
 	}
 	var opErr error
 	sess.Do(func(w *engine.World) { opErr = w.BuyLicense(engineLicense(license)) })
-	if opErr != nil {
-		return nil, engineMutationError(opErr)
-	}
-	return r.snapshotView(ctx, sess.Snapshot()), nil
-}
-
-// UpsertRule is the resolver for the upsertRule field.
-func (r *mutationResolver) UpsertRule(ctx context.Context, id string, rule model.RuleInput, ownerToken *string) (*model.Snapshot, error) {
-	sess, err := r.authorize(ctx, id, ownerToken)
-	if err != nil {
-		return nil, err
-	}
-	var opErr error
-	sess.Do(func(w *engine.World) { opErr = w.UpsertRule(engineDispatchRule(rule)) })
-	if opErr != nil {
-		return nil, engineMutationError(opErr)
-	}
-	return r.snapshotView(ctx, sess.Snapshot()), nil
-}
-
-// DeleteRule is the resolver for the deleteRule field.
-func (r *mutationResolver) DeleteRule(ctx context.Context, id string, ruleID string, ownerToken *string) (*model.Snapshot, error) {
-	sess, err := r.authorize(ctx, id, ownerToken)
-	if err != nil {
-		return nil, err
-	}
-	var opErr error
-	sess.Do(func(w *engine.World) { opErr = w.DeleteRule(ruleID) })
-	if opErr != nil {
-		return nil, engineMutationError(opErr)
-	}
-	return r.snapshotView(ctx, sess.Snapshot()), nil
-}
-
-// ReorderRules is the resolver for the reorderRules field.
-func (r *mutationResolver) ReorderRules(ctx context.Context, id string, ids []string, ownerToken *string) (*model.Snapshot, error) {
-	sess, err := r.authorize(ctx, id, ownerToken)
-	if err != nil {
-		return nil, err
-	}
-	var opErr error
-	sess.Do(func(w *engine.World) { opErr = w.ReorderRules(ids) })
 	if opErr != nil {
 		return nil, engineMutationError(opErr)
 	}
@@ -916,6 +902,62 @@ func (r *mutationResolver) Admin(ctx context.Context, key string) (*model.Admin,
 	return &model.Admin{}, nil
 }
 
+// Kitchen is the resolver for the kitchen field. Same contract as Customer: the
+// pickup site is one shared PointView per kitchen, bound by the conversion.
+func (r *orderViewResolver) Kitchen(ctx context.Context, obj *model.OrderView) (*model.PointView, error) {
+	return obj.Kitchen(), nil
+}
+
+// Customer is the resolver for the customer field.
+//
+// The dropoff site is resolved from the order rather than read off a struct
+// field: one PointView per customer is shared by every order on that site, so
+// a snapshot does not repeat a name and position per row. Conversions bind it
+// through bindCustomer, and a hand-built order without one still answers with
+// its id rather than failing the non-null field.
+func (r *orderViewResolver) Customer(ctx context.Context, obj *model.OrderView) (*model.PointView, error) {
+	return obj.Customer(), nil
+}
+
+// Car is the resolver for the car field.
+//
+// Null is the honest answer twice over: an order with no car assigned has none,
+// and a finished order keeps its car id as history after that car has been sold,
+// so the id outlives the object. Read `assignedCar` when the id is what matters.
+func (r *orderViewResolver) Car(ctx context.Context, obj *model.OrderView) (*model.CarView, error) {
+	return obj.Car(), nil
+}
+
+// District is the resolver for the district field.
+//
+// Null for a place that is not a customer: a kitchen belongs to no district and
+// reporting "core" would be the same lie as a non-kitchen reporting
+// queueLength 0. Every customer site carries its district, idle or waiting.
+func (r *pointViewResolver) District(ctx context.Context, obj *model.PointView) (*string, error) {
+	if name := obj.District(); name != "" {
+		return &name, nil
+	}
+	return nil, nil
+}
+
+// AssignQuote prices an assignment read-only; refusals are valid=false.
+func (r *queryResolver) AssignQuote(ctx context.Context, id string, orderID string, carID string) (*model.AssignQuote, error) {
+	sess, err := r.load(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	q, err := sess.AssignQuote(orderID, carID)
+	if err != nil {
+		return nil, engineMutationError(err)
+	}
+	return &model.AssignQuote{
+		Valid: q.Valid, Reason: q.Reason, Pay: q.Pay,
+		DeadheadTiles: q.DeadheadTiles, RouteTiles: q.RouteTiles,
+		Energy: q.Energy, EnergyUnitPrice: q.EnergyUnitPrice, EnergyCost: q.EnergyCost,
+		Margin: q.Margin, BatteryAfter: q.BatteryAfter, DeadlineTick: int(q.DeadlineTick),
+	}, nil
+}
+
 // BuildQuote returns the authoritative read-only quote.
 func (r *queryResolver) BuildQuote(ctx context.Context, id string, kind model.BuildKind, x int, y int) (*model.BuildQuote, error) {
 	sess, err := r.load(ctx, id)
@@ -1057,7 +1099,7 @@ func (r *queryResolver) Sessions(ctx context.Context, sort *model.SessionSort, l
 }
 
 // Leaderboard is the resolver for the leaderboard field.
-func (r *queryResolver) Leaderboard(ctx context.Context, cityID string, mode *model.Mode, seed *int, finishedOnly *bool, limit *int) ([]*model.LeaderboardRow, error) {
+func (r *queryResolver) Leaderboard(ctx context.Context, cityID string, mode *model.Mode, seed *string, finishedOnly *bool, limit *int) ([]*model.LeaderboardRow, error) {
 	return r.leaderboard(ctx, cityID, mode, seed, finishedOnly, limit)
 }
 
@@ -1072,6 +1114,19 @@ func (r *queryResolver) MetricHistory(ctx context.Context, metric model.Analytic
 		return nil, codedErr(codeInternal, "metric history is unavailable")
 	}
 	return seriesHistoryFrom(rows), nil
+}
+
+// FleetHistory is the resolver for the fleetHistory field.
+func (r *queryResolver) FleetHistory(ctx context.Context, ids []string, cityID *string, fromTick *int, toTick *int, maxPoints *int) ([]*model.FleetSeries, error) {
+	if err := validateHistoryArgs(ids); err != nil {
+		return nil, err
+	}
+	rows, err := r.Mgr.FleetHistory(ctx, r.seriesRequest(ctx, ids, cityID, fromTick, toTick, maxPoints))
+	if err != nil {
+		slog.Error("delivery fleetHistory", "err", err)
+		return nil, codedErr(codeInternal, "fleet history is unavailable")
+	}
+	return fleetSeriesFrom(rows), nil
 }
 
 // TickDurations is the resolver for the tickDurations field.
@@ -1226,12 +1281,14 @@ func (r *queryResolver) CarView(ctx context.Context, id string, carID string, ra
 	}
 
 	nearby := make([]*model.OrderView, 0)
+	customers := customerSites(snap)
+	kitchens := kitchenSites(snap)
 	for _, o := range snap.Orders {
 		if engine.OrderState(o.State).Terminal() {
 			continue
 		}
 		if inWindow(o.KitchenID) || inWindow(o.CustomerID) {
-			nearby = append(nearby, orderFrom(o))
+			nearby = append(nearby, bindCustomer(bindKitchen(orderFrom(o), o, kitchens), o, customers))
 		}
 	}
 
@@ -1368,6 +1425,38 @@ func (r *snapshotResolver) OpenOrders(ctx context.Context, obj *model.Snapshot) 
 	return out, nil
 }
 
+// Events is the resolver for the events field.
+//
+// The no-argument path returns the prebuilt ring untouched, so a replay or an
+// audit still sees the whole retained feed at no cost. A live client narrows it:
+// sinceTick keeps that tick or later (inclusive, matching the events query) and
+// limit keeps the newest N. This is the field a stream selects, so the ring must
+// not be re-serialized on every frame.
+func (r *snapshotResolver) Events(ctx context.Context, obj *model.Snapshot, sinceTick *int, limit *int) ([]*model.EventView, error) {
+	if sinceTick != nil && *sinceTick < 0 {
+		return nil, errBadInput("sinceTick must not be negative")
+	}
+	if limit != nil && *limit < 1 {
+		return nil, errBadInput("limit must be 1 or later")
+	}
+	out := obj.Events
+	if sinceTick != nil {
+		keep := 0
+		for keep < len(out) && out[keep].Tick < *sinceTick {
+			keep++
+		}
+		out = out[keep:]
+	}
+	if limit != nil && len(out) > *limit {
+		// The feed is oldest first, so the newest rows are the tail.
+		out = out[len(out)-*limit:]
+	}
+	if out == nil {
+		return []*model.EventView{}, nil
+	}
+	return out, nil
+}
+
 // Session is the resolver for the session field.
 //
 // It returns a channel immediately and does the waiting in a goroutine, which
@@ -1414,11 +1503,20 @@ func (r *subscriptionResolver) Session(ctx context.Context, id string) (<-chan *
 // Admin returns generated.AdminResolver implementation.
 func (r *Resolver) Admin() generated.AdminResolver { return &adminResolver{r} }
 
+// CarView returns generated.CarViewResolver implementation.
+func (r *Resolver) CarView() generated.CarViewResolver { return &carViewResolver{r} }
+
 // LedgerView returns generated.LedgerViewResolver implementation.
 func (r *Resolver) LedgerView() generated.LedgerViewResolver { return &ledgerViewResolver{r} }
 
 // Mutation returns generated.MutationResolver implementation.
 func (r *Resolver) Mutation() generated.MutationResolver { return &mutationResolver{r} }
+
+// OrderView returns generated.OrderViewResolver implementation.
+func (r *Resolver) OrderView() generated.OrderViewResolver { return &orderViewResolver{r} }
+
+// PointView returns generated.PointViewResolver implementation.
+func (r *Resolver) PointView() generated.PointViewResolver { return &pointViewResolver{r} }
 
 // Query returns generated.QueryResolver implementation.
 func (r *Resolver) Query() generated.QueryResolver { return &queryResolver{r} }
@@ -1430,8 +1528,11 @@ func (r *Resolver) Snapshot() generated.SnapshotResolver { return &snapshotResol
 func (r *Resolver) Subscription() generated.SubscriptionResolver { return &subscriptionResolver{r} }
 
 type adminResolver struct{ *Resolver }
+type carViewResolver struct{ *Resolver }
 type ledgerViewResolver struct{ *Resolver }
 type mutationResolver struct{ *Resolver }
+type orderViewResolver struct{ *Resolver }
+type pointViewResolver struct{ *Resolver }
 type queryResolver struct{ *Resolver }
 type snapshotResolver struct{ *Resolver }
 type subscriptionResolver struct{ *Resolver }

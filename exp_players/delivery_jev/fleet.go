@@ -10,11 +10,6 @@ package main
 type fleetLedger struct {
 	bought   map[string]int // car id -> tick it was bought at
 	lastBusy map[string]int // car id -> last tick it held a live order
-	// target is Jev's own fleet-size answer from the previous cycle, and the
-	// gate on the sell question: a sale is only offered while the fleet is above
-	// it. Asking for one otherwise produced 170 answers in run 5 that execution
-	// dropped for contradicting the same cycle's "keep".
-	target int
 }
 
 func newFleetLedger() *fleetLedger {
@@ -50,15 +45,6 @@ func (f *fleetLedger) record(id string, tick int) {
 // forget drops a car this player sold.
 func (f *fleetLedger) forget(id string) {
 	delete(f.bought, id)
-}
-
-// setTarget remembers Jev's fleet-size answer for the next cycle.
-func (f *fleetLedger) setTarget(n int) { f.target = n }
-
-// wantsFewer reports whether the last target was below the current fleet size,
-// which is the only case where offering a sale is not a contradiction.
-func (f *fleetLedger) wantsFewer(current int) bool {
-	return f.target > 0 && f.target < current
 }
 
 // newCars returns the ids present in after but not in before, which is how a

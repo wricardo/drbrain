@@ -19,14 +19,6 @@ func (c *Client) Build(ctx context.Context, kind string, x, y int) error {
 		map[string]any{"id": c.ID, "kind": kind, "x": x, "y": y, "t": c.Token})
 }
 
-// BuyTier buys the next tier's licence. The engine refuses it unless the tier
-// is eligible and affordable.
-func (c *Client) BuyTier(ctx context.Context) error {
-	return c.mutate(ctx,
-		`mutation($id: ID!, $t: String) { deliveryBuyTier(id: $id, ownerToken: $t) { tick tier } }`,
-		map[string]any{"id": c.ID, "t": c.Token})
-}
-
 // DeclineOrder settles a PENDING or ASSIGNED order; a batch member declines
 // its whole uncollected group.
 func (c *Client) DeclineOrder(ctx context.Context, orderID string) error {
@@ -47,6 +39,41 @@ func (c *Client) AcceptContract(ctx context.Context, offerID string) error {
 	return c.mutate(ctx,
 		`mutation($id: ID!, $offer: ID!, $t: String) { deliveryAcceptContract(id: $id, offerID: $offer, ownerToken: $t) { tick } }`,
 		map[string]any{"id": c.ID, "offer": offerID, "t": c.Token})
+}
+
+// Retire ends the run now and banks the final score.
+func (c *Client) Retire(ctx context.Context) error {
+	return c.mutate(ctx,
+		`mutation($id: ID!, $t: String) { deliveryRetire(id: $id, ownerToken: $t) { tick runOver endReason finalScore } }`,
+		map[string]any{"id": c.ID, "t": c.Token})
+}
+
+// BuyLicense buys one automation licence for the whole fleet.
+func (c *Client) BuyLicense(ctx context.Context, license string) error {
+	return c.mutate(ctx,
+		`mutation($id: ID!, $license: Delivery_License!, $t: String) { deliveryBuyLicense(id: $id, license: $license, ownerToken: $t) { tick licenses } }`,
+		map[string]any{"id": c.ID, "license": license, "t": c.Token})
+}
+
+// SetAutoRun hands one car to engine auto-run (or takes manual control back).
+func (c *Client) SetAutoRun(ctx context.Context, carID string, enabled bool) error {
+	return c.mutate(ctx,
+		`mutation($id: ID!, $car: ID!, $enabled: Boolean!, $t: String) { deliverySetAutoRun(id: $id, carId: $car, enabled: $enabled, ownerToken: $t) { tick } }`,
+		map[string]any{"id": c.ID, "car": carID, "enabled": enabled, "t": c.Token})
+}
+
+// DriveTo gives one car an engine-planned destination (route planner required).
+func (c *Client) DriveTo(ctx context.Context, carID string, x, y int) error {
+	return c.mutate(ctx,
+		`mutation($id: ID!, $car: ID!, $x: Int!, $y: Int!, $t: String) { deliveryDriveTo(id: $id, carId: $car, x: $x, y: $y, ownerToken: $t) { tick } }`,
+		map[string]any{"id": c.ID, "car": carID, "x": x, "y": y, "t": c.Token})
+}
+
+// TransferOrder moves carried cargo between two cars on one depot.
+func (c *Client) TransferOrder(ctx context.Context, orderID, toCarID string) error {
+	return c.mutate(ctx,
+		`mutation($id: ID!, $order: ID!, $car: ID!, $t: String) { deliveryTransferOrder(id: $id, orderId: $order, toCarId: $car, ownerToken: $t) { tick } }`,
+		map[string]any{"id": c.ID, "order": orderID, "car": toCarID, "t": c.Token})
 }
 
 var cityRules *MechanicRules
@@ -82,10 +109,10 @@ func (c *Client) LoadCityRules(ctx context.Context, cityID string) error {
 			DepotRate           int `json:"depot_rate"`
 			ChargerRate         int `json:"charger_rate"`
 			ChargerPricePerTick int `json:"charger_price_per_tick"`
+			DepotPricePerTick   int `json:"depot_price_per_tick"`
 		} `json:"charging"`
 		Tiers []struct {
-			ID             string  `json:"id"`
-			ForcedFeeShare float64 `json:"forced_fee_share"`
+			ID string `json:"id"`
 		} `json:"tiers"`
 		Satisfaction *struct {
 			WinBackPrice  int `json:"win_back_price"`
@@ -104,13 +131,13 @@ func (c *Client) LoadCityRules(ctx context.Context, cityID string) error {
 		rates.Charger = cfg.Charging.ChargerRate
 	}
 	rates.Price = cfg.Charging.ChargerPricePerTick
+	rates.DepotPrice = cfg.Charging.DepotPricePerTick
+	for name, rule := range cfg.CarClasses {
+		classStepCost[name] = rule.StepCost
+	}
 	winBackPrice = 0
 	if cfg.Satisfaction != nil {
 		winBackPrice = cfg.Satisfaction.WinBackPrice
-	}
-	tierFeeShare = map[string]float64{}
-	for _, t := range cfg.Tiers {
-		tierFeeShare[t.ID] = t.ForcedFeeShare
 	}
 	return nil
 }
@@ -131,10 +158,21 @@ type MechanicRules struct {
 			RewardMultiplier *Curve `json:"reward_multiplier"`
 		} `json:"curves"`
 	} `json:"pressure"`
-	Credit     json.RawMessage `json:"credit"`
-	Automation json.RawMessage `json:"automation"`
-	Dispatcher json.RawMessage `json:"dispatcher"`
-	Procedural json.RawMessage `json:"procedural"`
+	Credit     json.RawMessage  `json:"credit"`
+	Automation *AutomationRules `json:"automation"`
+	Procedural json.RawMessage  `json:"procedural"`
+}
+
+// AutomationRules is the optional automation block: licence prices and daily
+// fees for engine driving.
+type AutomationRules struct {
+	RoutePlannerPrice  int     `json:"route_planner_price"`
+	RoutePlannerPerDay int     `json:"route_planner_per_day"`
+	AutopilotPrice     int     `json:"autopilot_price"`
+	AutopilotPerDay    int     `json:"autopilot_per_day"`
+	RechargeTo         float64 `json:"recharge_to"`
+	IdleReturnDepot    bool    `json:"idle_return_depot"`
+	ChargeMargin       int     `json:"charge_margin"`
 }
 
 type Curve struct {
@@ -171,11 +209,14 @@ type KindRule struct {
 	BonusShare       float64 `json:"bonus_share"`
 }
 
+// AccessRule is the per-class part of car_classes the planner needs: access
+// restrictions and the battery a class burns per step.
 type AccessRule struct {
 	LaneAccess          bool     `json:"lane_access"`
 	RestrictedTerrain   []string `json:"restricted_terrain"`
 	IgnoresClosures     bool     `json:"ignores_closures"`
 	PeakBannedDistricts []string `json:"peak_banned_districts"`
+	StepCost            int      `json:"step_cost"`
 }
 
 func writeMechanics(b *strings.Builder, s *Snapshot, r *MechanicRules) {
@@ -183,7 +224,7 @@ func writeMechanics(b *strings.Builder, s *Snapshot, r *MechanicRules) {
 	if s.FinalScore != nil {
 		fmt.Fprintf(b, "Final score: %d.\n", *s.FinalScore)
 	}
-	b.WriteString("Standard runs can borrow within unlocked credit and end at a month boundary below the credit limit; relaxed runs have no interest or bankruptcy. Cash runway is not a borrowing budget. These players keep manual routing: clearMoves/moveCar overrides auto-run and clears server stops. Licences do not make this player's planner automatic.\n")
+	b.WriteString("Standard runs can borrow within unlocked credit and end at a month boundary below the credit limit; relaxed runs have no interest or bankruptcy. Cash runway is not a borrowing budget.\n")
 	b.WriteString("Express loses its premium when late, plus the configured late satisfaction penalty. VIP eligibility uses district rate and customer satisfaction; on-time and expiry have kind-specific effects. Cold cargo must travel alone: do not assign cold to a loaded car or any new work while cold is aboard. Deliver by spoilTick inclusive; SPOILED is terminal. Scheduled pickup cannot happen before readyTick and its deadline is fixed, never extended by assignment. A batch is one atomic assign/unassign/decline reservation for all uncollected members; capacity is their sum and every drop must be on time for its bonus. Vehicle access is entry-only: L is a restricted lane, class terrain/peak bans and closure exceptions apply only while vehicle_access is unlocked. The backend remains authoritative when access config or future peak timing is unknown.\n")
 	for _, m := range s.Modifiers {
 		fmt.Fprintf(b, "Active modifier %s (%s), stacks %d: %s\n", m.ID, m.Title, m.Stacks, m.Description)
@@ -236,13 +277,16 @@ func writeMechanics(b *strings.Builder, s *Snapshot, r *MechanicRules) {
 			fmt.Fprintf(b, "Class %s access while vehicle_access is unlocked: lanes %t, restricted terrain %v, ignores closures %t, peak-banned districts %v.\n", cls.ClassName, access.LaneAccess, access.RestrictedTerrain, access.IgnoresClosures, access.PeakBannedDistricts)
 		}
 	}
+	if a := r.Automation; a != nil {
+		fmt.Fprintf(b, "Automation: ROUTE_PLANNER (drive-to) $%d once + $%d per billing day; AUTOPILOT (auto-run) $%d once + $%d per billing day, bought after it. Fees are billed while owned, used or not. Auto-run cars are driven by the engine, which plans closure-aware routes to the orders you assigned, charges to %d%% and %s, ignores traffic/forecast and never assigns work or tows; a manual move or a tow cancels it. Assignment is always yours.\n",
+			a.RoutePlannerPrice, a.RoutePlannerPerDay, a.AutopilotPrice, a.AutopilotPerDay,
+			int(a.RechargeTo*100), map[bool]string{true: "returns idle cars to a depot", false: "parks idle cars in place"}[a.IdleReturnDepot])
+	}
 	for _, block := range []struct {
 		name, explanation string
 		raw               json.RawMessage
 	}{
 		{"Credit", "tier-scaled credit and monthly interest; only while unlocked", r.Credit},
-		{"Automation", "optional route-planner licence and daily fee; only while unlocked and owned", r.Automation},
-		{"Dispatcher", "optional dispatcher licence, daily fee and rule limit; only while unlocked and owned", r.Dispatcher},
 		{"Procedural", "deterministic generated districts after authored tiers; geometry and entities come from each live snapshot, not this authored catalogue", r.Procedural},
 	} {
 		if len(block.raw) > 0 && string(block.raw) != "null" {

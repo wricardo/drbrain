@@ -158,6 +158,14 @@ type Car struct {
 	// planner clears the flag and resumes work. Also behind the route-planner
 	// licence.
 	AutoCharging bool `json:"auto_charging,omitempty"`
+
+	// StuckTile is the tile another car held when this car was last refused
+	// entry to it, and StuckTicks the consecutive refusals on that tile. They
+	// are what lets the planner tell a brief queue from a standoff, so they are
+	// saved: a restored run must detour on the same tick as an uninterrupted
+	// one. Cleared by any successful step and by cancelling automation.
+	StuckTile  *Position `json:"stuck_tile,omitempty"`
+	StuckTicks int       `json:"stuck_ticks,omitempty"`
 }
 
 // State reports the car's coarse status.
@@ -317,6 +325,10 @@ func (c *Car) Clone() *Car {
 	if c.WaitingAt != nil {
 		pos := *c.WaitingAt
 		out.WaitingAt = &pos
+	}
+	if c.StuckTile != nil {
+		pos := *c.StuckTile
+		out.StuckTile = &pos
 	}
 	return &out
 }

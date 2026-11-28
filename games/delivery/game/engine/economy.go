@@ -7,7 +7,10 @@ import (
 
 // CarCost quotes one car at the current pressure and mileage.
 type CarCost struct {
-	CarID             string
+	CarID string
+	// Name is the car's display name, carried alongside the id so a cost table
+	// can label a row without joining the fleet.
+	Name              string
 	WagePerDay        int
 	MaintenancePerDay int
 	Odometer          int
@@ -94,7 +97,7 @@ func (w *World) Economy() *EconomyStatus {
 		wage, maintenance := w.carDailyCosts(car, true)
 		view.WagePerDay += wage
 		view.MaintenancePerDay += maintenance
-		view.CarCosts = append(view.CarCosts, CarCost{CarID: car.ID, WagePerDay: wage, MaintenancePerDay: maintenance, Odometer: car.StepsTaken, SaleValue: w.CarSaleValue(car)})
+		view.CarCosts = append(view.CarCosts, CarCost{CarID: car.ID, Name: car.Name, WagePerDay: wage, MaintenancePerDay: maintenance, Odometer: car.StepsTaken, SaleValue: w.CarSaleValue(car)})
 	}
 	view.AutomationPerDay = w.AutomationDailyCost()
 	view.RentPerMonth = w.monthlyRent()
@@ -115,7 +118,7 @@ func (w *World) Economy() *EconomyStatus {
 // treasury cannot cover them; voluntary purchases still check affordability.
 func (w *World) billEconomy() {
 	economy := w.economyEnabled()
-	if w.Tick == 0 || (!economy && !w.Licenses[string(LicenseRoutePlanner)] && !w.Licenses[string(LicenseDispatcher)]) {
+	if w.Tick == 0 || (!economy && !w.ownsAnyLicense()) {
 		return
 	}
 	total := 0

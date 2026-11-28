@@ -136,7 +136,7 @@ func TestQuoteBuildDecodesRefusal(t *testing.T) {
 
 func TestInfrastructureSnapshotUsesCanonicalCatalogue(t *testing.T) {
 	var snapshot Snapshot
-	err := json.Unmarshal([]byte(`{"seed":"18446744073709551615","infrastructure":{"enabled":true,"prices":{"charger":11,"roadGround":12,"roadDemolish":13,"bridge":14,"depot":15,"chargingHub":16},"limits":{"chargers":7,"hubLevels":3},"allowedKinds":["CHARGER","ROAD","BRIDGE","DEPOT","CHARGING_HUB"]}}`), &snapshot)
+	err := json.Unmarshal([]byte(`{"seed":"18446744073709551615","infrastructure":{"enabled":true,"prices":{"charger":11,"roadGround":12,"roadDemolish":13,"bridge":14,"depot":15,"chargingHub":16},"limits":{"hubLevels":3},"allowedKinds":["CHARGER","ROAD","BRIDGE","DEPOT","CHARGING_HUB"]}}`), &snapshot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestInfrastructureSnapshotUsesCanonicalCatalogue(t *testing.T) {
 		t.Fatal("lost exact seed or infrastructure catalogue")
 	}
 	infra := snapshot.Infrastructure
-	if !infra.Enabled || infra.Prices.RoadDemolish != 13 || infra.Prices.ChargingHub != 16 || infra.Limits.Chargers != 7 || infra.Limits.HubLevels != 3 || !infrastructureAllows(&snapshot, "BRIDGE") {
+	if !infra.Enabled || infra.Prices.RoadDemolish != 13 || infra.Prices.ChargingHub != 16 || infra.Limits.HubLevels != 3 || !infrastructureAllows(&snapshot, "BRIDGE") {
 		t.Fatalf("lost canonical catalogue fields: %#v", infra)
 	}
 }

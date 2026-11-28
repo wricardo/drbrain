@@ -37,6 +37,8 @@ describe('buildSessionPrompt', () => {
 		expect(p).toContain('http://h:1/graphql/playground');
 		expect(p).toContain('http://h:1/delivery/llms.txt');
 		expect(p).toContain('http://h:1/delivery?city=abc123');
+		expect(p).toContain('Game manual (the human rules I read): http://h:1/delivery/how-to-play');
+		expect(p).toContain('- Strategies and trade-offs: http://h:1/delivery/how-to-play/strategies');
 		expect(p).toContain('tok-secret');
 		expect(p).toContain('__schema');
 		expect(p).toContain('session(id: ID!): Delivery_Snapshot!');
@@ -48,11 +50,13 @@ describe('buildSessionPrompt', () => {
 		expect(p).toContain('moveCar');
 		expect(p).toContain('clearMoves');
 		expect(p).toContain('waitUntil');
+		expect(p).toContain('waitUntil(id, tick, ticks, ownerToken)');
 		expect(p).toContain('setSpeed');
 		expect(p).toContain('towCar');
 		expect(p).toContain('buyCar');
 		expect(p).toContain('saveSession');
 		expect(p).toContain('deliverySession');
+		expect(p).toContain('seq <= lastSeen');
 		expect(p).toContain('spoilTick batchId');
 		expect(p).toContain('batches { id members delivered onTime bonus }');
 		expect(p).toContain('ordersSpoiled');

@@ -1,5 +1,5 @@
 import type { Delivery_Mode } from '../graphql-types';
-import { seedLiteral } from './operations';
+import { unsignedSeed } from './operations';
 
 export const LEADERBOARD_LIMIT = 100;
 export interface LeaderboardFilters {
@@ -18,7 +18,7 @@ export function leaderboardFilters(params: URLSearchParams, defaultCity = ''): L
 	const limit = params.get('limit') ?? '20';
 	if (!cityId) throw new Error('Choose a city.');
 	if (mode !== 'STANDARD' && mode !== 'RELAXED') throw new Error('Choose Standard or Relaxed mode.');
-	if (seed) seedLiteral(seed);
+	if (seed) unsignedSeed(seed);
 	if (finished !== 'true' && finished !== 'false') throw new Error('Finished only must be true or false.');
 	if (!/^\d+$/.test(limit) || BigInt(limit) < 1n) throw new Error('Limit must be a positive whole number.');
 	return { cityId, mode, seed, finishedOnly: finished === 'true', limit: Number(BigInt(limit) > BigInt(LEADERBOARD_LIMIT) ? LEADERBOARD_LIMIT : BigInt(limit)) };

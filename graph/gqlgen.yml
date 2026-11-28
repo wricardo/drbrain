@@ -51,6 +51,8 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.AdminDeleteResult
   Delivery_AnalyticsMetric:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.AnalyticsMetric
+  Delivery_AssignQuote:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.AssignQuote
   Delivery_BatchView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.BatchView
   Delivery_Build:
@@ -71,6 +73,9 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.CarState
   Delivery_CarView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.CarView
+    fields:
+      cargoOrders:
+        resolver: true
   Delivery_CarWindow:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.CarWindow
   Delivery_CashCategory:
@@ -91,8 +96,6 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.CityView
   Delivery_ClaimStatus:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.ClaimStatus
-  Delivery_ClosureView:
-    model: github.com/wricardo/drbrain/games/delivery/graph/model.ClosureView
   Delivery_Contract:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.Contract
   Delivery_ContractOffer:
@@ -101,10 +104,6 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.CreateSessionResult
   Delivery_Direction:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.Direction
-  Delivery_DispatchPick:
-    model: github.com/wricardo/drbrain/games/delivery/graph/model.DispatchPick
-  Delivery_DispatchRule:
-    model: github.com/wricardo/drbrain/games/delivery/graph/model.DispatchRule
   Delivery_Disruption:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.Disruption
   Delivery_DistrictView:
@@ -115,6 +114,8 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.EventFeed
   Delivery_EventView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.EventView
+  Delivery_FleetSeries:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.FleetSeries
   Delivery_Health:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.Health
   Delivery_InfrastructureLimits:
@@ -138,6 +139,8 @@ models:
         resolver: true
   Delivery_License:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.License
+  Delivery_LicenseOffer:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.LicenseOffer
   Delivery_Mode:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.Mode
   Delivery_ModifierView:
@@ -152,15 +155,27 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.OrderState
   Delivery_OrderView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.OrderView
+    fields:
+      customer:
+        resolver: true
+      kitchen:
+        resolver: true
+      car:
+        resolver: true
   Delivery_Point:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.Point
   Delivery_PointView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.PointView
+    fields:
+      district:
+        resolver: true
   Delivery_Position:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.Position
   Delivery_Query:
     model: github.com/wricardo/drbrain/games/delivery/graph.Resolver
     fields:
+      assignQuote:
+        resolver: true
       buildQuote:
         resolver: true
       health:
@@ -177,6 +192,8 @@ models:
         resolver: true
       metricHistory:
         resolver: true
+      fleetHistory:
+        resolver: true
       tickDurations:
         resolver: true
       session:
@@ -191,8 +208,6 @@ models:
         resolver: true
   Delivery_RejectReason:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.RejectReason
-  Delivery_RuleInput:
-    model: github.com/wricardo/drbrain/games/delivery/graph/model.RuleInput
   Delivery_SessionClaimInput:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.SessionClaimInput
   Delivery_SessionClaimResult:
@@ -207,6 +222,8 @@ models:
       orders:
         resolver: true
       openOrders:
+        resolver: true
+      events:
         resolver: true
   Delivery_TickCar:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.TickCar
@@ -586,6 +603,12 @@ models:
         resolver: true
   Tesla_Position:
     model: github.com/wricardo/drbrain/games/tesla/graph/model.Position
+  Tesla_ProgressMetric:
+    model: github.com/wricardo/drbrain/games/tesla/graph/model.ProgressMetric
+  Tesla_ProgressPoint:
+    model: github.com/wricardo/drbrain/games/tesla/graph/model.ProgressPoint
+  Tesla_ProgressSeries:
+    model: github.com/wricardo/drbrain/games/tesla/graph/model.ProgressSeries
   Tesla_Query:
     model: github.com/wricardo/drbrain/games/tesla/graph.Resolver
     fields:
@@ -598,6 +621,8 @@ models:
       gameState:
         resolver: true
       history:
+        resolver: true
+      progressHistory:
         resolver: true
       maps:
         resolver: true

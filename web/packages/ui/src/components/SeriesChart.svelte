@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { buildSeriesChart, type SeriesInput } from './series-chart';
+	import { buildSeriesChart, dedupeTickLabels, type SeriesInput } from '../series';
 
 	interface Props {
 		series: SeriesInput[];
@@ -42,18 +42,7 @@
 		})
 	);
 	const hasData = $derived(chart.series.some((s) => s.points.length > 0));
-	// A flat series still gets a padded domain, which can round two grid lines
-	// to the same label ("1, 1, 0"). Keep the axis honest by showing each
-	// formatted label once.
-	const yTicks = $derived.by(() => {
-		const seen = new Set<string>();
-		return chart.yTicks.filter((tick) => {
-			const label = formatValue(tick.value);
-			if (seen.has(label)) return false;
-			seen.add(label);
-			return true;
-		});
-	});
+	const yTicks = $derived(dedupeTickLabels(chart.yTicks, formatValue));
 </script>
 
 {#if !hasData}

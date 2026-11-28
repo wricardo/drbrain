@@ -65,7 +65,7 @@ func errorf(format string, args ...any) { logAt(levelError, format, args...) }
 // scalarOrder is the order scalar questions are logged in: the operating
 // picture first, then the judgements that follow from it.
 var scalarOrder = []string{
-	"stance", "fleet_target", "buy_class", "sell_car", "buy_tier",
+	"stance",
 	"build", "urgent", "bottleneck", "loss_is_expiry",
 }
 
@@ -82,6 +82,16 @@ func questionOrder(qs map[string]Question, takes []string) []string {
 		}
 	}
 	for _, k := range scalarOrder {
+		add(k)
+	}
+	var fleets []string
+	for k := range qs {
+		if strings.HasPrefix(k, "fleet_") {
+			fleets = append(fleets, k)
+		}
+	}
+	sort.Strings(fleets)
+	for _, k := range fleets {
 		add(k)
 	}
 	for _, id := range takes {

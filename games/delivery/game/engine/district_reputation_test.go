@@ -15,6 +15,7 @@ func districtWorld(t *testing.T) *World {
 		Scores: ReputationScores{OnTime: 1, Late: 0.5, Declined: 0.5},
 	}
 	cfg.Districts = map[string]DistrictConfig{"west": {Rects: [][4]int{{1, 1, 3, 4}}}}
+	cfg.Tiers = []TierConfig{FreeStartTier(cfg)}
 	city, err := NewCity(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +116,7 @@ func TestDistrictCacheSortedOverlapAndTierRebuild(t *testing.T) {
 	before := w.CustomerDistrict("c1")
 	w.tiers = []TierConfig{{ID: "t0"}, {ID: "t1", Title: "Reveal", Effects: []TierEffect{{Type: EffectRevealDistrict, District: "west"}}}}
 	w.TierLog = []TierApplied{{Index: 0}}
-	if err := w.BuyTier(); err != nil {
+	if err := w.ApplyNextTierForTest(); err != nil {
 		t.Fatal(err)
 	}
 	if w.CustomerDistrict("c1") != before {

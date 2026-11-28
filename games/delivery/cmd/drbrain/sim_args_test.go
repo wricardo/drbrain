@@ -21,10 +21,9 @@ func cliCity(t *testing.T) string {
 	return path
 }
 
-// fixtureCity is a frozen copy of the legacy city for tests that rewrite the
-// config (drop tiers, swap blocks, shrink batteries). They need a stable base,
-// not whatever the shipped map is balanced to today; cliCity covers the real
-// content.
+// fixtureCity is a frozen copy of the map for tests that rewrite the
+// config (swap blocks, shrink batteries). It needs a stable base, not whatever
+// the shipped map is balanced to today; cliCity covers the real content.
 func fixtureCity(t *testing.T) string {
 	t.Helper()
 	path, err := filepath.Abs(filepath.Join("..", "..", "testdata", "maps", "city.json"))

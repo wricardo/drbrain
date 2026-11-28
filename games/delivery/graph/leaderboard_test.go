@@ -15,7 +15,7 @@ import (
 
 func TestLeaderboardArgumentValidation(t *testing.T) {
 	q, err := leaderboardQuery("city", nil, nil, nil, nil)
-	if err != nil || q.Mode != engine.ModeStandard || !q.FinishedOnly || q.Limit != 20 || q.Seed != nil {
+	if err != nil || q.Mode != engine.ModeStandard || !q.FinishedOnly || q.Limit != 20 || q.SeedLabel != nil {
 		t.Fatalf("defaults = %+v, %v", q, err)
 	}
 	for _, city := range []string{"", "../city", "not a city", strings.Repeat("x", 65)} {
@@ -37,9 +37,10 @@ func TestLeaderboardArgumentValidation(t *testing.T) {
 			t.Fatalf("mode %q accepted", mode)
 		}
 	}
-	mode, seed, finished, limit := model.ModeRelaxed, int(-1), false, 101
+	mode, finished, limit := model.ModeRelaxed, false, 101
+	seed := "18446744073709551615"
 	q, err = leaderboardQuery("city", &mode, &seed, &finished, &limit)
-	if err != nil || q.Mode != engine.ModeRelaxed || q.FinishedOnly || q.Limit != 100 || q.Seed == nil || *q.Seed != -1 {
+	if err != nil || q.Mode != engine.ModeRelaxed || q.FinishedOnly || q.Limit != 100 || q.SeedLabel == nil || *q.SeedLabel != seed {
 		t.Fatalf("explicit filters = %+v, %v", q, err)
 	}
 }
@@ -54,7 +55,7 @@ func TestLeaderboardPublicQueryAndExactSeed(t *testing.T) {
 	if err := s.Save(); err != nil {
 		t.Fatal(err)
 	}
-	res := query(t, ts, `query { leaderboard(cityId:"city", seed:-1) {
+	res := query(t, ts, `query { leaderboard(cityId:"city", seed:"18446744073709551615") {
 rank sessionId displayName accountName seed tier score endReason endTick createdAt
 } }`, nil)
 	if len(res.Errors) > 0 {

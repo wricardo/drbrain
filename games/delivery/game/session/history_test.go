@@ -488,6 +488,9 @@ func TestMetricHistoryCumulativeSeries(t *testing.T) {
 		{MetricDeliveryIncome, []SeriesPoint{{Tick: 0, Value: 0}, {Tick: 10, Value: 100}, {Tick: 20, Value: 145}, {Tick: 21, Value: 175}, {Tick: 40, Value: 175}}},
 		{MetricOrderFines, []SeriesPoint{{Tick: 0, Value: 0}, {Tick: 19, Value: 15}, {Tick: 40, Value: 15}}},
 		{MetricOperationsSpend, []SeriesPoint{{Tick: 0, Value: 0}, {Tick: 12, Value: 5}, {Tick: 34, Value: 7}, {Tick: 35, Value: 8}, {Tick: 40, Value: 8}}},
+		{MetricWageSpend, []SeriesPoint{{Tick: 0, Value: 0}, {Tick: 40, Value: 0}}},
+		{MetricMaintenanceSpend, []SeriesPoint{{Tick: 0, Value: 0}, {Tick: 12, Value: 5}, {Tick: 40, Value: 5}}},
+		{MetricRentSpend, []SeriesPoint{{Tick: 0, Value: 0}, {Tick: 40, Value: 0}}},
 		{MetricChargingSpend, []SeriesPoint{{Tick: 0, Value: 0}, {Tick: 22, Value: 3}, {Tick: 40, Value: 3}}},
 		{MetricTowSpend, []SeriesPoint{{Tick: 0, Value: 0}, {Tick: 33, Value: 7}, {Tick: 40, Value: 7}}},
 	}

@@ -9,6 +9,7 @@ func creditWorld(t *testing.T) *World {
 	t.Helper()
 	w := economyWorld(t, 10)
 	w.creditCfg = &CreditConfig{CreditBase: 500, CreditPerTier: 100, InterestRate: .1}
+	grant(w, MechCredit)
 	return w
 }
 

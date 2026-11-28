@@ -64,7 +64,7 @@ func (w *World) disruptionWindowContext(tick int64) (int, float64, bool) {
 	if len(log) > 0 {
 		tier, start = len(log)-1, log[len(log)-1].Tick
 	}
-	unlocked := len(w.tiers) == 0
+	unlocked := false
 	for _, entry := range log {
 		if entry.Skipped || entry.Index >= len(w.tiers) {
 			continue

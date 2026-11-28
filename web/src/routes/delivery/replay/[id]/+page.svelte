@@ -7,6 +7,7 @@
 	import { formatCountdown } from '$lib/delivery/orders';
 	import CityMap from '$lib/delivery/Map.svelte';
 	import Panel from '$lib/delivery/Panel.svelte';
+	import SessionAnalytics from '$lib/delivery/SessionAnalytics.svelte';
 	import Button from '@drbrain/ui/components/Button.svelte';
 	import EmptyState from '@drbrain/ui/components/EmptyState.svelte';
 	import Skeleton from '@drbrain/ui/components/Skeleton.svelte';
@@ -46,6 +47,12 @@
 	const moveMs = $derived(Math.max(0, Math.round(1000 / ticksPerSecond)));
 
 	const current = $derived.by(() => nearestFrame(playhead));
+	/**
+	 * The frame's orders projected onto what the map draws. A recorded order
+	 * carries both sites as bare ids (TickOrder.kitchenId/customerId), while a
+	 * live order carries the resolved sites; the map only needs the ids.
+	 */
+	const mapOrders = $derived((current?.orders ?? []).map((order) => ({ ...order, kitchen: { id: order.kitchenId }, customer: { id: order.customerId } })));
 	const selectedCar = $derived(current?.cars.find((c) => c.id === selectedCarId) ?? null);
 	const assignedCarIds = $derived.by(() => {
 		const ids = new Set<string>();
@@ -420,7 +427,7 @@
 					<CityMap
 						city={current.city}
 						cars={current.cars}
-						orders={current.orders}
+						orders={mapOrders}
 						{assignedCarIds}
 						selectedCarId={selectedCar?.id ?? null}
 						disruptions={current.activeDisruptions}
@@ -429,6 +436,9 @@
 						onSelectCar={(carId) => (selectedCarId = carId)}
 					/>
 				</div>
+				<Panel title="Analytics" summary="this city" defaultOpen>
+					<SessionAnalytics sessionId={id} tick={playhead} replay />
+				</Panel>
 			</div>
 
 			<aside class="flex min-w-0 flex-col gap-3">

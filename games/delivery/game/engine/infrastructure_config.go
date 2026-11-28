@@ -22,9 +22,9 @@ type InfrastructurePrices struct {
 	ChargingHub  int `json:"charging_hub"`
 }
 
-// InfrastructureLimits bounds standalone charger count and hub levels per depot.
+// InfrastructureLimits bounds hub levels per depot. Standalone chargers are
+// not capped.
 type InfrastructureLimits struct {
-	Chargers  int `json:"chargers"`
 	HubLevels int `json:"hub_levels"`
 }
 
@@ -39,7 +39,7 @@ func cloneInfrastructureConfig(cfg *InfrastructureConfig) *InfrastructureConfig 
 
 // UnmarshalJSON records missing knobs for the loader. Required: enabled,
 // prices.charger, prices.road_ground, prices.road_demolish, prices.bridge,
-// prices.depot, prices.charging_hub, limits.chargers, limits.hub_levels. The
+// prices.depot, prices.charging_hub, limits.hub_levels. The
 // prices are base dollars before the pressure cost multiplier is applied;
 // omitted them rather than zeroing a price the player would be charged.
 func (cfg *InfrastructureConfig) UnmarshalJSON(raw []byte) error {
@@ -47,7 +47,7 @@ func (cfg *InfrastructureConfig) UnmarshalJSON(raw []byte) error {
 	var value plain
 	missing, err := decodeRequiredConfig(raw, &value,
 		"enabled", "prices.charger", "prices.road_ground", "prices.road_demolish",
-		"prices.bridge", "prices.depot", "prices.charging_hub", "limits.chargers", "limits.hub_levels")
+		"prices.bridge", "prices.depot", "prices.charging_hub", "limits.hub_levels")
 	*cfg = InfrastructureConfig(value)
 	cfg.missing = missing
 	return err
@@ -77,7 +77,6 @@ func validateInfrastructureConfig(cfg *CityConfig) []string {
 		{"prices.bridge", settings.Prices.Bridge, 300},
 		{"prices.depot", settings.Prices.Depot, 500},
 		{"prices.charging_hub", settings.Prices.ChargingHub, 250},
-		{"limits.chargers", settings.Limits.Chargers, 6},
 		{"limits.hub_levels", settings.Limits.HubLevels, 3},
 	} {
 		if knob.value < 0 {

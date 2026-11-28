@@ -5,7 +5,7 @@
 	import { api, ApiError, type CityInfo, type LeaderboardRow } from '$lib/delivery/api';
 	import { pageTitle } from '$lib/delivery/brand';
 	import { leaderboardFilters, leaderboardHref } from '$lib/delivery/leaderboard';
-	import { seedLiteral } from '$lib/delivery/operations';
+	import { unsignedSeed } from '$lib/delivery/operations';
 	import { ownerTokenFor } from '$lib/delivery/ownerTokens';
 	import Button from '@drbrain/ui/components/Button.svelte';
 	import EmptyState from '@drbrain/ui/components/EmptyState.svelte';
@@ -29,7 +29,7 @@
 	const focusedSession = $derived(page.url.searchParams.get('session'));
 	const focusedRow = $derived(rows.find((row) => row.sessionId === focusedSession));
 	const seedError = $derived.by(() => {
-		try { if (seed.trim()) seedLiteral(seed.trim()); return ''; }
+		try { if (seed.trim()) unsignedSeed(seed.trim()); return ''; }
 		catch (e) { return e instanceof Error ? e.message : String(e); }
 	});
 

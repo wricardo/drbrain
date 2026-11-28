@@ -245,7 +245,7 @@ func chargerSpots(s *Snapshot, a *Analysis) []ChargerSpot {
 			continue
 		}
 		blockedOrders = append(blockedOrders, f.Order)
-		for _, p := range []site{{a.G.kitchens[f.Order.KitchenID], f.Order.KitchenName}, {a.G.customers[f.Order.CustomerID], f.Order.CustomerName}} {
+		for _, p := range []site{{a.G.kitchens[f.Order.Kitchen.ID], f.Order.Kitchen.Name}, {a.G.customers[f.Order.Customer.ID], f.Order.Customer.Name}} {
 			for _, d := range dirs {
 				if x, y := p.pt.X+d.dx, p.pt.Y+d.dy; free(x, y) {
 					cand[key(x, y)] = ChargerSpot{P: Point{X: x, Y: y}, Near: p.name}
@@ -353,76 +353,34 @@ func refresh(ctx context.Context, c *Client, s *Snapshot) *Snapshot {
 }
 
 // Execute applies the decision, then re-reads the session and routes the fleet.
-func Execute(ctx context.Context, c *Client, s *Snapshot, d *Decision, fleet *fleetLedger) (ExecResult, error) {
+// nextTicks is the clock chunk about to run: triage declines only orders that
+// would expire during it. Declining scores 0.7 against an expiry's 0.0 and
+// costs less satisfaction, but it still pulls the rolling reputation and
+// district pay down, so an order with time left waits for a later car or a
+// fleet purchase instead of being declined on a temporary shortage.
+func Execute(ctx context.Context, c *Client, s *Snapshot, d *Decision, fleet *fleetLedger, nextTicks int) (ExecResult, error) {
 	var res ExecResult
 	debugf := func(format string, args ...any) { res.debugf(format, args...) }
 
-	// The fleet target is Jev's own answer to "how many cars should this fleet
-	// hold", read in the same request as the buy and sell answers. Enforcing it
-	// here is self-consistency, not a veto: a trade that does not move the fleet
-	// toward the size Jev set is dropped, which is what stops the buy/sell
-	// oscillation that pays 30% twice.
-	target := d.FleetTarget
-	if target <= 0 {
-		target = len(s.Cars)
-	}
-
-	if d.SellCar != "" {
-		if car := s.CarByID(d.SellCar); car != nil {
-			switch {
-			case len(s.Cars) <= 1:
-				debugf("sell %s refused: last car", car.ID)
-			case car.Load > 0:
-				debugf("sell %s refused: carrying %d boxes", car.ID, car.Load)
-			case len(s.LiveOrdersFor(car.ID)) > 0:
-				debugf("sell %s refused: live assignment", car.ID)
-			default:
-				if allowed, why := tradeAgainstTarget("sell", len(s.Cars), target); !allowed {
-					debugf("sell %s dropped: %s", car.ID, why)
-					break
-				}
-				if err := c.SellCar(ctx, car.ID); err != nil {
-					res.errorf("sell %s failed: %v", car.ID, err)
-				} else {
-					debugf("sell %s %s (freed cash)", car.ID, car.ClassName)
-					fleet.forget(car.ID)
-					s = refresh(ctx, c, s)
-				}
+	if d.BuyLicense != "" {
+		switch {
+		case s.OwnsLicense(d.BuyLicense):
+			debugf("licence %s refused: already owned", d.BuyLicense)
+		case d.Stance == "recover":
+			debugf("licence %s dropped: recover stance", d.BuyLicense)
+		default:
+			if err := c.BuyLicense(ctx, d.BuyLicense); err != nil {
+				res.errorf("buy licence %s failed: %v", d.BuyLicense, err)
+			} else {
+				debugf("bought %s licence", d.BuyLicense)
+				s = refresh(ctx, c, s)
 			}
 		}
 	}
 
-	// A tier first: it can reveal districts and license vehicle classes, so
-	// everything after it works from the refreshed city.
-	if d.BuyTier {
-		if reason, ok := tierAllowed(s, d.Stance); !ok {
-			debugf("buy tier refused: %s", reason)
-		} else if t := s.NextTier(); t == nil {
-			debugf("buy tier refused: no further tier")
-		} else if err := c.BuyTier(ctx); err != nil {
-			res.errorf("buy tier %q failed: %v", t.Title, err)
-		} else {
-			debugf("buy tier %q for $%d", t.Title, t.LicensePrice)
-			s = refresh(ctx, c, s)
-		}
-	}
-
-	if d.BuyClass != "" {
-		if allowed, why := tradeAgainstTarget("buy", len(s.Cars), target); !allowed {
-			debugf("buy %s dropped: %s", d.BuyClass, why)
-		} else if reason, ok := buyAllowed(s, d); !ok {
-			debugf("buy %s refused: %s", d.BuyClass, reason)
-		} else if err := c.BuyCar(ctx, d.BuyClass); err != nil {
-			res.errorf("buy %s failed: %v", d.BuyClass, err)
-		} else {
-			debugf("buy %s at %s", d.BuyClass, depotID)
-			before := s
-			s = refresh(ctx, c, s)
-			for _, added := range newCars(before, s) {
-				fleet.record(added.ID, s.Tick)
-				debugf("  %s (%s) bought at tick %d", added.ID, added.ClassName, s.Tick)
-			}
-		}
+	// One quantity decision per class: move the fleet only by the difference.
+	if len(d.FleetTargets) > 0 {
+		s = applyFleetTargets(ctx, c, s, d.FleetTargets, fleet, &res)
 	}
 
 	if d.BuildOption != nil {
@@ -436,51 +394,6 @@ func Execute(ctx context.Context, c *Client, s *Snapshot, d *Decision, fleet *fl
 			res.errorf("build %s at (%d,%d) failed: %v", sp.Kind, sp.P.X, sp.P.Y, err)
 		} else {
 			debugf("build %s at (%d,%d), quoted $%d", sp.Kind, sp.P.X, sp.P.Y, quote.Price)
-			s = refresh(ctx, c, s)
-		}
-	}
-
-	// Triage: an order no car can serve now is better declined than left to
-	// expire. Declining pays no fine, frees the queue for new demand and costs
-	// less district/goodwill than an expiry. A batch settles once, and a batch
-	// with collected cargo is left alone because the engine refuses that.
-	if len(s.Cars) > 0 {
-		r := newRouter(newGrid(s))
-		seen := map[string]bool{}
-		declined := false
-		for _, o := range s.PendingOrders() {
-			key := o.ID
-			if o.BatchID != nil && *o.BatchID != "" {
-				key = "batch:" + *o.BatchID
-			}
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			a := r.assess(s, o)
-			if a.OK {
-				continue
-			}
-			if o.BatchID != nil {
-				locked := false
-				for _, m := range s.OpenOrders {
-					if m.BatchID != nil && *m.BatchID == *o.BatchID && (m.State == "PICKED_UP" || m.State == "DONE") {
-						locked = true
-						break
-					}
-				}
-				if locked {
-					continue
-				}
-			}
-			if err := c.DeclineOrder(ctx, o.ID); err != nil {
-				res.errorf("decline %s failed: %v", o.ID, err)
-				continue
-			}
-			debugf("decline %s: no car can serve it (%s)", o.ID, a.Reason)
-			declined = true
-		}
-		if declined {
 			s = refresh(ctx, c, s)
 		}
 	}
@@ -593,13 +506,103 @@ func Execute(ctx context.Context, c *Client, s *Snapshot, d *Decision, fleet *fl
 		s = refresh(ctx, c, s)
 	}
 
-	// Towing is a safety reflex, not a Jev decision.
+	if d.Transfer != "" {
+		orderID, carID, ok := strings.Cut(d.Transfer, ">")
+		switch {
+		case !ok:
+			debugf("transfer %q dropped: not an order>car pair", d.Transfer)
+		default:
+			if err := c.TransferOrder(ctx, orderID, carID); err != nil {
+				res.errorf("transfer %s -> %s failed: %v", orderID, carID, err)
+			} else {
+				debugf("transfer %s -> %s", orderID, carID)
+				changed[carID] = true
+				s = refresh(ctx, c, s)
+			}
+		}
+	}
+
+	switch d.AutoRunPolicy {
+	case "":
+	case "none":
+		changedAny := false
+		for _, car := range s.Cars {
+			if !car.AutoRun {
+				continue
+			}
+			if err := c.SetAutoRun(ctx, car.ID, false); err != nil {
+				res.errorf("manual control %s failed: %v", car.ID, err)
+				continue
+			}
+			debugf("manual control %s (auto-run off)", car.ID)
+			changedAny = true
+		}
+		if changedAny {
+			s = refresh(ctx, c, s)
+		}
+	case "all":
+		changedAny := false
+		for _, car := range s.Cars {
+			if car.AutoRun {
+				continue
+			}
+			if err := c.SetAutoRun(ctx, car.ID, true); err != nil {
+				res.errorf("auto-run %s failed: %v", car.ID, err)
+				continue
+			}
+			debugf("engine auto-run %s", car.ID)
+			changedAny = true
+		}
+		if changedAny {
+			s = refresh(ctx, c, s)
+		}
+	default:
+		if car := s.CarByID(d.AutoRunPolicy); car != nil {
+			enable := !car.AutoRun
+			if err := c.SetAutoRun(ctx, car.ID, enable); err != nil {
+				res.errorf("auto-run %s=%t failed: %v", car.ID, enable, err)
+			} else {
+				debugf("auto-run %s=%t", car.ID, enable)
+				s = refresh(ctx, c, s)
+			}
+		}
+	}
+
+	if d.DriveTarget != "" {
+		carID, rest, ok := strings.Cut(d.DriveTarget, "@")
+		var x, y int
+		if !ok || len(rest) == 0 {
+			debugf("reposition %q dropped: not a car@x,y target", d.DriveTarget)
+		} else if _, err := fmt.Sscanf(rest, "%d,%d", &x, &y); err != nil {
+			debugf("reposition %q dropped: %v", d.DriveTarget, err)
+		} else if err := c.DriveTo(ctx, carID, x, y); err != nil {
+			res.errorf("drive %s to (%d,%d) failed: %v", carID, x, y, err)
+		} else {
+			debugf("drive %s to (%d,%d) with the engine planner", carID, x, y)
+			s = refresh(ctx, c, s)
+		}
+	}
+
+	if d.Retire {
+		if err := c.Retire(ctx); err != nil {
+			res.errorf("retire failed: %v", err)
+		} else {
+			debugf("run retired; final score banked")
+			return res, nil
+		}
+	}
+
+	var declined bool
+	if s, declined = declineExpiring(ctx, c, s, nextTicks, &res); declined {
+		debugf("declined orders that expire before the next decision")
+	}
+
+	// Towing is a safety reflex, not a Jev decision. The test is reachability,
+	// not "battery is nearly zero": a car with a little charge that cannot reach
+	// any charging tile never moves again unless it is towed.
 	g := newGrid(s)
 	towed := false
 	for _, car := range s.Cars {
-		if car.Battery > 1 {
-			continue
-		}
 		if _, _, cost, ok := g.bestCharge(car); ok && cost <= car.Battery {
 			continue
 		}
@@ -624,29 +627,74 @@ func Execute(ctx context.Context, c *Client, s *Snapshot, d *Decision, fleet *fl
 	return res, nil
 }
 
-// tradeAgainstTarget reports whether a trade moves the fleet toward the size
-// Jev set for the next ~150 ticks. "keep" (target == current) refuses both
-// directions, which is the point: the buy and sell questions are answered on
-// snapshots a few ticks apart, and a car that just delivered reads as surplus
-// on one and as a shortage on the next.
-func tradeAgainstTarget(kind string, current, target int) (bool, string) {
-	switch {
-	case target <= 0:
-		return false, "no fleet target was set"
-	case kind == "buy" && current >= target:
-		return false, fmt.Sprintf("fleet %d is at Jev's target %d", current, target)
-	case kind == "sell" && current <= target:
-		return false, fmt.Sprintf("fleet %d is at Jev's target %d", current, target)
+// declineExpiring settles pending work only when the whole uncollected group
+// will expire during the next clock chunk and no car can serve it now. An
+// order with time left stays pending: a busy, charging or low-battery fleet is
+// temporary, and declining early lowers the rolling reputation and the
+// district pay multiplier for every later order.
+func declineExpiring(ctx context.Context, c *Client, s *Snapshot, nextTicks int, res *ExecResult) (*Snapshot, bool) {
+	if len(s.Cars) == 0 || nextTicks <= 0 {
+		return s, false
 	}
-	return true, ""
+	r := newRouter(newGrid(s))
+	seen := map[string]bool{}
+	declined := false
+	for _, o := range s.PendingOrders() {
+		group := o.ID
+		if o.BatchID != nil && *o.BatchID != "" {
+			group = "batch:" + *o.BatchID
+		}
+		if seen[group] {
+			continue
+		}
+		seen[group] = true
+
+		// The engine settles a whole uncollected batch from one call, so every
+		// member must be expiring; a collected member makes it ineligible.
+		members := s.assignmentOrders(o)
+		if len(members) == 0 {
+			continue
+		}
+		expiring, locked := true, false
+		for _, m := range s.OpenOrders {
+			if o.BatchID == nil || m.BatchID == nil || *m.BatchID != *o.BatchID {
+				continue
+			}
+			if m.State == "PICKED_UP" || m.State == "DONE" {
+				locked = true
+			}
+		}
+		for _, m := range members {
+			if m.TicksLeft > nextTicks {
+				expiring = false
+				break
+			}
+		}
+		if locked || !expiring {
+			continue
+		}
+		a := r.assess(s, o)
+		if a.OK {
+			continue
+		}
+		if err := c.DeclineOrder(ctx, o.ID); err != nil {
+			res.errorf("decline %s failed: %v", o.ID, err)
+			continue
+		}
+		infof("decline %s: expires within %d ticks and no car can serve it (%s)", o.ID, nextTicks, a.Reason)
+		declined = true
+	}
+	if declined {
+		s = refresh(ctx, c, s)
+	}
+	return s, declined
 }
 
 // buyAllowed rejects an unknown or locked class, or an unaffordable purchase
-// using the server's credit-aware affordability quote.
-// Capacity, reserve and cooldown arithmetic are Jev's call, and the purchase
-// question carries the facts that make that call possible.
-func buyAllowed(s *Snapshot, d *Decision) (string, bool) {
-	cls := s.ClassByName(d.BuyClass)
+// using the server's credit-aware affordability quote. Capacity arithmetic is
+// Jev's call; the fleet target carries the numbers that make that call possible.
+func buyAllowed(s *Snapshot, class string) (string, bool) {
+	cls := s.ClassByName(class)
 	if cls == nil {
 		return "unknown class", false
 	}
@@ -657,6 +705,99 @@ func buyAllowed(s *Snapshot, d *Decision) (string, bool) {
 		return fmt.Sprintf("cash %.0f < price %.0f", s.Ledger.Money, cls.Price), false
 	}
 	return "", true
+}
+
+// Fleet trades are bounded per cycle so one decision point cannot fire dozens
+// of mutations; the target persists and the next cycle continues toward it.
+const (
+	maxSellsPerCycle = 10
+	maxBuysPerCycle  = 10
+	sellMinAgeTicks  = 120
+)
+
+// applyFleetTargets trades toward Jev's per-class counts: it sells surplus cars
+// first (freeing cash), then buys the shortfall. Cars carrying cargo or holding
+// an order are never sold, a car owned for less than sellMinAgeTicks is not
+// resold, and the last car is kept.
+func applyFleetTargets(ctx context.Context, c *Client, s *Snapshot, targets map[string]int, fleet *fleetLedger, res *ExecResult) *Snapshot {
+	classes := make([]string, 0, len(targets))
+	for class := range targets {
+		classes = append(classes, class)
+	}
+	sort.Strings(classes)
+
+	for _, class := range classes {
+		sold := 0
+		for classCount(s, class) > targets[class] && sold < maxSellsPerCycle {
+			car, why := sellCandidate(s, fleet, class)
+			if car == nil {
+				res.debugf("fleet %s: surplus not sold: %s", class, why)
+				break
+			}
+			if err := c.SellCar(ctx, car.ID); err != nil {
+				res.errorf("sell %s failed: %v", car.ID, err)
+				break
+			}
+			res.debugf("sell %s %s (owner age %d ticks) toward fleet %s=%d", car.ID, car.ClassName, s.Tick-fleet.bought[car.ID], class, targets[class])
+			fleet.forget(car.ID)
+			sold++
+			s = refresh(ctx, c, s)
+		}
+	}
+
+	for _, class := range classes {
+		bought := 0
+		for classCount(s, class) < targets[class] && bought < maxBuysPerCycle {
+			if reason, ok := buyAllowed(s, class); !ok {
+				res.debugf("fleet %s: buy stopped: %s", class, reason)
+				break
+			}
+			before := s
+			if err := c.BuyCar(ctx, class); err != nil {
+				res.errorf("buy %s failed: %v", class, err)
+				break
+			}
+			bought++
+			s = refresh(ctx, c, s)
+			for _, added := range newCars(before, s) {
+				fleet.record(added.ID, s.Tick)
+				res.debugf("buy %s (%s) at %s, tick %d, toward fleet %s=%d", added.ID, added.ClassName, depotID, s.Tick, class, targets[class])
+			}
+		}
+	}
+	return s
+}
+
+// sellCandidate picks the car to remove for a surplus target: oldest owned
+// first, then longest idle. Cars with cargo, a live order, or younger than
+// sellMinAgeTicks are not candidates, so a just-bought car is never flipped.
+func sellCandidate(s *Snapshot, fleet *fleetLedger, class string) (*Car, string) {
+	if len(s.Cars) <= 1 {
+		return nil, "last car"
+	}
+	var best *Car
+	bestAge, bestIdle := -1, -1
+	for i := range s.Cars {
+		car := &s.Cars[i]
+		if car.ClassName != class || car.Load > 0 || len(s.LiveOrdersFor(car.ID)) > 0 {
+			continue
+		}
+		age := 1 << 30 // an untracked car predates this player process
+		if at, ok := fleet.bought[car.ID]; ok {
+			age = s.Tick - at
+		}
+		if age < sellMinAgeTicks {
+			continue
+		}
+		idle := fleet.idleFor(car.ID, s.Tick)
+		if best == nil || age > bestAge || (age == bestAge && idle > bestIdle) {
+			best, bestAge, bestIdle = car, age, idle
+		}
+	}
+	if best == nil {
+		return nil, fmt.Sprintf("no %s car older than %d ticks is free of cargo and orders", class, sellMinAgeTicks)
+	}
+	return best, ""
 }
 
 // mostUrgentFeasible returns the pending order with the fewest ticks left that
@@ -690,23 +831,18 @@ func planMoves(ctx context.Context, c *Client, s *Snapshot, g *grid, changed map
 		noteWake(s.Calendar.NextPeakTick - s.Tick)
 	}
 	for _, car := range s.Cars {
+		// Engine-driven cars keep their own routes. Taking a car back is a
+		// decision (the auto_run answer), never an accident of this pass.
+		if car.AutoRun || len(car.Stops) > 0 {
+			continue
+		}
 		// A car already executing a healthy route does not need new steps; a
 		// rejection clears the queue server-side, so replan immediately then.
 		// A car whose orders changed this cycle is replanned regardless: its
 		// queue was built for the old tour (a charger it no longer needs, a
 		// kitchen it no longer visits first).
-		if !car.AutoRun && car.LastReject == "" && len(car.QueuedMoves) >= 3 && !changed[car.ID] {
+		if car.LastReject == "" && len(car.QueuedMoves) >= 3 && !changed[car.ID] {
 			continue
-		}
-
-		// Manual planning takes ownership before waiting, parking or reusing
-		// a queue, so the server's auto-run cannot replace this tour.
-		if car.AutoRun {
-			if err := c.ClearMoves(ctx, car.ID); err != nil {
-				res.errorf("clear %s failed: %v", car.ID, err)
-				continue
-			}
-			car.QueuedMoves = nil
 		}
 
 		var path []string
@@ -744,8 +880,8 @@ func planMoves(ctx context.Context, c *Client, s *Snapshot, g *grid, changed map
 				}
 			}
 		} else {
-			// Idle: park at a depot for free charging and the configured
-			// parked wage share. If unreachable, use the nearest charge tile.
+			// Idle: park at a depot for its cheaper, faster charging and the
+			// configured parked wage share. If unreachable, use the nearest charge tile.
 			here := Point{X: car.X, Y: car.Y}
 			if !g.isDepot(here) {
 				if p, dpath, cost, found := g.bestDepot(car); found && cost <= car.Battery && len(dpath) > 0 {

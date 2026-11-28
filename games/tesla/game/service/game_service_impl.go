@@ -18,7 +18,10 @@ type gameServiceImpl struct {
 	// lifecycle is the same manager seen through the draft/ownership API.
 	// Test mocks that only implement ConfigManager leave it nil.
 	lifecycle MapLifecycle
-	mu        sync.RWMutex
+	// progress records and reads the per-move analytics log. Nil disables both,
+	// which is what a service built without WithProgress does.
+	progress ProgressStore
+	mu       sync.RWMutex
 }
 
 // getMapID returns the map_id for a given map name, used for consistent API responses
@@ -54,12 +57,15 @@ func (s *gameServiceImpl) mapIDForDisplayName(name string) string {
 }
 
 // NewGameService creates a new game service instance
-func NewGameService(sessions SessionManager, configs ConfigManager) GameService {
+func NewGameService(sessions SessionManager, configs ConfigManager, opts ...ServiceOption) GameService {
 	svc := &gameServiceImpl{
 		sessions: sessions,
 		configs:  configs,
 	}
 	svc.lifecycle, _ = configs.(MapLifecycle)
+	for _, opt := range opts {
+		opt(svc)
+	}
 	return svc
 }
 
@@ -146,6 +152,7 @@ func (s *gameServiceImpl) CreateSession(ctx context.Context, mapName string, opt
 		session.MoveDelayMs = DefaultMoveDelayMs
 	}
 	applySessionVisibilityMeta(session, session.Engine.GetState())
+	s.recordProgress(session, ProgressStart)
 	if err := s.sessions.Save(session.ID); err != nil {
 		fmt.Printf("Warning: Failed to persist session %s after creation: %v\n", session.ID, err)
 	}
@@ -285,7 +292,16 @@ func (s *gameServiceImpl) DeleteSession(ctx context.Context, sessionID string) e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return s.sessions.Delete(sessionID)
+	if err := s.sessions.Delete(sessionID); err != nil {
+		return err
+	}
+	// The progress rows have no foreign key to the save (a session logs a start
+	// row before its first persist), so they are removed explicitly. A failure
+	// here is derived data left behind, not a failed delete.
+	if s.progress != nil {
+		_ = s.progress.Delete(sessionID)
+	}
+	return nil
 }
 
 // UpdateSessionDisplayName sets the display name for a session.
@@ -333,6 +349,7 @@ func (s *gameServiceImpl) Move(ctx context.Context, sessionID, direction string,
 	// Handle reset if requested
 	if reset {
 		sess.Engine.Reset()
+		s.recordProgress(sess, ProgressReset)
 	}
 
 	// A finished game rejects moves outright; don't echo the stale end-of-game
@@ -346,6 +363,7 @@ func (s *gameServiceImpl) Move(ctx context.Context, sessionID, direction string,
 	prevPos := sess.Engine.GetPlayerPosition()
 	prevBattery := sess.Engine.GetState().Battery
 	success := sess.Engine.Move(direction)
+	s.recordProgress(sess, ProgressMove)
 	state := decoratedSnapshot(sess)
 
 	result := &MoveResult{
@@ -383,6 +401,7 @@ func (s *gameServiceImpl) BulkMove(ctx context.Context, sessionID string, moves 
 
 	if reset {
 		sess.Engine.Reset()
+		s.recordProgress(sess, ProgressReset)
 	}
 	result := &BulkMoveResult{RequestedMoves: len(moves), Success: true}
 	if len(moves) > engine.MaxBulkMoves {
@@ -415,6 +434,7 @@ func (s *gameServiceImpl) BulkMove(ctx context.Context, sessionID string, moves 
 				}
 			}
 			done := bulkStep(sess, i, move, result)
+			s.recordProgress(sess, ProgressMove)
 			if opts.OnStep != nil {
 				snap := decoratedSnapshot(sess)
 				s.mu.Unlock()
@@ -602,6 +622,7 @@ func (s *gameServiceImpl) Reset(ctx context.Context, sessionID string) (*engine.
 
 	s.sessions.UpdateLastAction(sessionID)
 	sess.Engine.Reset()
+	s.recordProgress(sess, ProgressReset)
 	state := decoratedSnapshot(sess)
 
 	// Auto-save session after reset

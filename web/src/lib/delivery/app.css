@@ -9,7 +9,9 @@
 	--color-track: #e0e7ff;
 	--color-body: var(--db-ink);
 	--color-muted: var(--db-muted);
-	--color-faint: #535473;
+	/* Aliased to the shared muted token: a second grey here made "secondary
+	   text" mean two slightly different colours depending on the panel. */
+	--color-faint: var(--db-muted);
 	/* Solid ink for car tokens and count badges that sit on light tiles. */
 	--color-ink: #1e1b4b;
 
@@ -60,7 +62,7 @@
 	--color-surface-muted: #16273f;
 	--color-edge-faint: #64748b;
 	--color-track: #1c2c44;
-	--color-faint: #9fb0ca;
+	--color-faint: var(--db-muted);
 	--color-ink: #e8f0fc;
 
 	/* Terrain: the same streets and roofs, lit for night. */

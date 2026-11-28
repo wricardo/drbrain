@@ -33,7 +33,7 @@ func TestPaidDepotsDoNotChangeProceduralRecipesOrRestore(t *testing.T) {
 				}
 				for _, w := range []*World{paid, control} {
 					w.Tick = 10
-					if err := w.BuyTier(); err != nil {
+					if err := w.ApplyNextTierForTest(); err != nil {
 						t.Fatal(err)
 					}
 				}

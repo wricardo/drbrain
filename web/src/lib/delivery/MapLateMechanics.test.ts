@@ -10,7 +10,7 @@ const city = {
 	kitchens: [{ id: 'k', x: 3, y: 0, queueLength: 0, slots: 0 }], customers: []
 } as unknown as CityView;
 const base = { city, cars: [], orders: [], selectedCarId: null, assignedCarIds: new Set<string>() };
-const storm: Disruption = { id: 'storm', kind: 'storm', announceTick: 1, startTick: 10, endTick: 30, district: 'Harbour', kitchenID: '', tiles: [{ x: 0, y: 1 }, { x: 2, y: 0 }] };
+const storm: Disruption = { id: 'storm', kind: 'storm', announceTick: 1, startTick: 10, endTick: 30, district: 'Harbour', kitchenID: '', kitchen: null, tiles: [{ x: 0, y: 1 }, { x: 2, y: 0 }] };
 
 it('draws authoritative storm/festival footprints but does not reveal fog or persist ended effects', async () => {
 	const festival = { ...storm, id: 'festival', kind: 'festival', tiles: [{ x: 1, y: 1 }] };
@@ -25,7 +25,10 @@ it('draws authoritative storm/festival footprints but does not reveal fog or per
 
 it('marks outages only on affected charging sites and marks the striking kitchen by identity', () => {
 	const outage = { ...storm, id: 'outage', kind: 'outage', tiles: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }] };
-	const strike = { ...storm, id: 'strike', kind: 'strike', kitchenID: 'k', tiles: [] };
+	// The strike carries its kitchen: no city scan, and the overlay lands on the
+	// kitchen's own tile rather than on the empty tiles list.
+	const strike = { ...storm, id: 'strike', kind: 'strike', kitchenID: 'k', tiles: [],
+		kitchen: { id: 'k', name: 'Kitchen', x: 3, y: 0, chargeSlots: 0, queueLength: 0, slots: 0, satisfaction: null, churned: false, churnedUntil: null, district: null } };
 	render(Map, { ...base, disruptions: [outage, strike] });
 	expect(screen.getByRole('img', { name: 'Outage at 0,0, ends t30' })).toBeTruthy();
 	expect(screen.getByRole('img', { name: 'Outage at 1,0, ends t30' })).toBeTruthy();

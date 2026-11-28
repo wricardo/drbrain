@@ -65,6 +65,7 @@ func TestOrderKindRelationshipFloors(t *testing.T) {
 	settings.MinSatisfaction = 70
 	w.orderKindsCfg = map[OrderKind]OrderKindConfig{KindBulk: settings}
 	w.satisfactionCfg = defaultSatisfactionConfig()
+	grant(w, MechBulk, MechSatisfaction)
 	cu := w.City.Customers[0]
 	check := func(want bool) {
 		t.Helper()
@@ -114,6 +115,7 @@ func TestBulkRulesPreservePrepQuotesAndDistrictPay(t *testing.T) {
 		Window: 2, GlobalWindow: 2, InitialRate: .5, PayFloor: .4,
 		Scores: ReputationScores{OnTime: 1, Late: .5, Declined: .5},
 	}
+	grant(w, MechDistrictRep, MechKitchenPrep)
 	if !w.spawnOneFor(cu) {
 		t.Fatal("bulk did not spawn")
 	}

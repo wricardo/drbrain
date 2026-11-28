@@ -1,13 +1,15 @@
 <script lang="ts">
-	import type { CarView, CityView, OrderView } from './api';
+	import type { CarView, CityView } from './api';
 	import Button from '@drbrain/ui/components/Button.svelte';
-	let { car, cars, orders, depots, disabled = false, onTransfer }: {
-		car: CarView; cars: CarView[]; orders: OrderView[]; depots: CityView['depots'];
+	let { car, cars, depots, disabled = false, onTransfer }: {
+		car: CarView; cars: CarView[]; depots: CityView['depots'];
 		disabled?: boolean; onTransfer: (orderId: string, toCarId: string) => Promise<void>;
 	} = $props();
 	const atDepot = $derived(depots.some(depot => depot.x === car.x && depot.y === car.y));
 	const targets = $derived(atDepot ? cars.filter(target => target.id !== car.id && target.x === car.x && target.y === car.y) : []);
-	const cargo = $derived(orders.filter(order => order.state === 'PICKED_UP' && order.assignedCar === car.id && car.cargo.includes(order.id)));
+	// cargoOrders is the server's own view of what this car holds: no id join,
+	// no filter over the whole order list.
+	const cargo = $derived(car.cargoOrders);
 	let orderId = $state('');
 	let toCarId = $state('');
 	let pending = $state(false);
@@ -29,7 +31,7 @@
 		{#if targets.length}
 			<label class="block text-muted">Picked-up cargo
 				<select class="db-input mt-1 w-full" value={selectedOrder?.id} onchange={event => orderId = event.currentTarget.value} disabled={disabled || pending}>
-					{#each cargo as order (order.id)}<option value={order.id}>{order.itemName} · {order.quantity} boxes → {order.customerName}</option>{/each}
+					{#each cargo as order (order.id)}<option value={order.id}>{order.itemName} · {order.quantity} boxes → {order.customer.name}</option>{/each}
 				</select>
 			</label>
 			<label class="block text-muted">Receiving vehicle

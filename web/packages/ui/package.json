@@ -11,6 +11,7 @@
     "./session": "./src/session.ts",
     "./catalog": "./src/catalog.ts",
     "./tokens.css": "./src/tokens.css",
+    "./series": "./src/series.ts",
     "./components/*": "./src/components/*"
   },
   "dependencies": {

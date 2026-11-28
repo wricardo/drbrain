@@ -1,5 +1,6 @@
 <script lang="ts">
-	import type { BatchView, OrderState, OrderView } from '$lib/delivery/api';
+	import type { BatchView, CarView, OrderState, OrderView } from '$lib/delivery/api';
+	import { quoteCar, quoteWarning, type EstimateCar, type EstimateCity } from '$lib/delivery/estimate';
 	import { deadlineTone } from '$lib/delivery/glyphs';
 	import { formatCountdown, groupOrders, type OrderSort } from '$lib/delivery/orders';
 	import Panel from '$lib/delivery/Panel.svelte';
@@ -13,10 +14,25 @@
 		selectedCarId: string | null;
 		/** Hold size of the selected car, used to explain an unassignable order. */
 		selectedCarCapacity?: number | null;
+		/**
+		 * Every car, so an order can be priced against the fleet instead of only
+		 * against whichever car happens to be selected. Optional: without it the
+		 * panel falls back to the capacity check it has always done.
+		 */
+		cars?: CarView[];
+		/** The city glyphs, for client-side routes. Optional for the same reason. */
+		city?: EstimateCity | null;
+		onAssign?: (orderId: string, carId: string) => void;
+		/**
+		 * True when the autopilot licence is owned, so assigning also hands
+		 * the car to engine auto-run. The panel says so: a player who expected to
+		 * drive the car themselves would otherwise watch it leave on its own.
+		 */
+		autoRunLicensed?: boolean;
 		selectedOrderId?: string | null;
-		onAssign?: (orderId: string) => void;
 		onUnassign?: (orderId: string) => void;
 		onSelectOrder?: (orderId: string) => void;
+		onSelectCar?: (carId: string) => void;
 		onDecline?: (orderId: string) => void | Promise<void>;
 		disabled?: boolean;
 	}
@@ -27,10 +43,14 @@
 		batches = [],
 		selectedCarId,
 		selectedCarCapacity = null,
+		cars = [],
+		city = null,
+		autoRunLicensed = false,
 		selectedOrderId = null,
 		onAssign,
 		onUnassign,
 		onSelectOrder,
+		onSelectCar,
 		onDecline,
 		disabled = false
 	}: Props = $props();
@@ -50,6 +70,57 @@
 		if (kindFilter !== 'ALL' && !kinds.includes(kindFilter as OrderView['kind'])) kindFilter = 'ALL';
 	});
 	const batchById = $derived(new Map(batches.map((batch) => [batch.id, batch])));
+	const carById = $derived(new Map(cars.map((car) => [car.id, car])));
+	const quoting = $derived(city !== null);
+
+	/** The selected car, named in the header so the target is never a mystery. */
+	const selectedCar = $derived(selectedCarId ? (carById.get(selectedCarId) ?? null) : null);
+
+	/**
+	 * Candidate cars for one order, cheapest first.
+	 *
+	 * Filtered to cars that can physically take the boxes, then ordered by
+	 * arrival: the first row is the car that would get there soonest. Rows that
+	 * would be late or strand themselves are kept and labelled, because "no car
+	 * can make this" is information the player needs, not a reason to hide the
+	 * fleet.
+	 */
+	function candidates(order: OrderView, boxes: number) {
+		const kitchen = order.kitchen;
+		const customer = order.customer;
+		if (!quoting || !city || !kitchen || !customer) return [];
+		const rows = [] as {
+			car: CarView;
+			quote: ReturnType<typeof quoteCar>;
+			warning: ReturnType<typeof quoteWarning>;
+			fits: boolean;
+			selected: boolean;
+		}[];
+		for (const car of cars) {
+			const quote = quoteCar({
+				city,
+				car: { x: car.x, y: car.y, battery: car.battery, stepCost: car.stepCost },
+				tick,
+				kitchen,
+				customer,
+				readyTick: order.readyTick,
+				deadlineTick: order.deadlineTick
+			});
+			rows.push({
+				car,
+				quote,
+				warning: quoteWarning(quote),
+				fits: boxes <= car.capacity,
+				selected: car.id === selectedCarId
+			});
+		}
+		// Arrival first, then fleet order so ties stay stable between renders.
+		return rows.sort((a, b) => {
+			const ae = a.quote.eta ?? Number.MAX_SAFE_INTEGER;
+			const be = b.quote.eta ?? Number.MAX_SAFE_INTEGER;
+			return ae - be;
+		});
+	}
 	const kindHelp: Record<string, string> = {
 		STANDARD: 'Normal pickup, deadline and delivery pay.',
 		BULK: 'A larger order: reserve room for every box before assigning.',
@@ -152,10 +223,24 @@
 						</div>
 
 						<div class="mt-1 text-xs text-muted">
-							<span class="text-[var(--color-kitchen)]">{o.kitchenName}</span>
+							<span class="text-[var(--color-kitchen)]">{o.kitchen.name}</span>
 							<span class="mx-1">→</span>
-							<span class="text-[var(--color-customer)]">{o.customerName}</span>
+							<span class="text-[var(--color-customer)]">{o.customer.name}</span>
 						</div>
+						{#if o.car}
+							<p class="mt-1 text-xs text-muted">
+								Car: <span class="text-body">{o.car.name}</span>
+								<span class="text-faint">
+									<!-- The car's own state is its movement state, so it reads
+									     "idle" the moment a parked car is assigned. Say what the
+									     order is doing instead. -->
+									· {o.state === 'PICKED_UP' ? 'carrying this order' : 'assigned, waiting to collect'}
+									{#if o.car.cargo.length > 0}
+										· {o.car.load}/{o.car.capacity} boxes aboard
+									{/if}
+								</span>
+							</p>
+						{/if}
 						<p class="mt-1 text-xs text-muted">{o.district} · pays {Math.round(o.payMultiplier * 100)}%</p>
 						{#if o.kind === 'SCHEDULED' && o.readyTick > tick}
 							<p class="mt-1 text-xs text-[var(--db-accent)]">Pickup in {formatCountdown(o.readyTick - tick, '')} · ready at tick {o.readyTick}. Assign now; wait at the kitchen.</p>
@@ -180,30 +265,78 @@
 					{#if (o.state === 'PENDING' || o.state === 'ASSIGNED') && (onAssign || onUnassign || onDecline)}
 						<div class="flex flex-wrap items-start gap-2 px-3 pb-2">
 							{#if o.state === 'PENDING' && onAssign}
-								<button
-									type="button"
-									class="min-h-11 w-full rounded bg-[var(--db-accent)] px-2 py-1.5 text-xs font-semibold text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:bg-track disabled:text-faint"
-									disabled={disabled || declining || !selectedCarId || tooBigOrder}
-									onclick={() => {
-										if (!tooBigOrder) onAssign(o.id);
-									}}
-									title={!selectedCarId
-										? 'Select a car first'
-										: tooBigOrder
-											? `${o.batchId ? 'This batch' : 'This order'} needs ${boxes} boxes; the selected car holds ${selectedCarCapacity}`
-											: o.batchId ? 'Assign the whole batch to the selected car' : 'Assign to the selected car'}
-								>
-									{!selectedCarId
-										? 'Pick a car first'
-										: tooBigOrder
-											? `Needs a ${boxes}-box vehicle`
-											: o.batchId ? 'Assign batch' : 'Assign'}
-								</button>
-								{#if tooBigOrder}
-									<p class="mt-1 text-[11px] text-faint">
-										The selected car holds {selectedCarCapacity} boxes. Buy a van or truck, or select a
-										larger vehicle.
-									</p>
+								{#if quoting}
+									{@const rows = candidates(o, boxes)}
+									{#if rows.length === 0}
+										<p class="w-full text-[11px] text-faint">No car in this city can take {boxes} box{boxes === 1 ? '' : 'es'}.</p>
+									{:else}
+										<div class="w-full" role="group" aria-label="Assign {o.itemName} to a car">
+											<p class="mb-1 text-[11px] text-faint">
+												Assign to · soonest arrival first
+												{#if autoRunLicensed}
+													<span class="block text-[var(--db-accent)]">The car will drive itself: pickup, then delivery.</span>
+												{/if}
+											</p>
+											<div class="flex flex-wrap gap-1">
+												{#each rows as row (row.car.id)}
+													<button
+														type="button"
+														class="min-h-11 rounded border px-2 py-1 text-left text-[11px] transition-colors disabled:cursor-not-allowed disabled:opacity-50 {row.selected ? 'border-[var(--db-accent)] bg-[var(--db-accent-wash)]' : 'border-edge hover:bg-surface-muted'}"
+														disabled={disabled || declining || !row.fits}
+														aria-pressed={row.selected}
+														title={row.fits
+															? `Assign ${o.itemName} to ${row.car.name}`
+															: `${row.car.name} holds ${row.car.capacity} boxes; this needs ${boxes}`}
+														onclick={() => { onSelectCar?.(row.car.id); onAssign(o.id, row.car.id); }}
+													>
+														<span class="flex items-center gap-1 font-semibold text-body">
+															<span class="rounded bg-ink px-1 text-[10px] text-white">{cars.findIndex((c) => c.id === row.car.id) + 1}</span>
+															{row.car.name}
+														</span>
+														<span class="mt-0.5 block text-faint">
+															{#if row.quote.eta === null}
+																no route
+															{:else}
+																in {Math.max(0, row.quote.eta - tick)} · {row.car.battery}⚡
+															{/if}
+															{#if !row.fits}
+																· too small
+															{/if}
+														</span>
+														{#if row.warning}
+															<span class="mt-0.5 block font-medium {row.warning.tone === 'danger' ? 'text-[var(--db-danger)]' : 'text-[var(--color-warn)]'}">{row.warning.text}</span>
+														{/if}
+													</button>
+												{/each}
+											</div>
+										</div>
+									{/if}
+								{:else}
+									<button
+										type="button"
+										class="min-h-11 w-full rounded bg-[var(--db-accent)] px-2 py-1.5 text-xs font-semibold text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:bg-track disabled:text-faint"
+										disabled={disabled || declining || !selectedCarId || tooBigOrder}
+										onclick={() => {
+											if (!tooBigOrder && selectedCarId) onAssign(o.id, selectedCarId);
+										}}
+										title={!selectedCarId
+											? 'Select a car first'
+											: tooBigOrder
+												? `${o.batchId ? 'This batch' : 'This order'} needs ${boxes} boxes; the selected car holds ${selectedCarCapacity}`
+												: o.batchId ? 'Assign the whole batch to the selected car' : 'Assign to the selected car'}
+									>
+										{!selectedCarId
+											? 'Pick a car first'
+											: tooBigOrder
+												? `Needs a ${boxes}-box vehicle`
+												: o.batchId ? 'Assign batch' : 'Assign'}
+									</button>
+									{#if tooBigOrder}
+										<p class="mt-1 text-[11px] text-faint">
+											The selected car holds {selectedCarCapacity} boxes. Buy a van or truck, or select a
+											larger vehicle.
+										</p>
+									{/if}
 								{/if}
 							{:else if o.state === 'ASSIGNED' && onUnassign}
 								<button
@@ -226,10 +359,14 @@
 {/snippet}
 <Panel
 	title="Orders"
-	summary="{open.length} open"
+	summary="{open.length} open{selectedCar ? ` · ${selectedCar.name}` : ''}"
 	bodyClass="max-h-72 overflow-y-auto"
 	bodyLabel="Orders"
 >
+	{#if selectedCar && quoting}<p class="border-b border-edge px-3 py-2 text-xs text-muted">
+		Selected: <span class="text-body">{selectedCar.name}</span>
+		<span class="text-faint">· {selectedCar.battery}⚡ · {selectedCar.cargo.length}/{selectedCar.capacity} boxes · at ({selectedCar.x},{selectedCar.y})</span>
+	</p>{/if}
 	<div class="space-y-2 border-b border-edge p-3">
 		<div class="flex flex-wrap gap-1" role="group" aria-label="Filter orders by kind">
 			{#each ['ALL', ...kinds] as kind (kind)}
@@ -289,7 +426,7 @@
 					{#each finished as o (o.id)}
 						<li class="flex items-center justify-between gap-2 px-3 py-1.5 text-xs {o.state === 'DECLINED' ? 'text-muted' : ''}">
 							<span class="text-faint">
-								{#if o.quantity > 1}{o.quantity}× {/if}{o.itemName} → {o.customerName}
+								{#if o.quantity > 1}{o.quantity}× {/if}{o.itemName} → {o.customer.name}
 								<span class="mt-1 inline-flex items-center gap-1 text-[var(--db-accent)]"><svg class="h-3 w-3" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d={kindIcon[o.kind] ?? kindIcon.STANDARD} /></svg>{o.kind.toLowerCase()}{o.batchId ? ` · batch ${o.batchId}` : ''}</span>
 								<span class="block">{o.district} · pays {Math.round(o.payMultiplier * 100)}%</span>
 							</span>
@@ -306,7 +443,7 @@
 {#if confirming && confirming.state === 'ASSIGNED' && onDecline}
 	<Modal title="Decline assigned order?" onclose={() => { if (!declining) confirmingId = null; }}>
 		<p class="text-sm text-muted">
-			Decline {confirming.itemName} for {confirming.customerName}? Its assigned car will no longer collect it.
+			Decline {confirming.itemName} for {confirming.customer.name}? Its assigned car will no longer collect it.
 			{#if confirming.batchId}This declines every member of batch {confirming.batchId} that has not been picked up, not just this drop.{/if}
 		</p>
 		{#if declineError}<p class="mt-2 text-sm text-[var(--db-danger)]" role="alert">{declineError}</p>{/if}

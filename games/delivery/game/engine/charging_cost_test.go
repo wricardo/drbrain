@@ -56,8 +56,8 @@ func paidChargerWorld(t *testing.T, rate, price, maxBattery int) *World {
 	return w
 }
 
-// TestDepotChargingIsFree pins the one exemption: a city default charger price
-// must never be charged at the depot, which is the free home base.
+// TestDepotChargingIsFree pins that a depot never borrows the standalone
+// charger price: with depot_price_per_tick unset it charges for nothing.
 func TestDepotChargingIsFree(t *testing.T) {
 	w := tinyWorld(t)
 	w.City.Charging.ChargerPricePerTick = 9

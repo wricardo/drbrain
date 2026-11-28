@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 )
 
@@ -120,8 +121,6 @@ type World struct {
 	disruptionCaps       disruptionCapState
 	// Licenses records one-time automation purchases.
 	Licenses          map[string]bool
-	Rules             []DispatchRule
-	NextRuleSeq       int
 	customerDistricts map[string]string
 	districtNames     []string
 	districtCustomers map[string][]string
@@ -159,15 +158,10 @@ type World struct {
 	// so a running world never reads back from the CityConfig.
 	tiers []TierConfig
 
-	// TierLog is the tiers applied so far, in order. It is SAVED (C3): whether
-	// a tier was bought or forced, and when, cannot be derived from the tick
-	// now that the player can pull tiers forward.
+	// TierLog is the tiers applied so far, in order. It is SAVED (C3): when a
+	// tier applied cannot be derived from the tick, because it depends on
+	// history (deliveries, reputation) as well as the clock.
 	TierLog []TierApplied
-
-	// tierEligibleSince is the tick the next tier first became eligible, or -1.
-	// It is the council's clock. Eligibility depends on history (deliveries,
-	// reputation), so it is saved rather than re-derived.
-	tierEligibleSince int64
 
 	// unlocked is the mechanics unlocked by applied tiers; derived from the
 	// tier log on import.
@@ -226,8 +220,6 @@ const (
 	EventTransfer            = "order_transferred"
 	EventDeclined            = "order_declined"
 	EventTier                = "tier_applied"
-	EventTierForced          = "tier_forced"
-	EventTierWarning         = "tier_warning"
 	EventRunOver             = "run_over"
 	EventCustomerChurned     = "customer_churned"
 	EventCustomerReturned    = "customer_returned"
@@ -237,7 +229,6 @@ const (
 	EventBankruptcyWarning   = "bankruptcy_warning"
 	EventAutopilotStuck      = "autopilot_stuck"
 	EventLicenseBought       = "license_bought"
-	EventDispatcherRule      = "dispatcher_rule_changed"
 	EventBuiltInfrastructure = "infrastructure_built"
 	EventContractAccepted    = "contract_accepted"
 	EventContractSettled     = "contract_settled"
@@ -276,6 +267,9 @@ func NewWorldSeeded(city *City, cfg *CityConfig, seed uint64) (*World, error) {
 	if err := cfg.validateRewardCoverage(); err != nil {
 		return nil, err
 	}
+	if err := cfg.validatePlayability(); err != nil {
+		return nil, err
+	}
 	return newWorld(city, cfg, seed, true)
 }
 
@@ -296,23 +290,22 @@ func NewWorldRestore(city *City, cfg *CityConfig, seed uint64) (*World, error) {
 
 func newWorld(city *City, cfg *CityConfig, seed uint64, validateSchedule bool) (*World, error) {
 	w := &World{
-		City:              city,
-		Mode:              ModeStandard,
-		carClasses:        make(map[string]CarClassConfig, len(cfg.CarClasses)),
-		Ledger:            newStartLedger(cfg),
-		startMoney:        cfg.StartMoney,
-		Seed:              seed,
-		ordersCfg:         cfg.Orders,
-		pressureCfg:       cfg.Pressure,
-		fleet:             *cfg.Fleet,
-		ticksPerMonth:     int64(cfg.TicksPerMonth),
-		maxEvents:         cfg.MaxEvents,
-		maxReputation:     cfg.MaxReputation,
-		autosaveTicks:     int64(cfg.AutosaveTicks),
-		tiers:             append([]TierConfig(nil), cfg.Tiers...),
-		buyableClasses:    map[string]bool{},
-		unlocked:          map[Mechanic]bool{},
-		tierEligibleSince: -1,
+		City:           city,
+		Mode:           ModeStandard,
+		carClasses:     make(map[string]CarClassConfig, len(cfg.CarClasses)),
+		Ledger:         newStartLedger(cfg),
+		startMoney:     cfg.StartMoney,
+		Seed:           seed,
+		ordersCfg:      cfg.Orders,
+		pressureCfg:    cfg.Pressure,
+		fleet:          *cfg.Fleet,
+		ticksPerMonth:  int64(cfg.TicksPerMonth),
+		maxEvents:      cfg.MaxEvents,
+		maxReputation:  cfg.MaxReputation,
+		autosaveTicks:  int64(cfg.AutosaveTicks),
+		tiers:          append([]TierConfig(nil), cfg.Tiers...),
+		buyableClasses: map[string]bool{},
+		unlocked:       map[Mechanic]bool{},
 	}
 	for name, class := range cfg.CarClasses {
 		class.RestrictedTerrain = append([]string(nil), class.RestrictedTerrain...)
@@ -372,7 +365,6 @@ func newWorld(city *City, cfg *CityConfig, seed uint64, validateSchedule bool) (
 		}
 	}
 	w.Licenses = map[string]bool{}
-	w.NextRuleSeq = 1
 	w.orderKindsCfg = make(map[OrderKind]OrderKindConfig, len(cfg.OrderKinds))
 	for kind, rule := range cfg.OrderKinds {
 		if rule.SizeByP != nil {
@@ -415,10 +407,8 @@ func newWorld(city *City, cfg *CityConfig, seed uint64, validateSchedule bool) (
 	}
 	// Tier 0 is the free starting rung: it applies at tick 0, before anyone
 	// can act, and is part of the log like every other tier.
-	if len(w.tiers) > 0 {
-		if err := w.applyTier(0, tierApplyOpts{quiet: true}); err != nil {
-			return nil, err
-		}
+	if err := w.applyTier(0, tierApplyOpts{quiet: true}); err != nil {
+		return nil, err
 	}
 	w.rebuildCustomerDistricts()
 	w.Ledger.Reputation = w.maxReputation * w.reputationSettings().InitialRate
@@ -495,18 +485,28 @@ func (w *World) Car(id string) (*Car, bool) {
 // in every save while still allowing a full cross-map route.
 const MaxQueuedMoves = 64
 
-// QueueMove appends one step to a car's movement queue. This is the manual
-// driving command: it does not move the car, it schedules exactly one step per
-// queued command. Queued steps execute one per tick in order, so a client can
-// preload a route and then advance the clock, which is what lets an agent drive
-// at 2x/4x without missing a tick to a round trip.
-//
-// Queueing is deliberately not an error when the move would be illegal; the
-// rejection happens at tick time so the player sees the world's answer (and
-// so a wall does not silently swallow a command before the tick it applies
-// to). The two early exits are caller bugs or contract limits: an unknown car
-// or direction, and a full queue.
+// QueueMove appends one step to a car's movement queue. One-direction form of
+// QueueMoves, kept because a single step is the common case in bots and tests.
 func (w *World) QueueMove(carID string, dir Direction) error {
+	return w.QueueMoves(carID, []Direction{dir})
+}
+
+// QueueMoves appends a whole route to a car's movement queue. This is the
+// manual driving command: it does not move the car, it schedules one step per
+// queued direction. Queued steps execute one per tick in order, so a client can
+// preload a route and then advance the clock, which is what lets an agent drive
+// at 2x/4x without missing a tick to a round trip — and, because the route
+// lands in one call, without a round trip (or a batch of aliased mutations) per
+// tile.
+//
+// Queueing is all-or-nothing: a route that would overflow the cap queues
+// nothing, so a rejected batch can never leave half a plan behind. It is
+// deliberately not an error when a step would be illegal; that rejection
+// happens at tick time so the player sees the world's answer (and so a wall
+// does not silently swallow a command before the tick it applies to). The
+// early exits are caller bugs or contract limits: an unknown car or direction,
+// an empty route, and a route that does not fit the queue.
+func (w *World) QueueMoves(carID string, dirs []Direction) error {
 	if err := w.guard(); err != nil {
 		return err
 	}
@@ -514,20 +514,33 @@ func (w *World) QueueMove(carID string, dir Direction) error {
 	if !ok {
 		return fmt.Errorf("%w %q", ErrNoCar, carID)
 	}
-	if !dir.Valid() {
-		return fmt.Errorf("bad direction %q", dir)
+	if len(dirs) == 0 {
+		return fmt.Errorf("no directions to queue")
+	}
+	for _, dir := range dirs {
+		if !dir.Valid() {
+			return fmt.Errorf("bad direction %q", dir)
+		}
+	}
+	// Automation plans its own steps, so a manual command replaces them rather
+	// than competing for the same cap. Count what would be queued after that.
+	pending := car.pendingMoveCount()
+	if car.AutoRun || len(car.Stops) > 0 {
+		pending = 0
+	}
+	if total := pending + len(dirs); total > MaxQueuedMoves {
+		return fmt.Errorf("%w: %d steps would be queued, cap %d", ErrMoveQueueFull, total, MaxQueuedMoves)
 	}
 	if car.AutoRun || len(car.Stops) > 0 {
 		cancelAutomation(car)
 	}
-	if car.pendingMoveCount() >= MaxQueuedMoves {
-		return fmt.Errorf("%w: %d steps already queued", ErrMoveQueueFull, MaxQueuedMoves)
+	for _, dir := range dirs {
+		if car.QueuedMove == "" {
+			car.QueuedMove = dir
+			continue
+		}
+		car.MoveQueue = append(car.MoveQueue, dir)
 	}
-	if car.QueuedMove == "" {
-		car.QueuedMove = dir
-		return nil
-	}
-	car.MoveQueue = append(car.MoveQueue, dir)
 	return nil
 }
 
@@ -575,7 +588,8 @@ func (w *World) Advance() []Event {
 	// event.
 	w.currentTickEvents = w.currentTickEvents[:0]
 	// 1. Automation proposes moves before the shared movement resolver.
-	w.stepDispatcher()
+	// Order assignment is always the client's decision; auto-run only drives
+	// whatever is already assigned to the car.
 	w.stepAutopilot()
 
 	// 2. Moves. Sorting by id (not slice order) makes the result independent
@@ -620,8 +634,9 @@ func (w *World) Advance() []Event {
 		w.chargeCar(car, charged)
 	}
 
-	// 5. Council progression precedes spawning.
-	w.stepCouncil()
+	// 5. Tier progression precedes spawning: a tier that applies this tick
+	// changes the city before new orders are raised in it.
+	w.stepTiers()
 
 	// 6. Spawn due orders.
 	w.spawnOrders()
@@ -806,8 +821,14 @@ func (w *World) resolveMoves(plans []plannedMove) []*Car {
 		return n
 	}
 
+	// Contested empty tiles go to the car that has been refused longest, then to
+	// the lower id. Plain id order let a car that had just stepped aside to free
+	// a tile walk straight back into it ahead of the car that was waiting for it.
+	// Only the order of the fixpoint changes; the commit pass below still reports
+	// in car id order.
 	decided := make(map[string]bool, len(plans))
-	pending := plans
+	pending := slices.Clone(plans)
+	slices.SortStableFunc(pending, func(a, b plannedMove) int { return b.car.StuckTicks - a.car.StuckTicks })
 	for len(pending) > 0 {
 		var still []plannedMove
 		for _, mv := range pending {
@@ -832,6 +853,7 @@ func (w *World) resolveMoves(plans []plannedMove) []*Car {
 		if !decided[mv.car.ID] {
 			w.blocked(mv.car, RejectOccupied,
 				fmt.Sprintf("%s cannot go %s: another car is already there", mv.car.Name, mv.dir))
+			mv.car.noteStandoff(mv.next)
 			continue
 		}
 
@@ -840,6 +862,7 @@ func (w *World) resolveMoves(plans []plannedMove) []*Car {
 		car.StepsTaken++
 		car.LastReject = RejectNone
 		car.rejectAnnounced = ""
+		car.clearStandoff()
 
 		if car.Battery <= 0 && !w.City.ChargingAt(car.Pos) {
 			w.emit(EventStranded, car, fmt.Sprintf("%s is out of battery at %s", car.Name, car.Pos))
@@ -912,10 +935,11 @@ func (w *World) blockReason(p Position, t CellType) string {
 // chargeCar tops a car up by the tile's charge rate when it sits on a charging
 // tile, subject to the tile's simultaneous-charging limit.
 //
-// Depot charging is free; a standalone charger accrues a bill on the car and
-// writes it to the checking account once, when the car fills or leaves the
-// bay. A ledger row per tick would bury deliveries under a dozen identical
-// lines for one top-up.
+// Every charging tile bills by the energy it delivers: a depot at
+// charging.depot_price_per_tick (zero keeps it free), a standalone charger at
+// its own price. The bill accrues on the car and is written to the checking
+// account once, when the car fills or leaves the bay. A ledger row per tick
+// would bury deliveries under a dozen identical lines for one top-up.
 //
 // charged counts, per position, how many cars have already taken a charge this
 // tick. The caller iterates cars in id order, which is what makes the answer
@@ -1023,26 +1047,57 @@ func (w *World) chargeRate(p Position) int {
 	return 0
 }
 
-// chargePrice is the dollars charged for one full tick on p. Depots and
-// non-charging tiles are free; a standalone charger uses its own price or the
-// city default.
+// chargePrice is the dollars charged for one full tick on p. A depot uses the
+// city's depot price; a standalone charger uses its own price or the city
+// default. Non-charging tiles are free.
 func (w *World) chargePrice(p Position) int {
 	t, ok := w.City.At(p)
-	if !ok || t != ChargerTile {
+	if !ok {
 		return 0
 	}
-	if ch, ok := w.City.ChargerAt(p); ok {
-		return ch.PricePerTick
+	switch t {
+	case DepotTile:
+		return w.City.Charging.DepotPricePerTick
+	case ChargerTile:
+		if ch, ok := w.City.ChargerAt(p); ok {
+			return ch.PricePerTick
+		}
+		return w.City.Charging.ChargerPricePerTick
 	}
-	return w.City.Charging.ChargerPricePerTick
+	return 0
 }
 
-// chargeSource names the paid charger in the ledger memo.
+// chargeSource names the paid depot or charger in the ledger memo.
 func (w *World) chargeSource(p Position) string {
+	for _, d := range w.City.Depots {
+		if d.Pos == p && d.ID != "" {
+			return d.ID
+		}
+	}
 	if ch, ok := w.City.ChargerAt(p); ok && ch.ID != "" {
 		return ch.ID
 	}
 	return "charger"
+}
+
+// unitPrice is the dollars one battery unit costs at p: the tick price spread
+// over the tick's rate. Zero for free or non-charging tiles.
+func (w *World) unitPrice(p Position) float64 {
+	price, rate := w.chargePrice(p), w.chargeRate(p)
+	if price <= 0 || rate <= 0 {
+		return 0
+	}
+	return float64(price) / float64(rate)
+}
+
+// refillCost is what charging `units` at p bills: whole ticks at the tick
+// price and the final partial tick by energy, exactly as chargeCar accrues it.
+func (w *World) refillCost(p Position, units int) int {
+	price, rate := w.chargePrice(p), w.chargeRate(p)
+	if price <= 0 || rate <= 0 || units <= 0 {
+		return 0
+	}
+	return units/rate*price + chargeCost(price, rate, units%rate)
 }
 
 // BuyCar purchases a car of the named class at the named depot, spending its

@@ -207,3 +207,54 @@ export const RESET_MUTATION = `
     }
   }
 `;
+
+/**
+ * One progress series per requested session. Every metric is requested in the
+ * same document: three aliases over one query, exactly like the per-metric
+ * fields on delivery's analytics reader.
+ */
+export const PROGRESS_QUERY = `
+  query Progress($ids: [ID!], $fromMove: Int, $toMove: Int, $maxPoints: Int) {
+    tesla {
+      totalMoves: progressHistory(metric: TOTAL_MOVES, ids: $ids, fromMove: $fromMove, toMove: $toMove, maxPoints: $maxPoints) {
+        sessionId
+        points { move value }
+      }
+      resets: progressHistory(metric: RESETS, ids: $ids, fromMove: $fromMove, toMove: $toMove, maxPoints: $maxPoints) {
+        sessionId
+        points { move value }
+      }
+      parksSinceReset: progressHistory(metric: PARKS_SINCE_RESET, ids: $ids, fromMove: $fromMove, toMove: $toMove, maxPoints: $maxPoints) {
+        sessionId
+        points { move value }
+      }
+      movesSinceReset: progressHistory(metric: MOVES_SINCE_RESET, ids: $ids, fromMove: $fromMove, toMove: $toMove, maxPoints: $maxPoints) {
+        sessionId
+        points { move value }
+      }
+    }
+  }
+`;
+
+/** Sessions for the analytics picker: the same rows the lobby lists. */
+export const ANALYTICS_SESSIONS_QUERY = `
+  query AnalyticsSessions {
+    tesla {
+      sessions(sort: ACTION, order: DESC, limit: 100) {
+        sessions {
+          id
+          displayName
+          mapName
+          lastActionAt
+          gameState {
+            totalMoves
+            resetCount
+            score
+            victory
+            gameOver
+          }
+        }
+      }
+    }
+  }
+`;

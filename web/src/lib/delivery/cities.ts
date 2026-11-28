@@ -135,7 +135,7 @@ export function starterCityConfig(name = 'New city'): Record<string, unknown> {
 		infrastructure: {
 			enabled: false,
 			prices: { charger: 150, road_ground: 30, road_demolish: 150, bridge: 250, depot: 1200, charging_hub: 400 },
-			limits: { chargers: 6, hub_levels: 3 }
+			limits: { hub_levels: 3 }
 		},
 		tiers: []
 	};
@@ -198,7 +198,8 @@ export function cityConfigFromView(view: CityView): Record<string, unknown> {
 		charging: {
 			depot_rate: view.charging.depotRate,
 			charger_rate: view.charging.chargerRate,
-			charger_price_per_tick: view.charging.chargerPricePerTick
+			charger_price_per_tick: view.charging.chargerPricePerTick,
+			depot_price_per_tick: view.charging.depotPricePerTick
 		},
 		tiers: []
 	};

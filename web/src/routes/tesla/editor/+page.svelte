@@ -332,23 +332,27 @@
 		try {
 			const CREATE_MAP = gql`
 				mutation CreateMap($name: String!, $map: Tesla_GameMapInput!) {
-					createMap(name: $name, map: $map) {
-						name
-						editKey
-						builtin
-						status
-						ownedByMe
+					tesla {
+						createMap(name: $name, map: $map) {
+							name
+							editKey
+							builtin
+							status
+							ownedByMe
+						}
 					}
 				}
 			`;
 
 			const UPDATE_MAP = gql`
 				mutation UpdateMap($name: String!, $patch: Tesla_GameMapPatchInput!, $editKey: String) {
-					updateMap(name: $name, patch: $patch, editKey: $editKey) {
-						name
-						builtin
-						status
-						ownedByMe
+					tesla {
+						updateMap(name: $name, patch: $patch, editKey: $editKey) {
+							name
+							builtin
+							status
+							ownedByMe
+						}
 					}
 				}
 			`;
@@ -508,11 +512,13 @@
 		try {
 			const VALIDATE_MAP = gql`
 				mutation ValidateMap($map: Tesla_GameMapInput!) {
-					validateMap(map: $map) {
-						valid
-						winnable
-						message
-						error
+					tesla {
+						validateMap(map: $map) {
+							valid
+							winnable
+							message
+							error
+						}
 					}
 				}
 			`;

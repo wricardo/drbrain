@@ -93,6 +93,14 @@ func NewManager(catalog CityCatalog, pool *pgxpool.Pool) (*Manager, error) {
 // displayName, when non-blank, names the save before its first persist so a
 // client never has to follow creation with a rename.
 func (m *Manager) Create(id string, seed uint64, accountID, cityID string, mode engine.Mode, displayName string) (*Session, string, error) {
+	return m.CreateWithLabel(id, engine.SeedText(seed), accountID, cityID, mode, displayName)
+}
+
+// CreateWithLabel is the real entry point: seedLabel is the player's seed
+// exactly as supplied — "7", "euaeuaeu", anything — and it is what a snapshot
+// returns so the run replays verbatim. The uint64 the engine derives from it is
+// computed here, once.
+func (m *Manager) CreateWithLabel(id, seedLabel, accountID, cityID string, mode engine.Mode, displayName string) (*Session, string, error) {
 	if !mode.Valid() {
 		return nil, "", fmt.Errorf("%w: unknown mode %q", ErrBadMode, mode)
 	}
@@ -131,7 +139,7 @@ func (m *Manager) Create(id string, seed uint64, accountID, cityID string, mode 
 	if err != nil {
 		return nil, "", err
 	}
-	s, err := newWithStore(id, city, cfg, cityID, seed, m.store, accountID, hash, m.snapshots)
+	s, err := newWithSeedLabel(id, city, cfg, cityID, seedLabel, engine.SeedFromLabel(seedLabel), m.store, accountID, hash, m.snapshots)
 	if err != nil {
 		return nil, "", err
 	}
@@ -264,6 +272,13 @@ func (m *Manager) load(id string) (*Session, error) {
 	s.history = m.history
 	s.CreatedAt = p.CreatedAt
 	s.displayName = p.DisplayName
+	// Saves written before seed labels existed carry only the numeric world
+	// seed; its decimal form is the label that reproduces it exactly.
+	s.seedLabel = p.SeedLabel
+	if s.seedLabel == "" {
+		s.seedLabel = engine.SeedText(p.World.Seed)
+	}
+	s.seq = p.Seq
 	if err := s.world.ImportState(p.World); err != nil {
 		return nil, fmt.Errorf("restore session %s: %w", id, err)
 	}
@@ -362,24 +377,6 @@ func (m *Manager) resolvedCityID(p persisted) string {
 		return base
 	}
 	return m.catalog.DefaultID()
-}
-
-// LiveSummaries describes only the sessions held in memory and never touches
-// the store. It exists for metrics scrapes: List is right for a save picker but
-// would read every stored payload, turning one scrape into a PostgreSQL scan.
-func (m *Manager) LiveSummaries() []Summary {
-	m.mu.RLock()
-	live := make([]*Session, 0, len(m.sessions))
-	for _, s := range m.sessions {
-		live = append(live, s)
-	}
-	m.mu.RUnlock()
-
-	out := make([]Summary, 0, len(live))
-	for _, s := range live {
-		out = append(out, s.Summary())
-	}
-	return out
 }
 
 // SessionSort selects the order List returns rows in.
@@ -601,6 +598,8 @@ func (m *Manager) summaryFromMeta(meta sessionstore.Meta, loaded bool) Summary {
 		sum.Money = meta.Counters.Money
 		sum.Reputation = meta.Counters.Reputation
 		sum.Deliveries = meta.Counters.Deliveries
+		sum.Tier = meta.Counters.Tier
+		sum.CarCount = meta.Counters.Cars
 	}
 	return sum
 }
@@ -627,6 +626,14 @@ func (m *Manager) summaryFromDisk(id string) (Summary, error) {
 		sum.Reputation = p.World.Ledger.Reputation
 		sum.Deliveries = p.World.Ledger.Deliveries
 	}
+	// A save written before these counters existed has no tier field and no
+	// ledger-derived fleet size, so replay the same zero-safe reads the world
+	// uses rather than inventing a value.
+	sum.Tier = p.Tier
+	if sum.Tier == 0 && len(p.World.TierLog) > 0 {
+		sum.Tier = len(p.World.TierLog) - 1
+	}
+	sum.CarCount = len(p.World.Cars)
 	sum.Tick = p.World.Tick
 	return sum, nil
 }
@@ -834,7 +841,10 @@ type Summary struct {
 	Money      int       `json:"money"`
 	Reputation float64   `json:"reputation"`
 	Deliveries int       `json:"deliveries"`
-	Loaded     bool      `json:"loaded"`
+	// Tier is the last applied tier index; CarCount is the fleet size.
+	Tier     int  `json:"tier"`
+	CarCount int  `json:"car_count"`
+	Loaded   bool `json:"loaded"`
 	// Mode is the run mode and RunOver is true once the run has ended.
 	Mode    engine.Mode `json:"mode"`
 	RunOver bool        `json:"run_over"`

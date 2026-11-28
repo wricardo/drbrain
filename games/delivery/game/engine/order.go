@@ -221,46 +221,16 @@ func (w *World) AssignOrder(orderID, carID string) error {
 	if err := w.guard(); err != nil {
 		return err
 	}
-	o, ok := w.Order(orderID)
-	if !ok {
-		return fmt.Errorf("%w %q", ErrNoOrder, orderID)
+	o, car, err := w.orderAndCar(orderID, carID)
+	if err != nil {
+		return err
 	}
-	car, ok := w.Car(carID)
-	if !ok {
-		return fmt.Errorf("%w %q", ErrNoCar, carID)
+	if err := w.checkAssign(o, car); err != nil {
+		return err
 	}
 	if o.BatchID != "" {
-		return w.assignBatch(o, car)
-	}
-	switch o.State {
-	case OrderDone, OrderExpired, OrderDeclined, OrderSpoiled:
-		return fmt.Errorf("order %q is already %s", orderID, o.State)
-	case OrderPickedUp:
-		return fmt.Errorf("order %q is already in %s", orderID, o.AssignedCar)
-	}
-	// Deadline, not just state: expireOrders runs inside Advance, so between
-	// ticks there is a one-tick window where Expired(now) is true while the
-	// state is still PENDING. Assigning there would extend the deadline below
-	// and hand the player a fresh window for an order they already missed.
-	if o.Expired(w.Tick) {
-		return fmt.Errorf("order %q has passed its deadline", orderID)
-	}
-	// An order belongs to one car at a time; reassigning back to PENDING is
-	// done with UnassignOrder.
-	if o.State == OrderAssigned && o.AssignedCar != carID {
-		return fmt.Errorf("order %q is assigned to %s", orderID, o.AssignedCar)
-	}
-	// Capacity is reserved by assignment: boxes promised to orders already
-	// assigned to this car but not yet collected count against the hold, so a
-	// player cannot stack more work on a car than it could ever pick up and
-	// only find out at the kitchen. Re-assigning the same order to the same
-	// car is a no-op that must still succeed, hence the skip.
-	rules := rulesForKind(o.EffectiveKind())
-	if rules == nil {
-		return fmt.Errorf("unsupported order kind %q", o.EffectiveKind())
-	}
-	if err := rules.canAssign(w, o, car); err != nil {
-		return err
+		w.assignBatch(o, car)
+		return nil
 	}
 	o.AssignedCar = carID
 	o.State = OrderAssigned
@@ -282,8 +252,77 @@ func (w *World) AssignOrder(orderID, carID string) error {
 			o.DeadlineQuoted = true
 		}
 	}
+	// Assignment turns on auto-run, so "assign" and "go collect it" are one
+	// action instead of two mutations that callers forget to pair.
+	//
+	// Only when the car does not already have it: `SetAutoRun` cancels the
+	// automation first, which would throw away a plan the car is mid-way
+	// through. Assigning the same order twice, or adding a second order to a
+	// busy auto-run car, must not interrupt the drive.
+	//
+	// Gated exactly like SetAutoRun, so a session without the licence keeps the
+	// manual behaviour it had: ErrLocked here is silence, not an error, because
+	// the assignment itself succeeded.
+	if !car.AutoRun && w.autoRunAvailable() {
+		car.AutoRun = true
+		w.replanAutoRun(car)
+	}
 	return nil
 }
+
+func (w *World) orderAndCar(orderID, carID string) (*Order, *Car, error) {
+	o, ok := w.Order(orderID)
+	if !ok {
+		return nil, nil, fmt.Errorf("%w %q", ErrNoOrder, orderID)
+	}
+	car, ok := w.Car(carID)
+	if !ok {
+		return nil, nil, fmt.Errorf("%w %q", ErrNoCar, carID)
+	}
+	return o, car, nil
+}
+
+// checkAssign is every refusal AssignOrder can give, without changing
+// anything. AssignQuote uses it too, so a quote cannot call an assignment
+// valid that the assignment would refuse.
+func (w *World) checkAssign(o *Order, car *Car) error {
+	if o.BatchID != "" {
+		return w.checkBatchAssign(o, car)
+	}
+	switch o.State {
+	case OrderDone, OrderExpired, OrderDeclined, OrderSpoiled:
+		return fmt.Errorf("order %q is already %s", o.ID, o.State)
+	case OrderPickedUp:
+		return fmt.Errorf("order %q is already in %s", o.ID, o.AssignedCar)
+	}
+	// Deadline, not just state: expireOrders runs inside Advance, so between
+	// ticks there is a one-tick window where Expired(now) is true while the
+	// state is still PENDING. Assigning there would extend the deadline below
+	// and hand the player a fresh window for an order they already missed.
+	if o.Expired(w.Tick) {
+		return fmt.Errorf("order %q has passed its deadline", o.ID)
+	}
+	// An order belongs to one car at a time; reassigning back to PENDING is
+	// done with UnassignOrder.
+	if o.State == OrderAssigned && o.AssignedCar != car.ID {
+		return fmt.Errorf("order %q is assigned to %s", o.ID, o.AssignedCar)
+	}
+	// Capacity is reserved by assignment: boxes promised to orders already
+	// assigned to this car but not yet collected count against the hold, so a
+	// player cannot stack more work on a car than it could ever pick up and
+	// only find out at the kitchen. Re-assigning the same order to the same
+	// car is a no-op that must still succeed, hence the skip.
+	rules := rulesForKind(o.EffectiveKind())
+	if rules == nil {
+		return fmt.Errorf("unsupported order kind %q", o.EffectiveKind())
+	}
+	return rules.canAssign(w, o, car)
+}
+
+// autoRunAvailable reports whether the autopilot is unlocked and licensed.
+// It is the guard shared by SetAutoRun and the implicit enable done on
+// assignment, so the two can never disagree about when driving is allowed.
+func (w *World) autoRunAvailable() bool { return w.hasLicense(LicenseAutopilot) }
 
 // AssignmentDeadline quotes the first commitment without changing the order.
 // Planners use the same preparation and kind rules as the eventual assignment.
@@ -445,10 +484,7 @@ func (w *World) settleOrder(car *Car, o *Order, cu Customer) {
 		o.Late = true
 		kind = CashLateDelivery
 	}
-	pay = int(math.Round(float64(pay) * w.DistrictPayMultiplier(o.CustomerID)))
-	if w.exclusiveKitchen(o.KitchenID) {
-		pay = int(math.Round(float64(pay) * 1.2))
-	}
+	pay = w.adjustPay(o, pay)
 	// Tips use the relationship before this delivery's outcome, not the bonus
 	// satisfaction it earns. A first delivery at Start cannot tip itself.
 	tip := 0

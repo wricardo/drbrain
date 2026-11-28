@@ -26,14 +26,63 @@ import (
 // is 32-bit by spec. The int(...) conversions below are therefore the correct
 // mapping, not an oversight. A session would need ~2 billion ticks to overflow,
 // which at 300ms/tick is over 19 years of continuous play.
+//
+// Snapshot.seq is narrowed the same way for the same reason: it counts state
+// changes, not ticks, and two billion of them is far past any real session.
 
 // snapshotFrom converts a full session snapshot.
-func disruptionFrom(d engine.Disruption) *model.Disruption {
+//
+// Every kitchen a disruption or contract names is looked up in the same shared
+// index the orders use, so a strike overlay or an exclusive-kitchen offer can be
+// drawn and labelled from one object instead of a bare id.
+func disruptionFrom(d engine.Disruption, kitchens map[string]*model.PointView) *model.Disruption {
 	tiles := make([]*model.Position, 0, len(d.Tiles))
 	for _, p := range d.Tiles {
 		tiles = append(tiles, &model.Position{X: p.X, Y: p.Y})
 	}
-	return &model.Disruption{ID: d.ID, Kind: string(d.Kind), AnnounceTick: int(d.AnnounceTick), StartTick: int(d.StartTick), EndTick: int(d.EndTick), Tiles: tiles, District: d.District, KitchenID: d.KitchenID}
+	return &model.Disruption{
+		ID: d.ID, Kind: string(d.Kind), AnnounceTick: int(d.AnnounceTick),
+		StartTick: int(d.StartTick), EndTick: int(d.EndTick), Tiles: tiles,
+		District: d.District, KitchenID: d.KitchenID,
+		Kitchen: kitchenAt(kitchens, d.KitchenID),
+	}
+}
+
+// contractOfferFrom converts one offer from the contract market.
+func contractOfferFrom(c engine.ContractOffer, kitchens map[string]*model.PointView) *model.ContractOffer {
+	return &model.ContractOffer{
+		ID: c.ID, Kind: string(c.Kind), Month: c.Month,
+		StartTick: int(c.StartTick), EndTick: int(c.EndTick),
+		OfferUntilTick: int(c.OfferUntilTick), District: c.District,
+		KitchenID: c.KitchenID, Kitchen: kitchenAt(kitchens, c.KitchenID),
+		Target: c.Target, MinOnTimeRate: c.MinOnTimeRate,
+		Bonus: c.Bonus, Penalty: c.Penalty, PenaltyEach: c.PenaltyEach,
+	}
+}
+
+// contractFrom converts one accepted or settled contract.
+func contractFrom(c engine.Contract, kitchens map[string]*model.PointView) *model.Contract {
+	return &model.Contract{
+		ID: c.ID, Kind: string(c.Kind), Month: c.Month,
+		StartTick: int(c.StartTick), EndTick: int(c.EndTick),
+		OfferUntilTick: int(c.OfferUntilTick), District: c.District,
+		KitchenID: c.KitchenID, Kitchen: kitchenAt(kitchens, c.KitchenID),
+		Target: c.Target, MinOnTimeRate: c.MinOnTimeRate,
+		Bonus: c.Bonus, Penalty: c.Penalty, PenaltyEach: c.PenaltyEach,
+		AcceptedTick: int(c.AcceptedTick), Delivered: c.Delivered,
+		OnTime: c.OnTime, Outcomes: c.Outcomes, Failures: c.Failures,
+		Settled: c.Settled, Succeeded: c.Succeeded, SettledTick: int(c.SettledTick),
+	}
+}
+
+// kitchenAt returns the shared site for a kitchen id, or nil when the id names
+// no kitchen in the snapshot — which is exactly the "does not target a kitchen"
+// case a disruption and a contract both need to express as null.
+func kitchenAt(kitchens map[string]*model.PointView, id string) *model.PointView {
+	if id == "" {
+		return nil
+	}
+	return kitchens[id]
 }
 
 func snapshotFrom(s session.Snapshot) *model.Snapshot {
@@ -44,6 +93,7 @@ func snapshotFrom(s session.Snapshot) *model.Snapshot {
 		Seed:                s.Seed,
 		StartingMoney:       s.StartingMoney,
 		Tick:                int(s.Tick),
+		Seq:                 int(s.Seq),
 		Speed:               s.Speed,
 		Paused:              s.Paused,
 		TickMs:              s.TickMS,
@@ -58,7 +108,7 @@ func snapshotFrom(s session.Snapshot) *model.Snapshot {
 		InterestDueEstimate: s.InterestDueEstimate,
 		BankruptcyRisk:      s.BankruptcyRisk,
 		Licenses:            make([]model.License, 0, len(s.Licenses)),
-		Rules:               make([]*model.DispatchRule, 0, len(s.Rules)),
+		LicenseOffers:       licenseOffersFrom(s.LicenseOffers),
 		OpenOrders:          make([]*model.OrderView, 0, len(s.Orders)),
 		EventCapacity:       s.EventCapacity,
 		City:                cityFrom(s.City),
@@ -77,20 +127,6 @@ func snapshotFrom(s session.Snapshot) *model.Snapshot {
 	}
 	for _, license := range s.Licenses {
 		out.Licenses = append(out.Licenses, model.License(strings.ToUpper(license)))
-	}
-	for _, rule := range s.Rules {
-		view := &model.DispatchRule{
-			ID: rule.ID, Priority: rule.Priority, Enabled: rule.Enabled,
-			Kinds:     make([]model.OrderKind, 0, len(rule.Kinds)),
-			Districts: nonNil(rule.Districts), Classes: nonNil(rule.Classes),
-			MaxBoxes: rule.MaxBoxes, MinPay: rule.MinPay,
-			Pick: model.DispatchPick(strings.ToUpper(rule.Pick)), AutoDecline: rule.AutoDecline,
-			AssignedThisMonth: rule.AssignedThisMonth, DeclinedThisMonth: rule.DeclinedThisMonth,
-		}
-		for _, kind := range rule.Kinds {
-			view.Kinds = append(view.Kinds, model.OrderKind(strings.ToUpper(kind)))
-		}
-		out.Rules = append(out.Rules, view)
 	}
 	for _, d := range s.Districts {
 		out.Districts = append(out.Districts, &model.DistrictView{
@@ -114,7 +150,7 @@ func snapshotFrom(s session.Snapshot) *model.Snapshot {
 		}
 		for _, c := range e.CarCosts {
 			out.Economy.CarCosts = append(out.Economy.CarCosts, &model.CarCostView{
-				CarID: c.CarID, WagePerDay: c.WagePerDay, MaintenancePerDay: c.MaintenancePerDay,
+				CarID: c.CarID, Name: c.Name, WagePerDay: c.WagePerDay, MaintenancePerDay: c.MaintenancePerDay,
 				Odometer: c.Odometer, SaleValue: c.SaleValue,
 			})
 		}
@@ -122,12 +158,38 @@ func snapshotFrom(s session.Snapshot) *model.Snapshot {
 	for _, c := range s.Cars {
 		out.Cars = append(out.Cars, carFrom(c))
 	}
+	customers := customerSites(s)
+	kitchens := kitchenSites(s)
+	// cars/id and byID link the three passes: orders need the fleet to bind
+	// `car`, and each car's `cargoOrders` needs the order rows, so the fleet is
+	// converted first and the cargo list is filled after the orders exist.
+	cars := make(map[string]*model.CarView, len(out.Cars))
+	for _, c := range out.Cars {
+		cars[c.ID] = c
+	}
+	byID := make(map[string]*model.OrderView, len(s.Orders))
 	for _, o := range s.Orders {
-		view := orderFrom(o)
+		view := bindCustomer(bindKitchen(orderFrom(o), o, kitchens), o, customers)
+		if o.AssignedCar != "" {
+			view.SetCar(cars[o.AssignedCar])
+		}
 		out.Orders = append(out.Orders, view)
+		byID[o.ID] = view
 		if !engine.OrderState(o.State).Terminal() {
 			out.OpenOrders = append(out.OpenOrders, view)
 		}
+	}
+	for _, c := range out.Cars {
+		if len(c.Cargo) == 0 {
+			continue
+		}
+		held := make([]*model.OrderView, 0, len(c.Cargo))
+		for _, id := range c.Cargo {
+			if o, ok := byID[id]; ok {
+				held = append(held, o)
+			}
+		}
+		c.SetCargoOrders(held)
 	}
 	for _, c := range s.CarClasses {
 		out.CarClasses = append(out.CarClasses, &model.CarClassView{
@@ -143,13 +205,9 @@ func snapshotFrom(s session.Snapshot) *model.Snapshot {
 	for _, t := range s.Tiers {
 		tv := &model.TierView{
 			ID: t.ID, Index: t.Index, Title: t.Title, Description: t.Description,
-			LicensePrice: t.LicensePrice, Applied: t.Applied, AppliedTick: int(t.AppliedTick),
-			Forced: t.Forced, Eligible: t.Eligible,
-			Unmet: nonNil(t.Unmet), Unlocks: nonNil(t.Unlocks),
-		}
-		if t.CouncilDueTick != nil {
-			due := int(*t.CouncilDueTick)
-			tv.CouncilDueTick = &due
+			Applied: t.Applied, AppliedTick: int(t.AppliedTick),
+			Eligible: t.Eligible,
+			Unmet:    nonNil(t.Unmet), Unlocks: nonNil(t.Unlocks),
 		}
 		out.Tiers = append(out.Tiers, tv)
 	}
@@ -168,7 +226,6 @@ func snapshotFrom(s session.Snapshot) *model.Snapshot {
 		switch v.Kind {
 		case engine.BuildCharger:
 			out.Infrastructure.Prices.Charger = v.Price
-			out.Infrastructure.Limits.Chargers = v.Limit
 		case engine.BuildRoad:
 			out.Infrastructure.Prices.RoadGround = v.Price
 			out.Infrastructure.Prices.RoadDemolish = v.DemolishPrice
@@ -184,48 +241,26 @@ func snapshotFrom(s session.Snapshot) *model.Snapshot {
 	out.Forecast = make([]*model.Disruption, 0, len(s.Forecast))
 	out.ActiveDisruptions = make([]*model.Disruption, 0, len(s.ActiveDisruptions))
 	for _, d := range s.Forecast {
-		out.Forecast = append(out.Forecast, disruptionFrom(d))
+		out.Forecast = append(out.Forecast, disruptionFrom(d, kitchens))
 	}
 	for _, d := range s.ActiveDisruptions {
-		out.ActiveDisruptions = append(out.ActiveDisruptions, disruptionFrom(d))
+		out.ActiveDisruptions = append(out.ActiveDisruptions, disruptionFrom(d, kitchens))
 	}
 	out.ContractOffers = make([]*model.ContractOffer, 0, len(s.ContractOffers))
 	for _, c := range s.ContractOffers {
-		out.ContractOffers = append(out.ContractOffers, &model.ContractOffer{ID: c.ID, Kind: string(c.Kind), Month: c.Month, StartTick: int(c.StartTick), EndTick: int(c.EndTick), OfferUntilTick: int(c.OfferUntilTick), District: c.District, KitchenID: c.KitchenID, Target: c.Target, MinOnTimeRate: c.MinOnTimeRate, Bonus: c.Bonus, Penalty: c.Penalty, PenaltyEach: c.PenaltyEach})
+		out.ContractOffers = append(out.ContractOffers, contractOfferFrom(c, kitchens))
 	}
 	out.ActiveContracts = make([]*model.Contract, 0, len(s.ActiveContracts))
 	for _, c := range s.ActiveContracts {
-		out.ActiveContracts = append(out.ActiveContracts, &model.Contract{ID: c.ID, Kind: string(c.Kind), Month: c.Month, StartTick: int(c.StartTick), EndTick: int(c.EndTick), OfferUntilTick: int(c.OfferUntilTick), District: c.District, KitchenID: c.KitchenID, Target: c.Target, MinOnTimeRate: c.MinOnTimeRate, Bonus: c.Bonus, Penalty: c.Penalty, PenaltyEach: c.PenaltyEach, AcceptedTick: int(c.AcceptedTick), Delivered: c.Delivered, OnTime: c.OnTime, Outcomes: c.Outcomes, Failures: c.Failures, Settled: c.Settled, Succeeded: c.Succeeded, SettledTick: int(c.SettledTick)})
+		out.ActiveContracts = append(out.ActiveContracts, contractFrom(c, kitchens))
 	}
 	out.ContractHistory = make([]*model.Contract, 0, len(s.ContractHistory))
 	for _, c := range s.ContractHistory {
-		out.ContractHistory = append(out.ContractHistory, &model.Contract{ID: c.ID, Kind: string(c.Kind), Month: c.Month, StartTick: int(c.StartTick), EndTick: int(c.EndTick), OfferUntilTick: int(c.OfferUntilTick), District: c.District, KitchenID: c.KitchenID, Target: c.Target, MinOnTimeRate: c.MinOnTimeRate, Bonus: c.Bonus, Penalty: c.Penalty, PenaltyEach: c.PenaltyEach, AcceptedTick: int(c.AcceptedTick), Delivered: c.Delivered, OnTime: c.OnTime, Outcomes: c.Outcomes, Failures: c.Failures, Settled: c.Settled, Succeeded: c.Succeeded, SettledTick: int(c.SettledTick)})
+		out.ContractHistory = append(out.ContractHistory, contractFrom(c, kitchens))
 	}
 	out.Builds = make([]*model.Build, 0, len(s.Builds))
 	for _, b := range s.Builds {
 		out.Builds = append(out.Builds, &model.Build{Kind: model.BuildKind(strings.ToUpper(string(b.Kind))), X: b.Pos.X, Y: b.Pos.Y, Tick: int(b.Tick), ID: b.ID, Capacity: b.Capacity, Rate: b.Rate, PricePerTick: b.PricePerTick})
-	}
-	return out
-}
-
-// closureFrom converts one stretch of street works. Its tiles become PointViews
-// with an empty name, because a closure tile has no identity of its own: naming
-// them would invite a client to treat them as entities.
-func closureFrom(c session.ClosureView) *model.ClosureView {
-	out := &model.ClosureView{
-		ID:        c.ID,
-		Reason:    c.Reason,
-		StartTick: int(c.StartTick),
-		EndTick:   int(c.EndTick),
-		TicksLeft: int(c.TicksLeft),
-		MinX:      c.MinX,
-		MinY:      c.MinY,
-		MaxX:      c.MaxX,
-		MaxY:      c.MaxY,
-		Tiles:     make([]*model.PointView, 0, len(c.Tiles)),
-	}
-	for _, t := range c.Tiles {
-		out.Tiles = append(out.Tiles, &model.PointView{ID: "", Name: "", X: t.X, Y: t.Y})
 	}
 	return out
 }
@@ -253,6 +288,7 @@ func cityFrom(c session.CityView) *model.CityView {
 			DepotRate:           c.Charging.DepotRate,
 			ChargerRate:         c.Charging.ChargerRate,
 			ChargerPricePerTick: c.Charging.ChargerPricePerTick,
+			DepotPricePerTick:   c.Charging.DepotPricePerTick,
 		},
 	}
 }
@@ -311,18 +347,56 @@ func cityModelFrom(e cityconfig.Entry, viewerID string) (*model.CityView, error)
 func pointsFrom(ps []session.PointView) []*model.PointView {
 	out := make([]*model.PointView, 0, len(ps))
 	for _, p := range ps {
-		view := &model.PointView{
-			ID: p.ID, Name: p.Name, X: p.X, Y: p.Y, ChargeSlots: p.ChargeSlots,
-			Satisfaction: p.Satisfaction, Churned: p.Churned,
-			QueueLength: p.QueueLength, Slots: p.Slots,
-		}
-		if p.ChurnedUntil != nil {
-			until := int(*p.ChurnedUntil)
-			view.ChurnedUntil = &until
-		}
-		out = append(out, view)
+		out = append(out, pointFrom(p))
 	}
 	return out
+}
+
+// pointFrom converts one named site.
+func pointFrom(p session.PointView) *model.PointView {
+	view := &model.PointView{
+		ID: p.ID, Name: p.Name, X: p.X, Y: p.Y, ChargeSlots: p.ChargeSlots,
+		Satisfaction: p.Satisfaction, Churned: p.Churned,
+		QueueLength: p.QueueLength, Slots: p.Slots,
+	}
+	if p.ChurnedUntil != nil {
+		until := int(*p.ChurnedUntil)
+		view.ChurnedUntil = &until
+	}
+	view.SetDistrict(p.District)
+	return view
+}
+
+// customerSites indexes the dropoff sites a snapshot carries: the revealed
+// relationships first, then any live map marker missing from that list. Every
+// order shares one PointView per customer, so a snapshot with a thousand orders
+// on twenty sites converts twenty points, not a thousand name copies.
+//
+// An order whose site is in neither list (only possible in a hand-built
+// snapshot) keeps its id and nothing else; the resolver still returns a
+// non-null customer, which is what the schema promises.
+func customerSites(s session.Snapshot) map[string]*model.PointView {
+	sites := make(map[string]*model.PointView, len(s.Customers)+len(s.City.Customers))
+	for _, p := range s.Customers {
+		sites[p.ID] = pointFrom(p)
+	}
+	for _, p := range s.City.Customers {
+		if _, ok := sites[p.ID]; !ok {
+			sites[p.ID] = pointFrom(p)
+		}
+	}
+	return sites
+}
+
+// kitchenSites indexes the pickup sites. Kitchens are fixed for a session, so
+// the same index answers every order; a kitchen missing from it (again only
+// reachable from a hand-built snapshot) still answers with its id.
+func kitchenSites(s session.Snapshot) map[string]*model.PointView {
+	sites := make(map[string]*model.PointView, len(s.City.Kitchens))
+	for _, p := range s.City.Kitchens {
+		sites[p.ID] = pointFrom(p)
+	}
+	return sites
 }
 
 // carFrom converts one vehicle, translating the engine's string states into
@@ -350,6 +424,7 @@ func carFrom(c session.CarView) *model.CarView {
 
 		PurchasePrice: c.PurchasePrice,
 		ResaleValue:   c.ResaleValue,
+		StepCost:      c.StepCost,
 	}
 	for i, p := range c.Stops {
 		out.Stops[i] = &model.Point{X: p.X, Y: p.Y}
@@ -373,7 +448,8 @@ func carFrom(c session.CarView) *model.CarView {
 	return out
 }
 
-// orderFrom converts one job.
+// orderFrom converts one job. The dropoff site is bound by the caller through
+// bindCustomer, because the site object is shared across orders.
 func orderFrom(o session.OrderView) *model.OrderView {
 	out := &model.OrderView{
 		ID:            o.ID,
@@ -382,9 +458,6 @@ func orderFrom(o session.OrderView) *model.OrderView {
 		ItemName:      o.ItemName,
 		Quantity:      o.Quantity,
 		KitchenID:     o.KitchenID,
-		KitchenName:   o.KitchenName,
-		CustomerID:    o.CustomerID,
-		CustomerName:  o.CustomerName,
 		District:      o.District,
 		PayMultiplier: o.PayMultiplier,
 		State:         orderStateFrom(o.State),
@@ -409,6 +482,29 @@ func orderFrom(o session.OrderView) *model.OrderView {
 	return out
 }
 
+// bindCustomer attaches the order's dropoff site. A site the snapshot does not
+// carry falls back to an id-only point, which keeps the non-null schema field
+// answerable and still names the customer for a caller reading it as an id.
+func bindCustomer(view *model.OrderView, o session.OrderView, sites map[string]*model.PointView) *model.OrderView {
+	if site, ok := sites[o.CustomerID]; ok {
+		view.SetCustomer(site)
+		return view
+	}
+	view.SetCustomer(&model.PointView{ID: o.CustomerID})
+	return view
+}
+
+// bindKitchen attaches the order's pickup site, with the same id-only fallback
+// as bindCustomer.
+func bindKitchen(view *model.OrderView, o session.OrderView, sites map[string]*model.PointView) *model.OrderView {
+	if site, ok := sites[o.KitchenID]; ok {
+		view.SetKitchen(site)
+		return view
+	}
+	view.SetKitchen(&model.PointView{ID: o.KitchenID})
+	return view
+}
+
 func orderKindFrom(kind string) model.OrderKind {
 	if kind == "" {
 		return model.OrderKindStandard
@@ -418,6 +514,24 @@ func orderKindFrom(kind string) model.OrderKind {
 
 func engineLicense(license model.License) engine.License {
 	return engine.License(strings.ToLower(string(license)))
+}
+
+// licenseOffersFrom converts each licence's authored terms to its GraphQL
+// model. The enum is upper case in the schema and lower case in the engine.
+func licenseOffersFrom(offers []session.LicenseOfferView) []*model.LicenseOffer {
+	out := make([]*model.LicenseOffer, 0, len(offers))
+	for _, o := range offers {
+		view := &model.LicenseOffer{
+			License: model.License(strings.ToUpper(o.License)),
+			Price:   o.Price, PerDay: o.PerDay, Owned: o.Owned,
+		}
+		if o.Requires != "" {
+			requires := model.License(strings.ToUpper(o.Requires))
+			view.Requires = &requires
+		}
+		out = append(out, view)
+	}
+	return out
 }
 
 // ledgerFrom converts the counters. deliveries_by_item is a map in the domain
@@ -538,6 +652,8 @@ func summaryFrom(s session.Summary) *model.SessionSummary {
 		Money:       s.Money,
 		Reputation:  s.Reputation,
 		Deliveries:  s.Deliveries,
+		Tier:        s.Tier,
+		CarCount:    s.CarCount,
 		Loaded:      s.Loaded,
 		Mode:        modeFrom(s.Mode),
 		RunOver:     s.RunOver,
@@ -725,6 +841,26 @@ func seriesHistoryFrom(rows []session.SeriesHistory) []*model.ValueSeries {
 	return out
 }
 
+// fleetSeriesFrom converts the session layer's fleet census series for the
+// GraphQL type. The class is carried as a plain string: it is a catalogue key,
+// not an enum, so a city with a custom class still charts.
+func fleetSeriesFrom(rows []session.FleetSeries) []*model.FleetSeries {
+	out := make([]*model.FleetSeries, 0, len(rows))
+	for _, h := range rows {
+		points := make([]*model.ValuePoint, 0, len(h.Points))
+		for _, p := range h.Points {
+			points = append(points, &model.ValuePoint{Tick: int(p.Tick), Value: p.Value})
+		}
+		out = append(out, &model.FleetSeries{
+			SessionID: h.SessionID,
+			CityID:    h.CityID,
+			CarClass:  h.Class,
+			Points:    points,
+		})
+	}
+	return out
+}
+
 // snapshotView builds the client snapshot and fills in the city metadata a
 // session view cannot know: ownership, draft status, and whether the city is
 // builtin or legacy-ownerless. Without this the session's `city` would claim
@@ -733,6 +869,27 @@ func (r *Resolver) snapshotView(ctx context.Context, s session.Snapshot) *model.
 	out := snapshotFrom(s)
 	r.enrichCity(ctx, out.City)
 	return out
+}
+
+// clipEventsSince narrows a snapshot's event feed to events at or after since,
+// matching the events query's inclusive rule. The feed is oldest first, so the
+// kept tail is a suffix: it is re-sliced rather than rebuilt.
+func clipEventsSince(snap *model.Snapshot, since int64) {
+	if snap == nil || len(snap.Events) == 0 {
+		return
+	}
+	keep := 0
+	for keep < len(snap.Events) && int64(snap.Events[keep].Tick) < since {
+		keep++
+	}
+	if keep == 0 {
+		return
+	}
+	if keep == len(snap.Events) {
+		snap.Events = []*model.EventView{}
+		return
+	}
+	snap.Events = snap.Events[keep:]
 }
 
 // enrichCity overwrites a city view's catalogue metadata. A missing or

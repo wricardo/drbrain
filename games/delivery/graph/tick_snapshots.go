@@ -46,11 +46,12 @@ func tickSnapshotFrom(sess *session.Session, row session.TickSnapshot) (*model.T
 		Batches:           batchesFrom(frame.Batches),
 		Modifiers:         modifiersFrom(frame.Modifiers),
 	}
+	frameKitchens := kitchenSites(frame)
 	for _, d := range frame.Forecast {
-		out.Forecast = append(out.Forecast, disruptionFrom(d))
+		out.Forecast = append(out.Forecast, disruptionFrom(d, frameKitchens))
 	}
 	for _, d := range frame.ActiveDisruptions {
-		out.ActiveDisruptions = append(out.ActiveDisruptions, disruptionFrom(d))
+		out.ActiveDisruptions = append(out.ActiveDisruptions, disruptionFrom(d, frameKitchens))
 	}
 	if ledger := state.Ledger; ledger != nil {
 		out.Money = ledger.Money

@@ -3,10 +3,12 @@ package graph
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -199,9 +201,9 @@ func createSession(t *testing.T, ts *httptest.Server, id string, seed int) strin
 			OwnerToken string `json:"ownerToken"`
 		}
 	}
-	mustQuery(t, ts, `mutation ($id: ID, $seed: Int) {
+	mustQuery(t, ts, `mutation ($id: ID, $seed: String) {
 		createSession(id: $id, seed: $seed) { session { id } ownerToken }
-	}`, map[string]any{"id": id, "seed": seed}, &out)
+	}`, map[string]any{"id": id, "seed": strconv.Itoa(seed)}, &out)
 	if out.CreateSession.Session.ID != id {
 		t.Fatalf("created session id = %q, want %q", out.CreateSession.Session.ID, id)
 	}
@@ -246,7 +248,7 @@ func TestCreateSessionReturnsSnapshot(t *testing.T) {
 			}
 		}
 	}
-	mustQuery(t, ts, `mutation { createSession(id: "t1", seed: 7) {
+	mustQuery(t, ts, `mutation { createSession(id: "t1", seed: "7") {
 		ownerToken
 		session {
 			id tick paused
@@ -302,7 +304,7 @@ func TestCreateSessionNamesTheSave(t *testing.T) {
 			OwnerToken string `json:"ownerToken"`
 		}
 	}
-	mustQuery(t, ts, `mutation { createSession(id: "named", seed: 3, displayName: "  Rush hour  ") {
+	mustQuery(t, ts, `mutation { createSession(id: "named", seed: "3", displayName: "  Rush hour  ") {
 		ownerToken
 		session { id displayName }
 	} }`, nil, &out)
@@ -331,7 +333,7 @@ func TestCreateSessionNamesTheSave(t *testing.T) {
 			}
 		}
 	}
-	mustQuery(t, ts, `mutation { createSession(id: "unnamed", seed: 3, displayName: "   ") {
+	mustQuery(t, ts, `mutation { createSession(id: "unnamed", seed: "3", displayName: "   ") {
 		session { displayName }
 	} }`, nil, &blank)
 	if got := blank.CreateSession.Session.DisplayName; got != "" {
@@ -360,7 +362,7 @@ func TestMoveQueuesAndWorldStepApplies(t *testing.T) {
 			QueuedMoves []string `json:"queuedMoves"`
 		}
 	}
-	mustQuery(t, ts, `mutation { moveCar(id: "m1", carId: "car_1", direction: SOUTH`+`, ownerToken: "`+tok+`") {
+	mustQuery(t, ts, `mutation { moveCar(id: "m1", carId: "car_1", directions: [SOUTH]`+`, ownerToken: "`+tok+`") {
 		x y queuedMove queuedMoves
 	} }`, nil, &queued)
 	c := queued.MoveCar
@@ -375,7 +377,7 @@ func TestMoveQueuesAndWorldStepApplies(t *testing.T) {
 	}
 
 	// A second command appends: the backlog is two steps, head still SOUTH.
-	mustQuery(t, ts, `mutation { moveCar(id: "m1", carId: "car_1", direction: SOUTH`+`, ownerToken: "`+tok+`") {
+	mustQuery(t, ts, `mutation { moveCar(id: "m1", carId: "car_1", directions: [SOUTH]`+`, ownerToken: "`+tok+`") {
 		queuedMove queuedMoves
 	} }`, nil, &queued)
 	c = queued.MoveCar
@@ -432,6 +434,109 @@ func TestMoveQueuesAndWorldStepApplies(t *testing.T) {
 	}
 }
 
+// TestMoveCarQueuesRoute covers the batched form: one mutation queues a whole
+// path, so a client does not need one call — or a batch of aliased mutations —
+// per tile. A route that would overflow the 64-step cap queues nothing.
+func TestMoveCarQueuesRoute(t *testing.T) {
+	ts, mgr := newTestServerAndManager(t)
+	tok := createSession(t, ts, "r1", 13)
+
+	var before struct {
+		Session struct {
+			Cars []struct{ X, Y int }
+		}
+	}
+	mustQuery(t, ts, `query { session(id: "r1") { cars { x y } } }`, nil, &before)
+	startX, startY := before.Session.Cars[0].X, before.Session.Cars[0].Y
+
+	var queued struct {
+		MoveCar struct {
+			X, Y        int
+			QueuedMove  *string  `json:"queuedMove"`
+			QueuedMoves []string `json:"queuedMoves"`
+		}
+	}
+	mustQuery(t, ts, `mutation { moveCar(id: "r1", carId: "car_1", directions: [EAST, EAST, SOUTH, SOUTH]`+`, ownerToken: "`+tok+`") {
+		x y queuedMove queuedMoves
+	} }`, nil, &queued)
+	c := queued.MoveCar
+	if c.X != startX || c.Y != startY {
+		t.Fatalf("route moved the car on command: (%d,%d) -> (%d,%d)", startX, startY, c.X, c.Y)
+	}
+	if c.QueuedMove == nil || *c.QueuedMove != "EAST" {
+		t.Fatalf("queuedMove = %v, want EAST", c.QueuedMove)
+	}
+	want := []string{"EAST", "EAST", "SOUTH", "SOUTH"}
+	if len(c.QueuedMoves) != len(want) {
+		t.Fatalf("queuedMoves = %v, want %v", c.QueuedMoves, want)
+	}
+	for i, dir := range want {
+		if c.QueuedMoves[i] != dir {
+			t.Fatalf("queuedMoves = %v, want %v", c.QueuedMoves, want)
+		}
+	}
+
+	// The route runs one step per tick, in order.
+	advanceTicks(t, mgr, "r1", 2)
+	var stepped struct {
+		Session struct {
+			Cars []struct {
+				X, Y        int
+				QueuedMove  *string  `json:"queuedMove"`
+				QueuedMoves []string `json:"queuedMoves"`
+			}
+		}
+	}
+	mustQuery(t, ts, `query { session(id: "r1") { cars { x y queuedMove queuedMoves } } }`, nil, &stepped)
+	if stepped.Session.Cars[0].X != startX+2 {
+		t.Errorf("x after two steps = %d, want %d", stepped.Session.Cars[0].X, startX+2)
+	}
+	if got := stepped.Session.Cars[0].QueuedMoves; len(got) != 2 || got[0] != "SOUTH" {
+		t.Errorf("queuedMoves after two steps = %v, want the SOUTH tail", got)
+	}
+
+	// An empty route is a caller bug, not a silent no-op.
+	res := query(t, ts, `mutation { moveCar(id: "r1", carId: "car_1", directions: []`+`, ownerToken: "`+tok+`") { id } }`, nil)
+	if code := cityErrCode(res); code != codeInvalidArgument {
+		t.Fatalf("empty route code = %q, want %s", code, codeInvalidArgument)
+	}
+
+	// A route that does not fit the cap queues nothing at all, so a rejected
+	// batch cannot leave half a plan behind.
+	var queuedNow struct {
+		Session struct {
+			Cars []struct {
+				QueuedMoves []string `json:"queuedMoves"`
+			}
+		}
+	}
+	mustQuery(t, ts, `query { session(id: "r1") { cars { queuedMoves } } }`, nil, &queuedNow)
+	have := len(queuedNow.Session.Cars[0].QueuedMoves)
+	overflow := `mutation { moveCar(id: "r1", carId: "car_1", directions: [`
+	for i := range 65 {
+		if i > 0 {
+			overflow += ", "
+		}
+		overflow += "EAST"
+	}
+	overflow += `]` + `, ownerToken: "` + tok + `") { queuedMoves } }`
+	res = query(t, ts, overflow, nil)
+	if code := cityErrCode(res); code != codeLimitReached {
+		t.Fatalf("overflowing route code = %q, want %s", code, codeLimitReached)
+	}
+	var after struct {
+		Session struct {
+			Cars []struct {
+				QueuedMoves []string `json:"queuedMoves"`
+			}
+		}
+	}
+	mustQuery(t, ts, `query { session(id: "r1") { cars { queuedMoves } } }`, nil, &after)
+	if got := len(after.Session.Cars[0].QueuedMoves); got != have {
+		t.Fatalf("rejected route changed the queue: %d steps, want the %d already there", got, have)
+	}
+}
+
 func TestFullDeliveryThroughGraphQL(t *testing.T) {
 	ts, mgr := newTestServerAndManager(t)
 	tok := createSession(t, ts, "d1", 5)
@@ -442,20 +547,30 @@ func TestFullDeliveryThroughGraphQL(t *testing.T) {
 	var ticked struct {
 		Session struct {
 			Orders []struct {
-				ID         string
-				State      string
-				ItemName   string `json:"itemName"`
-				KitchenID  string `json:"kitchenId"`
-				CustomerID string `json:"customerId"`
+				ID       string
+				State    string
+				ItemName string `json:"itemName"`
+				// Both endpoints arrive as objects, so the test routes straight
+				// off the order — the whole point of the fields.
+				Kitchen struct {
+					ID   string
+					Name string
+					X, Y int
+				}
+				Customer struct {
+					ID   string
+					Name string
+					X, Y int
+				}
 			}
 		}
 	}
-	mustQuery(t, ts, `query { session(id: "d1") { orders { id state itemName kitchenId customerId } } }`, nil, &ticked)
+	mustQuery(t, ts, `query { session(id: "d1") { orders { id state itemName kitchen { id name x y } customer { id name x y } } } }`, nil, &ticked)
 	if len(ticked.Session.Orders) == 0 {
 		t.Fatal("no order spawned")
 	}
 	o := ticked.Session.Orders[0]
-	if o.ItemName == "" || o.KitchenID == "" || o.CustomerID == "" {
+	if o.ItemName == "" || o.Kitchen.ID == "" || o.Kitchen.Name == "" || o.Customer.ID == "" || o.Customer.Name == "" {
 		t.Fatalf("order missing display data: %+v", o)
 	}
 
@@ -469,7 +584,7 @@ func TestFullDeliveryThroughGraphQL(t *testing.T) {
 	} }`, nil, &assigned)
 
 	drive := func(dir string) {
-		mustQuery(t, ts, `mutation { moveCar(id: "d1", carId: "car_1", direction: `+dir+``+`, ownerToken: "`+tok+`") { id } }`, nil, nil)
+		mustQuery(t, ts, `mutation { moveCar(id: "d1", carId: "car_1", directions: [`+dir+`]`+`, ownerToken: "`+tok+`") { id } }`, nil, nil)
 		advanceTicks(t, mgr, "d1", 1)
 	}
 
@@ -494,16 +609,10 @@ func TestFullDeliveryThroughGraphQL(t *testing.T) {
 	}
 	mustQuery(t, ts, `query { session(id: "d1") { city { rows kitchens { id x y } customers { id x y } } cars { x y } } }`, nil, &view)
 
-	var kx, ky, cx, cy int
-	for _, k := range view.Session.City.Kitchens {
-		if k.ID == o.KitchenID {
-			kx, ky = k.X, k.Y
-		}
-	}
-	for _, c := range view.Session.City.Customers {
-		if c.ID == o.CustomerID {
-			cx, cy = c.X, c.Y
-		}
+	// The order already carries both endpoints: no second lookup into the city.
+	kx, ky, cx, cy := o.Kitchen.X, o.Kitchen.Y, o.Customer.X, o.Customer.Y
+	if kx == 0 && ky == 0 || cx == 0 && cy == 0 {
+		t.Fatalf("order endpoints missing coordinates: kitchen=(%d,%d) customer=(%d,%d)", kx, ky, cx, cy)
 	}
 
 	// driveTo follows a BFS route across the rendered grid, one queued step at
@@ -1066,24 +1175,25 @@ func TestMetricHistoryQuery(t *testing.T) {
 type tierSnapshot struct {
 	Tier  int `json:"tier"`
 	Tiers []struct {
-		ID             string
-		Index          int
-		Applied        bool
-		AppliedTick    int `json:"appliedTick"`
-		Forced         bool
-		Eligible       bool
-		Unmet          []string
-		LicensePrice   int  `json:"licensePrice"`
-		CouncilDueTick *int `json:"councilDueTick"`
-		Unlocks        []string
+		ID          string
+		Index       int
+		Applied     bool
+		AppliedTick int `json:"appliedTick"`
+		Eligible    bool
+		Unmet       []string
+		Unlocks     []string
 	}
 }
 
-const tierFields = `tier tiers { id index applied appliedTick forced eligible unmet licensePrice councilDueTick unlocks }`
+const tierFields = `tier tiers { id index applied appliedTick eligible unmet unlocks }`
 
-func TestSnapshotExposesTiersAndBuyTierWorksEndToEnd(t *testing.T) {
+// TestSnapshotExposesTiersAndTheyApplyWithTheClock pins the tier ladder as the
+// API reports it. A tier is earned by play and applies itself the tick its
+// requirements are met, so there is no buy mutation: the test walks the clock
+// to the requirement and reads the applied tier back through GraphQL.
+func TestSnapshotExposesTiersAndTheyApplyWithTheClock(t *testing.T) {
 	ts, mgr := newTestServerAndManager(t)
-	tok := createSession(t, ts, "tier1", 1)
+	createSession(t, ts, "tier1", 1)
 
 	var out struct{ Session tierSnapshot }
 	mustQuery(t, ts, `query { session(id: "tier1") { `+tierFields+` } }`, nil, &out)
@@ -1095,35 +1205,81 @@ func TestSnapshotExposesTiersAndBuyTierWorksEndToEnd(t *testing.T) {
 		t.Errorf("tier 0 = %+v, want applied and unlocking charging", s.Tiers[0])
 	}
 	next := s.Tiers[1]
-	if next.Applied || next.Eligible || len(next.Unmet) == 0 || next.CouncilDueTick != nil {
-		t.Errorf("tier 1 = %+v, want pending with unmet requirements and no council clock", next)
+	if next.Applied || next.Eligible || len(next.Unmet) == 0 {
+		t.Errorf("tier 1 = %+v, want pending with unmet requirements", next)
 	}
 
-	// Not eligible yet: refused with a conflict, and nothing changes.
-	res := query(t, ts, `mutation { buyTier(id: "tier1", ownerToken: "`+tok+`") { tier } }`, nil)
-	if len(res.Errors) == 0 || res.Errors[0].Extensions["code"] != "CONFLICT" {
-		t.Fatalf("early buyTier errors = %+v, want CONFLICT", res.Errors)
-	}
-
-	// Run to the tick the migrated tier becomes eligible (the tick before the
-	// old stage), then buy it ahead of the council.
+	// Run past the tick the migrated tier becomes eligible (the tick before the
+	// old stage). stepTiers runs as part of Advance, so the tier applies on the
+	// first step that observes the requirement met.
 	sess, _ := mgr.Get("tier1")
 	sess.Do(func(w *engine.World) {
 		w.Ledger.Money = 100 // Cover wages while testing the tier eligibility clock.
-		for w.Tick < 179 {
+		for w.Tick <= 179 {
 			w.AdvanceNoPause()
 		}
 	})
-	var bought struct{ BuyTier tierSnapshot }
-	mustQuery(t, ts, `mutation { buyTier(id: "tier1", ownerToken: "`+tok+`") { `+tierFields+` } }`, nil, &bought)
-	got := bought.BuyTier
-	if got.Tier != 1 || !got.Tiers[1].Applied || got.Tiers[1].Forced || got.Tiers[1].AppliedTick != 179 {
-		t.Fatalf("after buyTier: tier %d, tier 1 = %+v, want a player-bought tier at tick 179", got.Tier, got.Tiers[1])
+	mustQuery(t, ts, `query { session(id: "tier1") { `+tierFields+` } }`, nil, &out)
+	got := out.Session
+	if got.Tier != 1 || !got.Tiers[1].Applied || got.Tiers[1].AppliedTick != 179 {
+		t.Fatalf("after the clock ran: tier %d, tier 1 = %+v, want tier 1 applied at tick 179", got.Tier, got.Tiers[1])
 	}
+	if got.Tiers[1].Eligible || len(got.Tiers[1].Unmet) != 0 {
+		t.Errorf("applied tier 1 = %+v, want neither eligible nor unmet", got.Tiers[1])
+	}
+}
 
-	// Mutations are creator-only.
-	res = query(t, ts, `mutation { buyTier(id: "tier1") { tier } }`, nil)
-	if len(res.Errors) == 0 {
-		t.Fatal("buyTier without the owner token was accepted")
+// TestCreateSessionSeedRoundTrip covers the whole point of the label transport:
+// whatever a snapshot reports as its seed can be fed straight back to
+// createSession and reproduce the same world — for numeric seeds at the top of
+// the uint64 range, and for arbitrary text that has no numeric value at all.
+func TestCreateSessionSeedRoundTrip(t *testing.T) {
+	ts := newTestServer(t)
+
+	for i, seed := range []string{"0", "7", "9007199254740993", "9223372036854775808", "18446744073709551615", "euaeuaeu", "Rush Hour #4"} {
+		firstID, replayID := "rt"+itoa(i), "rt2"+itoa(i)
+		var first struct {
+			CreateSession struct {
+				Session struct {
+					ID   string
+					Seed string
+					Cars []struct{ X, Y, Battery int }
+				}
+			}
+		}
+		mustQuery(t, ts, `mutation ($id: ID, $seed: String) { createSession(id: $id, seed: $seed) {
+			session { id seed cars { x y battery } }
+		} }`, map[string]any{"id": firstID, "seed": seed}, &first)
+		if got := first.CreateSession.Session.Seed; got != seed {
+			t.Fatalf("seed %q round-tripped as %q", seed, got)
+		}
+
+		// Replay with exactly what the snapshot reported.
+		var second struct {
+			CreateSession struct {
+				Session struct {
+					Cars []struct{ X, Y, Battery int }
+				}
+			}
+		}
+		mustQuery(t, ts, `mutation ($id: ID, $seed: String) { createSession(id: $id, seed: $seed) {
+			session { cars { x y battery } }
+		} }`, map[string]any{"id": replayID, "seed": first.CreateSession.Session.Seed}, &second)
+		if fmt.Sprint(second.CreateSession.Session.Cars) != fmt.Sprint(first.CreateSession.Session.Cars) {
+			t.Fatalf("seed %q replayed a different world: %v vs %v",
+				seed, first.CreateSession.Session.Cars, second.CreateSession.Session.Cars)
+		}
+	}
+}
+
+// TestCreateSessionRejectsBlankSeed covers the only invalid seed: a seed names a
+// world, so any text works, but an empty one names nothing.
+func TestCreateSessionRejectsBlankSeed(t *testing.T) {
+	ts := newTestServer(t)
+	for _, seed := range []string{"", "   ", strings.Repeat("x", 65)} {
+		res := query(t, ts, `mutation ($seed: String) { createSession(seed: $seed) { session { id } } }`, map[string]any{"seed": seed})
+		if code := cityErrCode(res); code != codeInvalidArgument {
+			t.Errorf("seed %q code = %q, want %s", seed, code, codeInvalidArgument)
+		}
 	}
 }

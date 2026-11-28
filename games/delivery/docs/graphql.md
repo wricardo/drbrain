@@ -69,11 +69,14 @@ pressure curves, kind weights, preparation duration or churn thresholds.
 
 ## Commands vs. the clock
 
-**A move does not move the car.** `moveCar` appends one step to a car's movement
-queue; the tick loop applies at most one queued step per car per tick. Each car
+**A move does not move the car.** `moveCar` appends steps to a car's movement
+queue; the tick loop applies at most one queued step per car per tick. Pass the
+whole route in one call (`directions: [EAST, EAST, NORTH]`) rather than one
+mutation per tile. Each car
 has its own queue, so driving several cars by hand is unambiguous, and an agent
 can preload a route for the running clock. A car may hold up to 64 queued
-steps (`LIMIT_REACHED` beyond that); `clearMoves` empties the queue when traffic
+steps (`LIMIT_REACHED` beyond that, and the whole route is rejected rather than
+partially queued); `clearMoves` empties the queue when traffic
 or a closure invalidates the plan. A rejected step is spent, not retried.
 
 **Every session starts paused, including a restored one.** Manual driving is
@@ -112,6 +115,28 @@ accumulates ticks to fire in a burst on resume. The cost is that each interval
 includes the tick's own work time, so a long run drifts slightly slower than
 `tickMs / speed`. Do not treat `tick` as a wall clock; use `waitUntil` when you
 need exact tick boundaries.
+
+**`waitUntil` returns a snapshot, and its `events` is just the window you
+waited through** — from the tick the call started on to the tick it reached.
+A polling loop therefore pays only for what changed:
+
+```graphql
+mutation {
+  deliveryWaitUntil(id: "demo", ticks: 1, ownerToken: "…") {
+    tick
+    events { tick type message carId }
+  }
+}
+```
+
+A wait holds the request open for its whole span, so one call may cover at most
+a minute of wall clock at the clock's current speed: about 100 ticks at 1x on a
+600 ms tick, 400 at 4x, fewer on cities with a longer `tickMs`. Asking for more
+is `INVALID_ARGUMENT`, so a long stretch is several calls.
+
+The clip only affects `events`; every other field is the full snapshot. For
+older history use the `events` query, which also carries the
+`oldestTick`/`truncated`/`capacity` diagnostics.
 
 `durationSeconds` is the wall-clock span from the first completed tick to the
 latest one, in whole seconds rounded down; it is 0 before the first tick. It
@@ -163,7 +188,7 @@ query {
     # Saves plus live sessions. sort: CREATED_AT|TICK|MONEY; limit <= 500; cursor pages exactly;
     # mine keeps the viewer's saves (UNAUTHENTICATED when signed out).
     sessions(sort: CREATED_AT, limit: 50) {
-      id createdAt displayName tick speed money reputation deliveries mode runOver
+      id createdAt displayName tick speed money reputation deliveries tier carCount mode runOver
       loaded ownerDisplayName ownerHandle mine cursor
     }
 
@@ -178,7 +203,8 @@ query {
     # One analytics series per field, read from the indexed delivery history projection.
     # Metrics: MONEY, BOXES_DELIVERED, REPUTATION, DELIVERIES, LATE_DELIVERIES,
     # EXPIRED_ORDERS, ORDERS_SPOILED, ORDERS_CREATED, DELIVERY_INCOME, ORDER_FINES,
-    # OPERATIONS_SPEND, CHARGING_SPEND, TOW_SPEND, plus the per-tick levels ORDERS_OPEN,
+    # OPERATIONS_SPEND (with the breakdown WAGE_SPEND, MAINTENANCE_SPEND, RENT_SPEND),
+    # CHARGING_SPEND, TOW_SPEND, plus the per-tick levels ORDERS_OPEN,
     # ORDERS_UNASSIGNED, ORDERS_CARRYING and STREAK. Up to 20 sessions; maxPoints
     # downsamples each series.
     money: metricHistory(metric: MONEY, ids: ["demo"], fromTick: 0, toTick: 5000, maxPoints: 500) {
@@ -189,6 +215,13 @@ query {
     }
     reputation: metricHistory(metric: REPUTATION, ids: ["demo"], maxPoints: 500) {
       sessionId cityId points { tick value }
+    }
+
+    # Per-tick fleet census: one series for the whole fleet (carClass "") and one
+    # per car class that existed. Levels, not totals; a class a session never
+    # owned has no series, and no points at ticks it did not own.
+    fleet: fleetHistory(ids: ["demo"], maxPoints: 500) {
+      sessionId cityId carClass points { tick value }
     }
 
     # Wall-clock seconds since each session's first recorded tick, sampled at the
@@ -220,7 +253,7 @@ query {
       id createdAt displayName seed startingMoney tick speed paused tickMs durationSeconds eventCapacity
       mode runOver endReason endTick score finalScore
       creditLimit interestDueEstimate bankruptcyRisk licenses
-      rules { id priority enabled kinds districts maxBoxes minPay classes pick autoDecline assignedThisMonth declinedThisMonth }
+      licenseOffers { license price perDay owned requires }
       city {
         id name width height status rows hiddenTiles
         kitchens { id name x y queueLength slots } customers { id name x y }
@@ -234,7 +267,7 @@ query {
       }
       # openOrders = PENDING|ASSIGNED|PICKED_UP. orders() filters the history, newest first.
       openOrders {
-        id kind item itemName quantity kitchenId kitchenName customerId customerName district payMultiplier
+        id kind item itemName quantity kitchen { id name x y } customer { id name x y } district payMultiplier
         state reward ticksLeft paid late assignedCar createdTick readyTick spoilTick batchId deadlineTick declinedTick
       }
       orders(state: [DONE], sinceTick: 0, limit: 50) { id state }
@@ -251,20 +284,21 @@ query {
       calendar { day timeOfDay multiplier isPeak nextPeakTick curve }
       economy {
         dailyCostEstimate monthlyCostEstimate wagePerDay maintenancePerDay rentPerMonth automationPerDay
-        daysPerMonth runwayMonths nextBillingTick carCosts { carId wagePerDay maintenancePerDay odometer saleValue }
+        daysPerMonth runwayMonths nextBillingTick carCosts { carId name wagePerDay maintenancePerDay odometer saleValue }
       }
+      # cars[] carries stepCost per car; carClasses is the catalogue for buying.
       carClasses { className price capacity maxBattery stepCost unlocked affordable }
       tier
       pressure
-      tiers { id index title description licensePrice applied appliedTick forced eligible unmet councilDueTick unlocks }
+      tiers { id index title description applied appliedTick eligible unmet unlocks }
       infrastructure { enabled allowedKinds }
       builds { kind x y tick id capacity rate pricePerTick }
-      forecast { id kind announceTick startTick endTick district kitchenID tiles { x y } }
-      activeDisruptions { id kind announceTick startTick endTick district kitchenID tiles { x y } }
+      forecast { id kind announceTick startTick endTick district kitchenID kitchen { id name x y } tiles { x y } }
+      activeDisruptions { id kind announceTick startTick endTick district kitchenID kitchen { id name x y } tiles { x y } }
       contractOffers { id kind offerUntilTick }
       activeContracts { id kind endTick }
       contractHistory { id kind settled succeeded }
-      events { tick type message carId x y }
+      events(limit: 40) { tick type message carId x y }
     }
   }
 }
@@ -273,8 +307,7 @@ query {
 Street works are disruptions of kind `closure`: read them from `activeDisruptions`
 (and from `forecast` before they start). A closed tile renders `X` in
 `city.rows` and rejects entry with `CLOSED`, but a car already standing on it may
-drive off. There is no `closures` field on the snapshot; the `Delivery_ClosureView`
-type remains in the schema but no field returns it.
+drive off.
 
 ### Tiers, licences and pressure
 
@@ -291,53 +324,38 @@ mechanic across tiers 0-10 and then continue with procedural tiers; the
 tier-by-tier table for `city.json` is in `games/delivery/README.md`, and
 `tiers[].unlocks` in a snapshot is authoritative for any city.
 
-Two purchases are called licences:
+Tiers are not purchased: each one applies itself for free the first tick its
+requirements are met. The only purchasable licence is automation:
 
 | purchase | mutation | price | effect |
 |---|---|---|---|
-| tier licence | `deliveryBuyTier` | `tiers[].licensePrice`, cash kind `LICENSE` | applies the next tier and its unlocks |
-| automation licence | `deliveryBuyLicense(license: ROUTE_PLANNER | AUTOPILOT)` | the city's `automation` prices, cash kind `LICENSE` | one-off price plus a daily `AUTOMATION` fee; needs its mechanic unlocked first |
+| automation licence | `deliveryBuyLicense(license: ROUTE_PLANNER | AUTOPILOT)` | `licenseOffers[].price`, cash kind `LICENSE` | one-off price plus a daily `AUTOMATION` fee (`licenseOffers[].perDay`); needs its mechanic unlocked first |
 
 ```graphql
 query Ladder {
   delivery {
     session(id: "demo") {
       tier pressure creditLimit licenses
-      tiers { id index title licensePrice applied appliedTick forced eligible unmet councilDueTick unlocks }
+      licenseOffers { license price perDay owned requires }
+      tiers { id index title description applied appliedTick eligible unmet unlocks }
       ledger { money }
     }
-  }
-}
-mutation BuyNextTier {
-  deliveryBuyTier(id: "demo", ownerToken: "OWNER_TOKEN") {
-    tier pressure ledger { money } events { tick type message }
   }
 }
 ```
 
 `tier` is the index of the last applied tier and `tiers` is the ladder: id,
-index, title/description, `licensePrice`, `applied`/`appliedTick`/`forced`, and for
-the next tier `eligible`, `unmet` (plain-words reasons) and `councilDueTick` (when
-the council applies it anyway; null when no clock is running). `deliveryBuyTier`
-buys the next tier (creator-only; CONFLICT when ineligible or unaffordable).
+index, title/description, `applied`/`appliedTick`, and for the next tier
+`eligible` and `unmet` (plain-words requirements still outstanding). `eligible`
+is a preview: that tier applies on the next tick. There is no buy mutation.
 With optional `procedural` settings, the ladder includes the next generated tier
-after the authored ladder ends. Buy it with the same mutation and eligibility
-fields: each procedural tier adds deterministic connected districts at the map
-edge, may extend `city.width`/`height`, and leaves existing coordinates fixed.
-Prices grow geometrically and minimum time requirements are relative to the
-previous tier. There is no finite final tier while procedural growth is enabled;
-saves and replay frames reconstruct the same city from the seed and tier log.
-`pressure: Float!` is derived, not separately persisted:
-`P = tier + pressure.alpha_per_month × (tick − tierStartTick) / ledger.ticksPerMonth`,
-where tierStartTick is the most recent tier's applied tick (0 at tier 0).
-It rises during a tier, including after the last authored tier; buying a tier
-resets the time term, so it can lower P after a long wait.
+after the authored ladder ends. It applies the same way, once its `min_tick`
+relative to the previous tier is reached: each procedural tier adds deterministic
+connected districts at the map edge, may extend `city.width`/`height`, and leaves
+existing coordinates fixed.
 
-Each city `pressure.curves` entry evaluates `clamp(base + per_p × P, min, max)`:
-`target_per_customer` sets `max(1, round(visibleCustomers × curve(P)))` live
-orders with no separate hard cap; `cooldown_scale` scales customer base intervals
-and jitter (floor 1 tick); `deadline_slack` quotes route deadlines;
-`reward_multiplier` scales base rewards. `cost_multiplier` scales operating
+`pressure` is `tier + alpha_per_month x ticks spent in the current tier /
+ticks_per_month`, and it drives the demand, cooldown, deadline, reward,
 costs and infrastructure prices; `disruption_rate` is the expected count per
 disruption window. Order kinds have pressure-driven weights and size curves.
 Ordinary spawns fill toward the target up to `pressure.max_spawns_per_tick`,
@@ -345,16 +363,10 @@ from distinct eligible customers; forced-first and anti-dead-air rules remain.
 
 A tier is `eligible` when it is the next one and its `requires` (`min_tick`,
 `min_deliveries`, `min_reputation` in the city config) are met; `unmet` lists what
-is missing in words. Eligible is not affordable: `deliveryBuyTier` also needs the
-price, with available credit counted when credit is enabled. The council is the
-pushed half of progression. When the next tier becomes eligible its clock
-starts and `councilDueTick` is that tick plus the tier's `council_grace_ticks`.
-A quarter of the grace before then the engine emits `tier_warning`; at the due
-tick it applies the tier itself (`forced: true`, event `tier_forced`) and charges
-the licence price scaled by `forced_fee_share` as a `LICENSE` row. Buying earlier
-(`tier_applied`) pays the full price and resets the clock. `councilDueTick` is
-null when the tier is not the next one, is not eligible yet, or has no grace
-configured.
+is missing in words. Progression costs nothing: `stepTiers` applies the next
+eligible tier on that tick, emitting `tier_applied`, and loops so tiers whose
+requirements are already satisfied by the previous one apply in the same tick.
+Nothing reads the balance, so a broke player still advances.
 
 ### Boxes, order kinds and charging bills
 
@@ -463,8 +475,8 @@ query Disruptions {
   delivery {
     session(id: "demo") {
       tick
-      forecast { id kind announceTick startTick endTick district kitchenID tiles { x y } }
-      activeDisruptions { id kind announceTick startTick endTick district kitchenID tiles { x y } }
+      forecast { id kind announceTick startTick endTick district kitchenID kitchen { id name x y } tiles { x y } }
+      activeDisruptions { id kind announceTick startTick endTick district kitchenID kitchen { id name x y } tiles { x y } }
     }
   }
 }
@@ -483,7 +495,9 @@ Closures block entry, not exit. Storms add ground-step battery cost and multiply
 affected movement drain. Outages stop charging at affected depots and chargers.
 Festivals increase district demand/frequency and eligible express weight.
 Strikes stop their kitchen's preparation, pickups and new order routing without
-extending deadlines. `tiles`, `district` and `kitchenID` describe the scope;
+extending deadlines. `tiles`, `district` and `kitchenID` describe the scope, and
+`kitchen` names the struck site as an object (null for kinds that target no
+kitchen) so a UI can label it and draw it without a city lookup;
 street works are the `closure` kind, drawn as `X` on `city.rows`.
 The schedule is reconstructed from seed and historical window-opening pressure;
 new builds or tiers do not reroll announced targets.
@@ -495,7 +509,7 @@ query ContractMarket {
   delivery {
     session(id: "demo") {
       contractOffers {
-        id kind month startTick endTick offerUntilTick district kitchenID
+        id kind month startTick endTick offerUntilTick district kitchenID kitchen { id name }
         target minOnTimeRate bonus penalty penaltyEach
       }
       activeContracts {
@@ -559,6 +573,24 @@ session(id: "demo") {
 `createdTick`; `carId` matches `assignedCar` (a delivered order keeps its car).
 Finished history is roughly 96% of a long save and never shrinks, so selecting
 it per frame is the difference between a small and a multi-megabyte payload.
+
+Both endpoints are objects, not an id plus a name: `kitchen { id name x y }` and
+`customer { id name x y district satisfaction churned }`. One site object is
+shared by every order on it, so reading either costs no per-row duplication and
+an order is self-contained — route between `kitchen.x`/`kitchen.y` and
+`customer.x`/`customer.y` without joining against `city.kitchens` or
+`city.customers` (the latter only lists sites waiting right now). Both fields are
+non-null; a site that has left the map still answers with its id. `district` is
+null on non-customer points such as kitchens and depots, because a place belongs
+to no district and "core" would be a lie.
+
+`car` is the assigned vehicle as an object (null while unassigned, and null once
+a finished order's car has left the fleet — `assignedCar` keeps the id as
+history). `cars[].cargoOrders` is the inverse: the snapshot's own order rows for
+what a car holds, so a client never re-joins `cargo` ids against `openOrders`. A
+`carView` window carries `nearbyOrders` instead and answers `[]` for
+`cargoOrders`. (Recorded replay frames keep the flat `TickOrder.kitchenId` /
+`customerId`, because a frame is a positional record rather than a live view.)
 
 ### Depot transfer (hub and spoke)
 
@@ -677,8 +709,9 @@ shipped map:
 
 ```
 car at (3,2), lastReject null
-moveCar WEST   -> lastReject null, queuedMove "WEST", queuedMoves ["WEST"]
-moveCar SOUTH  -> lastReject null, queuedMove "WEST", queuedMoves ["WEST","SOUTH"]
+moveCar [WEST]        -> lastReject null, queuedMove "WEST", queuedMoves ["WEST"]
+moveCar [SOUTH]       -> lastReject null, queuedMove "WEST", queuedMoves ["WEST","SOUTH"]
+moveCar [EAST, NORTH] -> lastReject null, queuedMove "WEST", queuedMoves ["WEST","SOUTH","EAST","NORTH"]
 world tick     -> lastReject "BLOCKED", queuedMove "SOUTH", queuedMoves ["SOUTH"]
 world tick     -> (3,3), lastReject null, queuedMove null, queuedMoves []
 ```
@@ -826,15 +859,17 @@ After the run ends only reads and save management work. `deliverySetSpeed(speed:
 is a harmless no-op, and `deliveryRenameSession`, `deliverySaveSession`,
 `deliveryEvictSession` and `deliveryDeleteSession` still act on the save. Every
 world-changing mutation fails with `game_over: the run is over; start a new
-session` (`GAME_OVER`): moves, assignments, purchases, tier and licence buys,
-rules, builds, contracts, `deliverySetSpeed` with a running speed,
+session` (`GAME_OVER`): moves, assignments, car and licence purchases,
+builds, contracts, `deliverySetSpeed` with a running speed,
 `deliveryWaitUntil`, and `deliveryRetire` itself. Bankruptcy ends a standard run
 at a month boundary; `deliveryRetire` ends either mode on demand and freezes the
 score at that tick.
 
-Snapshot `seed: String!` preserves the exact decimal uint64 world seed;
-`startingMoney: Int!` is the cash at run creation, the baseline of the score's
-cash term.
+Snapshot `seed: String!` is the seed label the run was created with, returned
+verbatim so it can be passed back to `deliveryCreateSession(seed:)`; the engine
+derives its world seed from that text (`engine.SeedFromLabel`), so any label
+replays its own world. `startingMoney: Int!` is the cash at run creation, the
+baseline of the score's cash term.
 
 `score` is live until the run ends, then equals the saved `finalScore`.
 `finalScore` is null while live. The formula is
@@ -863,7 +898,7 @@ valid city id (`INVALID_ARGUMENT` otherwise).
 ```graphql
 query Standings {
   delivery {
-    leaderboard(cityId: "city", mode: STANDARD, seed: 7, finishedOnly: true, limit: 20) {
+    leaderboard(cityId: "city", mode: STANDARD, seed: "7", finishedOnly: true, limit: 20) {
       rank sessionId displayName accountName seed tier score endReason endTick createdAt
     }
   }
@@ -874,15 +909,15 @@ query Standings {
 |---|---|
 | `cityId` | required city id |
 | `mode` | `STANDARD` (default) or `RELAXED`; relaxed runs only compete with relaxed runs |
-| `seed` | optional exact-seed filter. It is a GraphQL `Int` carrying the **signed 64-bit bit pattern** of the uint64 seed, the same conversion `deliveryCreateSession(seed:)` uses: seed `18446744073709551615` is passed as `-1` |
+| `seed` | optional exact-seed filter: the seed label a row reports, so `seed: row.seed` re-reads that board. Any text is a valid label; omitted matches every seed |
 | `finishedOnly` | default `true`: only retired or bankrupt runs; `false` also lists live runs at their current `score` |
 | `limit` | default 20; below 1 is `INVALID_ARGUMENT`; capped at 100 |
 
 Rows are ordered by `score` descending, then `createdAt` ascending, then
 `sessionId`; `rank` is the 1-based position in that order, so ranks are unique
-and tied scores are separated deterministically. A row's `seed` is the exact
-**unsigned decimal string**, so compare it as a string and convert to the signed
-form only to filter. `score` is the frozen `finalScore` for finished runs;
+and tied scores are separated deterministically. A row's `seed` is the seed
+label the run was created with, and the `seed` filter takes that same text, so a
+row's seed can be passed straight back to re-read its board. `score` is the frozen `finalScore` for finished runs;
 `endReason` is empty and `endTick` null while a run is live (a `0` `endTick` is a
 real tick-0 end). `accountName` is set only for a public profile; guests and
 private profiles are null, and no account id or owner token is ever returned.
@@ -892,12 +927,15 @@ The board reads the saved projection, so a live run can lag until its next save.
 
 Automation is optional and remains locked until its mechanic is unlocked.
 `deliveryBuyLicense(id, license, ownerToken)` buys one licence once, each priced
-by the city's `automation` block:
-`ROUTE_PLANNER` (`route_planner_price`, `route_planner_per_day`) unlocks
-`deliveryDriveTo`; `AUTOPILOT` (`autopilot_price`, `autopilot_per_day`) unlocks
+by the city's `automation` block. `snapshot.licenseOffers` quotes those terms up
+front — `{ license price perDay owned requires }` — so the price of a purchase is
+readable before the money is spent, rather than only from a cash entry afterwards.
+`ROUTE_PLANNER` unlocks
+`deliveryDriveTo`; `AUTOPILOT` unlocks
 `deliverySetAutoRun` and assignment-enabled auto-run, and requires the route
 planner licence: auto-run has to drive somewhere, so it cannot be bought first.
 `deliveryCancelDrive` needs either. `licenses` exposes owned licences in sorted order.
+`licenseOffers` is empty when the city prices no automation.
 Licence purchases have cash kind `LICENSE` (category `BUILDS`); daily operating
 fees have kind `AUTOMATION` (category `OPERATIONS`).
 
@@ -1055,7 +1093,8 @@ its current database row.
 `?` unexplored · `#` water · `B` building · `.` road · `L` bicycle lane (road that
 only `lane_access` classes may enter once `vehicle_access` unlocks) · `,` ground (costs 2
 steps to enter — slower to drive on, but does **not** charge) ·
-`D` depot (charges 6/tick, free) · `C` charger (charges 2/tick, paid per the
+`D` depot (charges 6/tick, paid per the map's `charging.depot_price_per_tick`,
+cheaper per unit than a charger) · `C` charger (charges 2/tick, paid per the
 map's `charging.charger_price_per_tick`) · `K` kitchen ·
 `H` customer waiting · `h` house, nobody home · `X` closed for works
 
@@ -1161,6 +1200,27 @@ response now says when that happened instead of leaving a client to guess:
 | `capacity` | how many events the ring retains (`max_events`) |
 | `events` | matching events, oldest first; `limit` (default 200) keeps the newest when more match |
 
+#### The same feed on the snapshot
+
+`Delivery_Snapshot.events(sinceTick, limit)` exposes the retained ring as a
+snapshot field, which is what a live client or a stream selects. Unlike the
+query above it carries no `oldestTick`/`truncated`/`capacity` — the ring's
+bounds are `snapshot.eventCapacity`, and only the `events` query can tell you a
+gap was missed.
+
+Both arguments are optional and compose:
+
+| call | returns |
+|---|---|
+| `events { … }` | the whole retained ring |
+| `events(limit: 40) { … }` | the newest 40 |
+| `events(sinceTick: 900) { … }` | tick 900 and later, inclusive |
+| `events(sinceTick: 900, limit: 40) { … }` | the newest 40 of those |
+
+Selecting the bare `events { … }` on a subscription frame re-sends the entire
+ring every tick. The ring never shrinks, so the payload only grows with the run;
+a UI showing the newest 40 should ask for `events(limit: 40)`.
+
 A `truncated: true` means "resync from `session`"; `truncated: false` with an
 empty list honestly means nothing happened in that window.
 
@@ -1181,8 +1241,6 @@ Event `type` values, all of which the engine emits:
 | `order_spoiled` | cold cargo passed its spoil tick before delivery |
 | `batch_bonus` | every member of a batch was delivered on time and the bonus was paid |
 | `tier_applied` | the player bought a tier |
-| `tier_forced` | the council applied a tier for its fee (or it failed to apply) |
-| `tier_warning` | a quarter of the council's grace is left |
 | `disruption_announced` / `disruption_started` / `disruption_ended` | forecast published, effect activated, or its exclusive end reached |
 | `contract_offered` / `contract_accepted` / `contract_settled` / `contract_penalty` | contract market, acceptance, settlement, or per-order exclusivity penalty |
 | `customer_churned` / `customer_returned` / `customer_won_back` | a customer stopped ordering, returned automatically, or was won back for a fee |
@@ -1220,13 +1278,14 @@ mutation {
   # Returns the session AND the secret that proves you created it. Keep it. cityId picks the city snapshot; omit it for the default.
   # displayName names the save at creation, so no deliveryRenameSession round trip is needed; blank leaves it unnamed.
   # mode is STANDARD (default) or RELAXED and is fixed for the run.
-  deliveryCreateSession(id: "demo", seed: 7, cityId: "city", mode: STANDARD, displayName: "Rush hour") {
+  deliveryCreateSession(id: "demo", seed: "rush-hour-4", cityId: "city", mode: STANDARD, displayName: "Rush hour") {
     session { id tick paused displayName mode }
     ownerToken
   }
 
-  # Append one step to the car's queue. Does NOT advance the clock.
-  deliveryMoveCar(id: "demo", carId: "car_1", direction: SOUTH, ownerToken: "…") { x y queuedMove queuedMoves }
+  # Append steps to the car's queue, in order. Does NOT advance the clock.
+  # One direction is a single step; a list is a whole route.
+  deliveryMoveCar(id: "demo", carId: "car_1", directions: [EAST, EAST, NORTH, NORTH], ownerToken: "…") { x y queuedMove queuedMoves }
 
   # Drop the whole queue, including the next step.
   deliveryClearMoves(id: "demo", carId: "car_1", ownerToken: "…") { queuedMove queuedMoves }
@@ -1234,7 +1293,8 @@ mutation {
   deliverySetSpeed(id: "demo", speed: 0, ownerToken: "…") { paused }  # 0 pauses; 1/2/4 run
 
   # Block until the running clock reaches a target. Exactly one of tick/ticks;
-  # ticks is capped at 1000. Paused -> INVALID_ARGUMENT, including mid-wait.
+  # ticks is capped at 1000 and the whole wait must fit in one minute of wall
+  # clock at the current speed. Paused -> INVALID_ARGUMENT, including mid-wait.
   deliveryWaitUntil(id: "demo", ticks: 5, ownerToken: "…") { tick paused }
 
   # Only the first assignment re-quotes the deadline from the car's position;
@@ -1257,7 +1317,6 @@ mutation {
   deliveryTowCar(id: "demo", carId: "car_1", ownerToken: "…") { ledger { money towFees } cars { state } }
 
   # Buy the next tier's licence (pulls the city forward) or an automation licence.
-  deliveryBuyTier(id: "demo", ownerToken: "…") { tier tiers { id applied } ledger { money } }
   deliveryBuyLicense(id: "demo", license: ROUTE_PLANNER, ownerToken: "…") { licenses }
 
   # End the run now; every later world-changing mutation fails with GAME_OVER.
@@ -1289,16 +1348,20 @@ owning account).
 | mutation | returns | explained in |
 |---|---|---|
 | `deliveryCreateSession(id, seed, cityId, mode, displayName)` | result + `ownerToken` | Mutation |
-| `deliveryMoveCar(carId, direction)`, `deliveryClearMoves(carId)` | `Delivery_CarView` | Commands vs. the clock |
+| `deliveryMoveCar(carId, directions)`, `deliveryClearMoves(carId)` | `Delivery_CarView` | Commands vs. the clock |
 | `deliverySetSpeed(speed)`, `deliveryWaitUntil(tick \| ticks)` | snapshot | Commands vs. the clock |
 | `deliveryAssignOrder(orderId, carId)`, `deliveryUnassignOrder(orderId)` | snapshot | Reading order state |
 | `deliveryDeclineOrder(orderId)` | snapshot | Declining an order |
 | `deliveryTransferOrder(orderId, toCarId)` | snapshot | Depot transfer |
 | `deliveryWinBackCustomer(customerId)` | snapshot | Customer satisfaction and win-back |
 | `deliveryBuyCar(className, depotId)`, `deliverySellCar(carId)`, `deliveryTowCar(carId)` | snapshot | Mutation |
+
+`deliveryBuyCar`'s `depotId` is an `ID`, like every other entity id argument. A
+depot's `name` is its authored label, or its id when the map does not name it, so
+`city.depots[].name` is never blank. `sessions` rows also carry `tier` and
+`carCount`, the two numbers a save picker is compared on.
 | `deliveryBuild(kind, x, y)` | snapshot | Infrastructure builds |
 | `deliveryAcceptContract(offerID)` | snapshot | Monthly contracts |
-| `deliveryBuyTier` | snapshot | Tiers, licences and pressure |
 | `deliveryBuyLicense(license)` | snapshot | Purchased route planning and auto-run |
 | `deliveryDriveTo(carId, x, y)`, `deliverySetAutoRun(carId, enabled)`, `deliveryCancelDrive(carId)` | snapshot | Purchased route planning and auto-run |
 | `deliveryRetire` | snapshot | Credit, run end and score |
@@ -1488,7 +1551,11 @@ The metrics:
 - `DELIVERY_INCOME`, `ORDER_FINES`, `OPERATIONS_SPEND`, `CHARGING_SPEND`,
   `TOW_SPEND` — cumulative cash by category. Spend is a positive magnitude.
   `ORDER_FINES` reads the cash ledger, so it reports the fine actually charged
-  after the balance clamp, not the nominal penalty.
+  after the balance clamp, not the nominal penalty. `WAGE_SPEND`,
+  `MAINTENANCE_SPEND` and `RENT_SPEND` split `OPERATIONS_SPEND` into its three
+  recurring parts (wages and maintenance bill daily per car, rent monthly per
+  depot and built charger); the remaining kinds under `OPERATIONS_SPEND` are
+  `automation`, `interest` and legacy `upkeep`.
 - `ORDERS_OPEN`, `ORDERS_UNASSIGNED`, `ORDERS_CARRYING` — per-tick **levels**,
   not running totals: live orders (pending, assigned or picked up), orders
   still waiting for a car, and orders already carried. They read
@@ -1503,6 +1570,17 @@ The metrics:
 
 
 `/delivery/analytics` overlays up to six sessions on a shared tick axis.
+
+`fleetHistory` is the fleet read. Fleet size and mix are levels, not events: a
+car bought on one tick and resold later cannot be reconstructed from the cash
+ledger, so the tick hook records the count per class into `delivery_fleet_ticks`
+on every completed tick (one row per class present, plus a total row under the
+empty class). It returns one series for the total (`carClass: ""`) and one per
+class that existed. Buckets keep the last level, classes never owned have no
+series at all, and a class has no point at a tick it was not owned — drawing a
+zero there would invent ownership that never happened. Like `metricHistory`
+there is no backfill: a session recorded before the census existed starts at its
+first recorded tick after it.
 
 `tickDurations` is the timing chart's read. It reuses `metricHistory`'s
 `ids`/`cityId`/`fromTick`/`toTick`/`maxPoints` window and downsampling, but its
@@ -1537,7 +1615,20 @@ the session list and the live header) renders; `?tick=N` deep-links a position.
 ## Subscription — live updates instead of polling
 
 ```graphql
-subscription { deliverySession(id: "demo") { tick paused cars { id x y } } }
+subscription { deliverySession(id: "demo") { tick seq paused cars { id x y } } }
+```
+
+**Order frames by `seq`, not `tick`.** `tick` is not a frame counter: a queued
+move, a purchase or a rename changes the world without advancing the clock, so a
+paused session legitimately emits several distinct frames that all say `tick: 0`.
+`seq` increments on every state change, is monotonic per session, and is
+persisted, so it also rejects a stale frame after an `evictSession`/reconnect.
+Keep the highest `seq` you have rendered and drop any frame with
+`seq <= lastSeen`:
+
+```js
+if (frame.seq <= lastSeen) return;   // stale, already superseded
+lastSeen = frame.seq;
 ```
 
 The UI opens this instead of polling. The server pushes one frame per tick while
@@ -1711,7 +1802,7 @@ gql() { jq -n --arg q "$1" '{query:$q}' | curl -s -X POST "$G" -H 'Content-Type:
 ID=demo
 
 # createSession returns the session and the ownerToken every later mutation needs.
-TOKEN=$(gql "mutation { deliveryCreateSession(id: \"$ID\", seed: 7) { ownerToken } }" | jq -r .data.deliveryCreateSession.ownerToken)
+TOKEN=$(gql "mutation { deliveryCreateSession(id: \"$ID\", seed: \"7\") { ownerToken } }" | jq -r .data.deliveryCreateSession.ownerToken)
 
 # Sessions start paused and orders only appear on ticks: run one tick, then pause to plan.
 gql "mutation { deliverySetSpeed(id: \"$ID\", speed: 4, ownerToken: \"$TOKEN\") { paused } }" >/dev/null
@@ -1719,9 +1810,9 @@ gql "mutation { deliveryWaitUntil(id: \"$ID\", ticks: 1, ownerToken: \"$TOKEN\")
 gql "mutation { deliverySetSpeed(id: \"$ID\", speed: 0, ownerToken: \"$TOKEN\") { paused } }" >/dev/null
 
 # Read ids from the snapshot.
-ORDER=$(gql "{ delivery { session(id: \"$ID\") { openOrders { id kitchenId customerId deadlineTick reward } } } }" | jq -c '.data.delivery.session.openOrders[0]')
+ORDER=$(gql "{ delivery { session(id: \"$ID\") { openOrders { id kitchen { id } customer { id } deadlineTick reward } } } }" | jq -c '.data.delivery.session.openOrders[0]')
 echo "$ORDER"
-OID=$(jq -r .id <<<"$ORDER"); CUST=$(jq -r .customerId <<<"$ORDER")
+OID=$(jq -r .id <<<"$ORDER"); CUST=$(jq -r .customer.id <<<"$ORDER")
 gql "mutation { deliveryAssignOrder(id: \"$ID\", orderId: \"$OID\", carId: \"car_1\", ownerToken: \"$TOKEN\") { tick } }" >/dev/null
 
 # Routes on maps/city.json: depot (3,3) -> kitchen (7,2), then kitchen -> customer.
@@ -1730,11 +1821,11 @@ case "$CUST" in
   c_anna) TO_CUSTOMER="WEST SOUTH SOUTH SOUTH SOUTH WEST WEST WEST WEST WEST SOUTH" ;;  # ends at (1,7)
   c_ben)  TO_CUSTOMER="WEST SOUTH SOUTH SOUTH SOUTH EAST EAST NORTH" ;;                 # ends at (8,5)
 esac
-N=0
-for d in $TO_KITCHEN $TO_CUSTOMER; do
-  gql "mutation { deliveryMoveCar(id: \"$ID\", carId: \"car_1\", direction: $d, ownerToken: \"$TOKEN\") { id } }" >/dev/null
-  N=$((N+1))
-done
+# One call per car: the whole route goes in as a list of directions.
+ROUTE="$TO_KITCHEN $TO_CUSTOMER"
+DIRS=$(sed 's/ /, /g' <<<"$ROUTE")
+N=$(wc -w <<<"$ROUTE")
+gql "mutation { deliveryMoveCar(id: \"$ID\", carId: \"car_1\", directions: [$DIRS], ownerToken: \"$TOKEN\") { id } }" >/dev/null
 
 # Queued steps run one per tick. Resume the clock and wait for exactly that many.
 gql "mutation { deliverySetSpeed(id: \"$ID\", speed: 4, ownerToken: \"$TOKEN\") { paused } }" >/dev/null
@@ -1765,6 +1856,7 @@ is covered.
 | `sessions(sort, limit, before, cursor, mine)` | `[Delivery_SessionSummary!]!` | Ownership, claiming and the save list |
 | `leaderboard(cityId, mode, seed, finishedOnly, limit)` | `[Delivery_LeaderboardRow!]!` | Leaderboard |
 | `metricHistory(metric, ids, cityId, fromTick, toTick, maxPoints)` | `[Delivery_ValueSeries!]!` | Ownership, claiming and the save list |
+| `fleetHistory(ids, cityId, fromTick, toTick, maxPoints)` | `[Delivery_FleetSeries!]!` | Ownership, claiming and the save list |
 | `tickDurations(ids, cityId, fromTick, toTick, maxPoints)` | `[Delivery_ValueSeries!]!` | Ownership, claiming and the save list |
 | `session(id)` | `Delivery_Snapshot!` | Query |
 | `tickSnapshots(sessionId, fromTick, toTick, afterTick, limit)` | `[Delivery_TickSnapshot!]!` | Ownership, claiming and the save list |
@@ -1789,13 +1881,14 @@ is covered.
 | `Delivery_EconomyView` | operating-cost forecast | Operating costs |
 | `Delivery_LedgerView`, `Delivery_CashEntryView`, `Delivery_CarLedgerView`, `Delivery_MonthView`, `Delivery_MonthCategoryView`, `Delivery_ItemCount` | balance, statement, monthly and per-car reports | Ledger counters, Cash statement, Monthly report |
 | `Delivery_Build`, `Delivery_BuildQuote`, `Delivery_InfrastructureView`, `Delivery_InfrastructurePrices`, `Delivery_InfrastructureLimits` | builds and infrastructure pricing | Infrastructure builds |
-| `Delivery_Disruption`, `Delivery_ClosureView` | forecast and active disruptions; legacy street-works type, not returned by any field | Forecast disruptions |
+| `Delivery_Disruption` | forecast and active disruptions, including street works (`kind: "closure"`) | Forecast disruptions |
 | `Delivery_ContractOffer`, `Delivery_Contract` | contract market and commitments | Monthly contracts |
 | `Delivery_EventView`, `Delivery_EventFeed` | activity events and the `events` poll | `events` |
 | `Delivery_SessionSummary`, `Delivery_CreateSessionResult`, `Delivery_SessionClaimResult` | save picker row; creation result; claim outcome | Mutation, Ownership |
 | `Delivery_LeaderboardRow` | one ranked run | Leaderboard |
 | `Delivery_TickSnapshot`, `Delivery_TickCar`, `Delivery_TickOrder` | replay frame and its cars/orders | Ownership, claiming and the save list |
 | `Delivery_ValueSeries`, `Delivery_ValuePoint` | analytics series | Ownership, claiming and the save list |
+| `Delivery_FleetSeries` | per-tick fleet census for one class (or the whole fleet) | Ownership, claiming and the save list |
 | `Delivery_Admin`, `Delivery_AdminDeleteResult` | operator verbs | Admin |
 | `Delivery_Health` | liveness | Query |
 

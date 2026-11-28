@@ -61,7 +61,6 @@ func disruptionTestWorld(t *testing.T, cfg *CityConfig) *World {
 	}
 	return w
 }
-
 func installTestDisruption(w *World, d Disruption, tick int64) {
 	w.Tick = tick
 	w.disruptions = []Disruption{d}
@@ -180,6 +179,7 @@ func TestDisruptionFestivalDemandAndExpressEnd(t *testing.T) {
 	cfg := disruptionTestConfig(DisruptionFestival)
 	cfg.OrderKinds[KindExpress] = OrderKindConfig{Mechanic: MechExpress, Weight: Curve{Base: 0, Max: 1}, MinSize: 1, MaxSize: 1, DeadlineMult: 1, PayMult: 1}
 	w := disruptionTestWorld(t, cfg)
+	grant(w, MechExpress)
 	d := Disruption{ID: "festival", Kind: DisruptionFestival, District: "west", StartTick: 5, EndTick: 10}
 	baseTarget := w.targetActive()
 	installTestDisruption(w, d, 5)
@@ -511,6 +511,7 @@ func TestDisruptionCachedOutageChargerSelectionAndEnd(t *testing.T) {
 
 func TestDisruptionClosureImmuneRouteProfile(t *testing.T) {
 	w := disruptionTestWorld(t, disruptionTestConfig(DisruptionClosure))
+	grant(w, MechVehicleAccess)
 	d := Disruption{ID: "closure", Kind: DisruptionClosure, Tiles: []Position{{2, 2}}, StartTick: 5, EndTick: 10}
 	installTestDisruption(w, d, 5)
 	class := w.Cars[0].Class

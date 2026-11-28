@@ -134,8 +134,8 @@ class Page {
 
 const sessionId = `smoke${Date.now()}`;
 const created = await gql(
-	`mutation ($id: ID, $seed: Int) { deliveryCreateSession(id: $id, seed: $seed) { session { id } ownerToken } }`,
-	{ id: sessionId, seed: 12345 }
+	`mutation ($id: ID, $seed: String) { deliveryCreateSession(id: $id, seed: $seed) { session { id } ownerToken } }`,
+	{ id: sessionId, seed: '12345' }
 );
 const ownerToken = created.deliveryCreateSession.ownerToken;
 if (!ownerToken) throw new Error('createSession returned no ownerToken');

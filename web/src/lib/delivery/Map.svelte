@@ -19,8 +19,17 @@
 		stops?: { x: number; y: number }[];
 		queuedMoves?: CarView['queuedMoves'];
 	};
-	/** Order fields the map reads: endpoints and lifecycle, nothing else. */
-	type MapOrder = Pick<OrderView, 'state' | 'kitchenId' | 'customerId' | 'assignedCar'>;
+	/**
+	 * Order fields the map reads: endpoints and lifecycle, nothing else. The
+	 * dropoff site is just its id here, so a recorded TickOrder (which carries
+	 * kitchenId/customerId rather than resolved sites) can be projected onto it.
+	 */
+	type MapOrder = {
+		state: OrderView['state'];
+		kitchen: { id: string };
+		customer: { id: string };
+		assignedCar: string | null;
+	};
 
 	interface Props {
 		city: CityView;
@@ -86,6 +95,12 @@
 	let renderer = $state('current');
 	let pixiReady = $state(false);
 	let pixiError = $state<string | null>(null);
+	/**
+	 * Full-page preview: the map card becomes a viewport overlay so the whole
+	 * city fits at the largest tile size the window allows, instead of the
+	 * dashboard size that reserves room for the HUD and side panels.
+	 */
+	let fullView = $state(false);
 
 	/**
 	 * Tile size adapts to the viewport so the whole dashboard fits without the
@@ -97,12 +112,38 @@
 	let viewportW = $state(1440);
 
 	const TILE = $derived.by(() => {
+		if (fullView) {
+			const byHeight = Math.floor((viewportH - 96) / Math.max(city.height, 1));
+			const byWidth = Math.floor((viewportW - 48) / Math.max(city.width, 1));
+			// A 14px floor would overflow a phone: the whole city must fit here.
+			return Math.max(8, Math.min(64, byHeight, byWidth));
+		}
 		const hudSpace = 415;
 		const sidePanelSpace = viewportW >= 1024 ? 465 : 68;
 		const byHeight = Math.floor((viewportH - hudSpace) / Math.max(city.height, 1));
 		const byWidth = Math.floor((viewportW - sidePanelSpace) / Math.max(city.width, 1));
 		return Math.max(14, Math.min(32, byHeight, byWidth));
 	});
+
+	// Full page exists to inspect the large Pixi render, not to enlarge the
+	// HTML fallback, so it closes whenever Pixi is no longer the active view.
+	$effect(() => {
+		if ((renderer !== 'pixi' || pixiError) && fullView) fullView = false;
+	});
+
+	$effect(() => {
+		if (!fullView) return;
+		const previous = document.body.style.overflow;
+		document.body.style.overflow = 'hidden';
+		return () => { document.body.style.overflow = previous; };
+	});
+
+	function handleKeydown(event: KeyboardEvent) {
+		if (event.key === 'Escape' && fullView) {
+			event.preventDefault();
+			fullView = false;
+		}
+	}
 
 	const rows = $derived(city.rows);
 	const preparingKitchens = $derived(city.kitchens.filter((kitchen) => typeof kitchen.queueLength === 'number' && typeof kitchen.slots === 'number' && kitchen.slots > 0 && rows[kitchen.y]?.[kitchen.x] !== undefined && rows[kitchen.y]?.[kitchen.x] !== '?'));
@@ -126,7 +167,8 @@
 		const overlays: { id: string; x: number; y: number; kind: string; label: string }[] = [];
 		const chargingTiles = new Set([...(city.chargers ?? []), ...(city.depots ?? [])].map(site => `${site.x},${site.y}`));
 		for (const disruption of disruptions) {
-			const kitchen = disruption.kind === 'strike' ? city.kitchens.find(site => site.id === disruption.kitchenID) : undefined;
+			// The strike's kitchen arrives on the disruption; no city scan per overlay.
+			const kitchen = disruption.kind === 'strike' ? disruption.kitchen : undefined;
 			const tiles = kitchen ? [kitchen] : disruption.tiles;
 			for (const tile of tiles) {
 				const glyph = rows[tile.y]?.[tile.x];
@@ -364,14 +406,14 @@
 		}
 		for (const order of orders) {
 			if (order.state === 'PENDING') {
-				mark(customers.get(order.customerId), 'H', 'pending', undefined);
+				mark(customers.get(order.customer.id), 'H', 'pending', undefined);
 				continue;
 			}
 			const state = order.state === 'PICKED_UP' ? 'carrying' : order.state === 'ASSIGNED' ? 'assigned' : null;
 			if (!state) continue;
 			const number = order.assignedCar ? fleetNumbers.get(order.assignedCar) : undefined;
-			mark(kitchens.get(order.kitchenId), 'K', state, state === 'assigned' ? number : undefined);
-			mark(customers.get(order.customerId), 'H', state, number);
+			mark(kitchens.get(order.kitchen.id), 'K', state, state === 'assigned' ? number : undefined);
+			mark(customers.get(order.customer.id), 'H', state, number);
 		}
 		for (const site of states.values()) site.fleetNumbers.sort((a, b) => a - b);
 		return states;
@@ -410,7 +452,15 @@
 	});
 </script>
 
-<div class="rounded-lg border border-edge-strong bg-[var(--color-map)] p-3">
+<svelte:window onkeydown={handleKeydown} />
+
+<div
+	class="rounded-lg border border-edge-strong bg-[var(--color-map)] p-3 {fullView
+		? 'fixed inset-0 z-[60] flex flex-col overflow-auto rounded-none border-0'
+		: ''}"
+	role={fullView ? 'region' : undefined}
+	aria-label={fullView ? 'Full page city map' : undefined}
+>
 	<div class="mb-3 flex flex-wrap items-center gap-2 text-xs text-muted">
 		<label class="flex min-h-11 items-center gap-2">
 			Map renderer
@@ -420,11 +470,21 @@
 			</select>
 		</label>
 		{#if renderer === 'pixi'}
+			{#if !pixiError}
+				<button
+					type="button"
+					class="min-h-11 rounded-lg border border-edge-strong px-3 font-semibold text-body"
+					aria-pressed={fullView}
+					onclick={() => (fullView = !fullView)}
+				>
+					{fullView ? 'Exit full page (Esc)' : 'Full page'}
+				</button>
+			{/if}
 			<span role="status">{pixiError ? `PixiJS unavailable: ${pixiError} Current map remains active.` : pixiReady ? 'WebGL terrain + vehicles · existing controls' : 'Loading PixiJS; current map remains active…'}</span>
 		{/if}
 	</div>
 	<div
-		class="relative mx-auto"
+		class="relative {fullView ? 'mx-auto my-auto' : 'mx-auto'}"
 		style="width: {city.width * TILE}px; height: {city.height * TILE}px;"
 	>
 		{#if renderer === 'pixi' && !pixiError}
@@ -483,7 +543,7 @@
 					class="absolute flex items-center justify-center rounded-[3px] bg-ink text-[12px] leading-none font-bold text-white {d.first
 						? 'pointer-events-auto'
 						: 'invisible'} {selected
-						? 'z-20 ring-2 ring-[var(--color-charger)] ring-offset-1 ring-offset-[var(--color-map)]'
+						? 'z-20 ring-2 ring-[var(--db-accent)] ring-offset-1 ring-offset-[var(--color-map)]'
 						: 'z-10'} {carrying ? 'drop-shadow-[0_0_4px_#f59e0b]' : assigned ? 'drop-shadow-[0_0_4px_#0284c7]' : ''}"
 					style="left: {car.x * TILE}px; top: {car.y * TILE}px; width: {TILE}px; height: {TILE}px; transition: left {d.glideMs}ms linear, top {d.glideMs}ms linear;"
 					class:pixi-car={pixiReady}
@@ -499,7 +559,7 @@
 					onclick={() => handleTile(car.x, car.y)}
 				>
 					<span class="h-full w-full p-px" class:text-[var(--color-danger)]={car.state === 'STRANDED'}><MapIcon kind={car.className.toLowerCase()} /></span>
-					{#if car.autoRun}<span class="absolute -top-2 left-0 rounded bg-indigo-700 px-0.5 text-[8px] text-white" aria-label="Auto-run enabled">AUTO</span>{/if}
+					{#if car.autoRun}<span class="absolute -top-2 left-0 rounded bg-[var(--db-solid)] px-0.5 text-[8px] text-white" aria-label="Auto-run enabled">AUTO</span>{/if}
 					{#if carrying || assigned}
 						<span class="absolute -top-0.5 -left-0.5 h-1.5 w-1.5 rounded-full ring-1 {carrying ? 'bg-amber-300 ring-amber-900' : 'bg-sky-300 ring-sky-900'}" aria-hidden="true"></span>
 					{/if}

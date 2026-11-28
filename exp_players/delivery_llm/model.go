@@ -18,7 +18,6 @@ type Infrastructure struct {
 		ChargingHub  int `json:"chargingHub"`
 	} `json:"prices"`
 	Limits struct {
-		Chargers  int `json:"chargers"`
 		HubLevels int `json:"hubLevels"`
 	} `json:"limits"`
 	AllowedKinds []string `json:"allowedKinds"`
@@ -28,6 +27,7 @@ type Snapshot struct {
 	Infrastructure Infrastructure `json:"infrastructure"`
 	ID             string         `json:"id"`
 	Tick           int            `json:"tick"`
+	Seq            int            `json:"seq"`
 	Paused         bool           `json:"paused"`
 	Speed          int            `json:"speed"`
 	City           City           `json:"city"`
@@ -70,18 +70,15 @@ type Snapshot struct {
 
 // Tier is one rung of the city's progression ladder.
 type Tier struct {
-	ID             string   `json:"id"`
-	Index          int      `json:"index"`
-	Title          string   `json:"title"`
-	Description    string   `json:"description"`
-	LicensePrice   int      `json:"licensePrice"`
-	Applied        bool     `json:"applied"`
-	AppliedTick    int      `json:"appliedTick"`
-	Forced         bool     `json:"forced"`
-	Eligible       bool     `json:"eligible"`
-	Unmet          []string `json:"unmet"`
-	CouncilDueTick *int     `json:"councilDueTick"`
-	Unlocks        []string `json:"unlocks"`
+	ID          string   `json:"id"`
+	Index       int      `json:"index"`
+	Title       string   `json:"title"`
+	Description string   `json:"description"`
+	Applied     bool     `json:"applied"`
+	AppliedTick int      `json:"appliedTick"`
+	Eligible    bool     `json:"eligible"`
+	Unmet       []string `json:"unmet"`
+	Unlocks     []string `json:"unlocks"`
 }
 
 // EndedWhy returns why the run ended and true, or "" and false while it is live.
@@ -193,6 +190,16 @@ func (s *Snapshot) OfferByID(id string) *Contract {
 	return nil
 }
 
+// OwnsLicense reports whether the player bought this automation licence.
+func (s *Snapshot) OwnsLicense(name string) bool {
+	for _, l := range s.Licenses {
+		if l == name {
+			return true
+		}
+	}
+	return false
+}
+
 // ChurnedCustomers returns the revealed customers a win-back could recover.
 func (s *Snapshot) ChurnedCustomers() []Point {
 	var out []Point
@@ -238,14 +245,14 @@ type Car struct {
 }
 
 type Order struct {
-	ID            string  `json:"id"`
-	Kind          string  `json:"kind"`
-	ItemName      string  `json:"itemName"`
-	Quantity      int     `json:"quantity"`
-	KitchenID     string  `json:"kitchenId"`
-	KitchenName   string  `json:"kitchenName"`
-	CustomerID    string  `json:"customerId"`
-	CustomerName  string  `json:"customerName"`
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	ItemName string `json:"itemName"`
+	Quantity int    `json:"quantity"`
+	Kitchen  Point  `json:"kitchen"`
+	// Customer is the dropoff site: the schema resolves it as an object, so an
+	// order carries its id, name and position together.
+	Customer      Point   `json:"customer"`
 	State         string  `json:"state"`
 	AssignedCar   string  `json:"assignedCar"`
 	CreatedTick   int     `json:"createdTick"`

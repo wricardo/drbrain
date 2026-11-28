@@ -16,6 +16,7 @@ export function disruptionName(kind: string): string {
 }
 
 export function disruptionArea(disruption: Disruption): string {
+	if (disruption.kitchen) return disruption.kitchen.name;
 	if (disruption.kitchenID) return `Kitchen ${disruption.kitchenID}`;
 	if (disruption.district) return disruption.district;
 	if (!disruption.tiles.length) return 'Whole city';
@@ -32,7 +33,7 @@ export function disruptionArea(disruption: Disruption): string {
 export function contractTitle(contract: ContractOffer): string {
 	switch (contract.kind) {
 		case 'district_volume': return `${contract.district}: ${contract.target} deliveries`;
-		case 'kitchen_exclusive': return `Exclusive kitchen: ${contract.kitchenID}`;
+		case 'kitchen_exclusive': return `Exclusive kitchen: ${contract.kitchen?.name ?? contract.kitchenID}`;
 		case 'zero_expiry': return `Zero expiries for ${contract.target} ticks`;
 		default: return contract.kind;
 	}

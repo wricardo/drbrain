@@ -13,16 +13,22 @@ func simPolicyWorld(t *testing.T, configure func(*engine.CityConfig)) *engine.Wo
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Tiers = nil
 	cfg.Calendar = nil
 	cfg.StartMoney = 0
 	cfg.TicksPerMonth = 120
+	// Drop the shipped ladder: these fixtures reconfigure the city and derive a
+	// tier 0 that unlocks what they author. A test that wants a locked mechanic
+	// supplies its own ladder through configure.
+	cfg.Tiers = nil
 	for name, class := range cfg.CarClasses {
 		class.MaxBattery = 1000
 		cfg.CarClasses[name] = class
 	}
 	if configure != nil {
 		configure(cfg)
+	}
+	if len(cfg.Tiers) == 0 {
+		cfg.Tiers = []engine.TierConfig{engine.FreeStartTier(cfg)}
 	}
 	city, err := engine.NewCity(cfg)
 	if err != nil {
@@ -144,24 +150,21 @@ func TestSimReservesNewFleetOperatingCosts(t *testing.T) {
 	}
 }
 
-func TestSimTierPurchaseRequiresOneAndHalfMonthsRunway(t *testing.T) {
+// Tiers need no bot action: the city applies its next tier the moment the
+// requirements are met, so the sim inherits progression from Advance alone.
+func TestSimProgressesTiersWithoutBuying(t *testing.T) {
 	w := simPolicyWorld(t, func(cfg *engine.CityConfig) {
 		simPolicyEconomy(cfg)
 		cfg.Tiers = []engine.TierConfig{
 			{ID: "opening", Title: "Opening", Unlocks: []string{string(engine.MechEconomy)}},
-			{ID: "expansion", Title: "Expansion", LicensePrice: 100},
+			{ID: "expansion", Title: "Expansion", Requires: engine.TierRequires{MinTick: 5}},
 		}
 	})
-	reserve := (3*w.Economy().MonthlyCostEstimate + 1) / 2
-	w.Ledger.Money = 100 + reserve - 1
-	botSpend(w)
-	if w.Tier() != 0 {
-		t.Fatal("bought a licence below the runway threshold")
+	for w.Tier() == 0 {
+		w.AdvanceNoPause()
 	}
-	w.Ledger.Money++
-	botSpend(w)
-	if w.Tier() != 1 || w.Ledger.Money != reserve {
-		t.Fatalf("tier/cash = %d/%d, want 1/%d", w.Tier(), w.Ledger.Money, reserve)
+	if w.Tier() != 1 {
+		t.Fatalf("tier = %d, want the expansion tier applied by the clock alone", w.Tier())
 	}
 }
 

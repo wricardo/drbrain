@@ -17,7 +17,7 @@ import (
 const reputationCalendarFields = `tick
 	districts { name rate outcomes payMultiplier customers }
 	calendar { day timeOfDay multiplier isPeak nextPeakTick curve }
-	openOrders { id customerId district payMultiplier }
+	openOrders { id customer { id } district payMultiplier }
 	ledger { reputation }`
 
 type reputationCalendarSnapshot struct {
@@ -37,8 +37,10 @@ type reputationCalendarSnapshot struct {
 		Curve                 [][]float64
 	}
 	OpenOrders []struct {
-		ID, CustomerID, District string
-		PayMultiplier            float64
+		ID            string
+		Customer      struct{ ID string }
+		District      string
+		PayMultiplier float64
 	}
 	Ledger struct{ Reputation float64 }
 }
@@ -49,10 +51,10 @@ func reputationCalendarConfig(t *testing.T) *engine.CityConfig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Drop the shipped ladder: these tests replace the districts it reveals.
+	// newReputationCalendarServer derives a tier 0 once every config block is
+	// final, so optional mechanics stay reachable.
 	cfg.Tiers = nil
-	cfg.Districts = map[string]engine.DistrictConfig{
-		"service": {Rects: [][4]int{{0, 0, cfg.Width - 1, cfg.Height - 1}}},
-	}
 	cfg.Reputation = &engine.ReputationConfig{
 		Window: 50, GlobalWindow: 100, InitialRate: 0.9, PayFloor: 0.4,
 		Scores: engine.ReputationScores{OnTime: 1, Late: 0.5, Declined: 0.5},
@@ -60,12 +62,33 @@ func reputationCalendarConfig(t *testing.T) *engine.CityConfig {
 	cfg.Calendar = &engine.CalendarConfig{
 		DayTicks: 20, DemandCurve: [][2]float64{{0, 1}, {0.5, 3}, {1, 1}}, PeakThreshold: 2,
 	}
+	cfg.Districts = map[string]engine.DistrictConfig{
+		"service": {Rects: [][4]int{{0, 0, cfg.Width - 1, cfg.Height - 1}}},
+	}
+	// The ladder is deliberately left empty here. Callers add config blocks
+	// (Automation, PrepTicks, Economy, ...) after this returns, and tier 0 must
+	// unlock whatever the final config contains. newReputationCalendarServer
+	// derives it once every block is final; tests that build a world directly
+	// call engine.FreeStartTier themselves.
 	return cfg
+}
+
+// deriveTiers gives cfg the free tier 0 its final set of config blocks implies,
+// unless the caller authored a ladder (which is how a test keeps a mechanic
+// locked). Idempotent, so it is safe to call from several entry points.
+func deriveTiers(cfg *engine.CityConfig) {
+	if len(cfg.Tiers) == 0 {
+		cfg.Tiers = []engine.TierConfig{engine.FreeStartTier(cfg)}
+	}
 }
 
 // Private configs exercise optional mechanics without changing shipped progression.
 func newReputationCalendarServer(t *testing.T, cfg *engine.CityConfig) (*httptest.Server, *session.Manager) {
 	t.Helper()
+	// Callers mutate config blocks after building the base, so the ladder that
+	// unlocks them is derived here, once every block is final. A caller that
+	// authors its own tiers (to keep a mechanic locked) is left alone.
+	deriveTiers(cfg)
 	raw, err := json.Marshal(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -143,6 +166,7 @@ func TestDistrictAndCalendarSnapshotQuery(t *testing.T) {
 
 func TestDistrictCalendarSnapshotOwnsCurve(t *testing.T) {
 	cfg := reputationCalendarConfig(t)
+	deriveTiers(cfg)
 	city, err := engine.CityFromConfig(cfg)
 	if err != nil {
 		t.Fatal(err)

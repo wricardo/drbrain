@@ -9,137 +9,6 @@ import (
 	"testing"
 )
 
-// The sell question offers every car a sale could legally take, once it is
-// asked at all: it only appears when Jev's last fleet target is below the
-// current size (TestSellQuestionOnlyAskedAboveTarget). The planner's knowledge —
-// age, idle time, and whether the rest of the fleet could still serve a pending
-// order — is printed on the option; it never removes it.
-
-func TestJustDeliveredCarIsOfferedWithIdleNote(t *testing.T) {
-	s := &Snapshot{
-		Tick: 1527,
-		Cars: []Car{
-			{ID: "car_9", ClassName: "van", Battery: 80, MaxBattery: 72},
-			{ID: "car_10", ClassName: "van", Battery: 72, MaxBattery: 72},
-		},
-	}
-	f := newFleetLedger()
-	f.bought["car_9"] = 1000
-	f.bought["car_10"] = 1497
-	// car_9 was working right up to this tick; car_10 has been idle much longer.
-	f.observe(&Snapshot{Tick: 1526, Cars: s.Cars[:1],
-		OpenOrders: []Order{{ID: "ord_30", State: "ASSIGNED", AssignedCar: "car_9", PayMultiplier: 1}}})
-	got := sellCriteria(s, f, analyze(s))
-	entry, ok := got["car_9"]
-	if !ok {
-		t.Fatalf("car that delivered this tick not offered: %v", got)
-	}
-	if want := "idle 1 ticks"; !contains(entry, want) {
-		t.Fatalf("entry %q missing %q", entry, want)
-	}
-	if want := "owned 527 ticks"; !contains(entry, want) {
-		t.Fatalf("entry %q missing %q", entry, want)
-	}
-	// A car never seen busy in this run carries no idle figure at all.
-	if entry := got["car_10"]; contains(entry, "idle") {
-		t.Fatalf("unknown idle history invented: %q", entry)
-	}
-}
-
-// TestSellCandidateCarriesTheHarmsWarning keeps the run-6 lesson visible to Jev
-// without hiding the choice: selling car_35 would leave ord_9 unserved, and the
-// option says so.
-func TestSellCandidateCarriesTheHarmsWarning(t *testing.T) {
-	s := &Snapshot{
-		Tick: 5356,
-		City: City{
-			ID: "c", Width: 4, Height: 4,
-			Rows:      []string{"....", ".kk.", ".cc.", "...."},
-			Kitchens:  []Point{{ID: "k1", X: 1, Y: 1}},
-			Customers: []Point{{ID: "c1", X: 1, Y: 2}},
-			Depots:    []Point{{ID: "d_main", X: 0, Y: 0}},
-		},
-		Cars: []Car{
-			// truck parked beside the kitchen: the only car that can serve
-			{ID: "car_35", ClassName: "truck", X: 1, Y: 0, Battery: 96, MaxBattery: 96, Capacity: 40, FreeBoxes: 40},
-			// scooter too small for the 10-box order
-			{ID: "car_36", ClassName: "scooter", X: 0, Y: 0, Battery: 48, MaxBattery: 48, Capacity: 4, FreeBoxes: 4},
-		},
-		OpenOrders: []Order{
-			{ID: "ord_9", Quantity: 10, KitchenID: "k1", CustomerID: "c1", State: "PENDING", TicksLeft: 900, Reward: 300, PayMultiplier: 1},
-		},
-		CarClasses: []Class{{ClassName: "van", Price: 600, Capacity: 24, MaxBattery: 72, Unlocked: true}},
-	}
-	an := analyze(s)
-	if f := an.Fact("ord_9"); f == nil || !f.A.OK || f.A.CarID != "car_35" {
-		t.Fatalf("fixture must have car_35 as the only server: %+v", f)
-	}
-	got := sellCriteria(s, newFleetLedger(), an)
-	entry, ok := got["car_35"]
-	if !ok {
-		t.Fatalf("only capable car hidden from the question: %v", got)
-	}
-	if want := "warning: removing car_35 would leave ord_9 unserved"; !contains(entry, want) {
-		t.Fatalf("entry %q missing %q", entry, want)
-	}
-	// The surplus scooter carries no warning: the order does not need it.
-	if entry := got["car_36"]; contains(entry, "warning") {
-		t.Fatalf("surplus car warned about: %q", entry)
-	}
-}
-
-func TestSellCriteriaOmitsCargoAndAssignedCars(t *testing.T) {
-	queued := []string{"EAST"}
-	s := &Snapshot{
-		Tick: 100,
-		Cars: []Car{
-			{ID: "car_1", ClassName: "van", Load: 14},
-			{ID: "car_2", ClassName: "van", QueuedMoves: queued},
-			{ID: "car_3", ClassName: "van"},
-		},
-		OpenOrders: []Order{{ID: "ord_1", State: "ASSIGNED", AssignedCar: "car_2", Quantity: 4, PayMultiplier: 1}},
-	}
-	got := sellCriteria(s, newFleetLedger(), analyze(s))
-	if _, ok := got["car_1"]; ok {
-		t.Fatalf("car carrying cargo offered: %v", got)
-	}
-	if _, ok := got["car_2"]; ok {
-		t.Fatalf("car with a live order offered: %v", got)
-	}
-	if _, ok := got["car_3"]; !ok {
-		t.Fatalf("free car not offered: %v", got)
-	}
-}
-
-func TestSellCriteriaNeverOffersTheLastCar(t *testing.T) {
-	s := &Snapshot{Tick: 10, Cars: []Car{{ID: "car_1", ClassName: "van"}}}
-	got := sellCriteria(s, newFleetLedger(), analyze(s))
-	if len(got) != 1 || got["none"] == "" {
-		t.Fatalf("last car offered for sale: %v", got)
-	}
-}
-
-// TestBuyAndSellInSameCycleCannotBothLand pins the one cross-question rule that
-// survives: a sale loses to a same-cycle purchase, because the two answers
-// contradict each other and the fleet would shrink during the bottleneck that
-// prompted the purchase.
-func TestBuyAndSellInSameCycleCannotBothLand(t *testing.T) {
-	// Cycle 40 of run 3: Jev answered buy=van and sell=car_25 on one snapshot.
-	s := &Snapshot{Cars: []Car{{ID: "car_25", ClassName: "van"}}}
-	if ok, note := resolveSell("car_25", "van", s); ok {
-		t.Fatalf("sale survived a same-cycle purchase: %q", note)
-	}
-	// A sale alone lands, whatever confidence Jev attached to it: the answer is
-	// the decision, not the probability.
-	if ok, _ := resolveSell("car_25", "", s); !ok {
-		t.Fatal("sale dropped without a purchase")
-	}
-	// An unknown car is never sold.
-	if ok, _ := resolveSell("car_99", "", s); ok {
-		t.Fatal("unknown car sold")
-	}
-}
-
 func TestNewCarsDetectsPurchase(t *testing.T) {
 	before := &Snapshot{Cars: []Car{{ID: "car_1"}}}
 	after := &Snapshot{Cars: []Car{{ID: "car_1"}, {ID: "car_9", ClassName: "van"}}}
@@ -207,13 +76,10 @@ func TestKindRulesUsePressureSizesAndOptionalBlocks(t *testing.T) {
 	s := &Snapshot{Pressure: 2, Mode: "STANDARD", CreditLimit: 500, InterestDueEstimate: 3, BankruptcyRisk: true}
 	var b strings.Builder
 	writeMechanics(&b, s, &r)
-	for _, want := range []string{"quantity 3..7", "deadline x1.5", "pay x2", "credit limit $500", "interest due estimate $3", "bankruptcy risk true", "route_planner_per_day", "generated districts"} {
+	for _, want := range []string{"quantity 3..7", "deadline x1.5", "pay x2", "credit limit $500", "interest due estimate $3", "bankruptcy risk true", "ROUTE_PLANNER (drive-to) $99 once + $7 per billing day", "generated districts"} {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("missing %q: %s", want, b.String())
 		}
-	}
-	if strings.Contains(b.String(), "Dispatcher config") {
-		t.Fatal("absent dispatcher advertised")
 	}
 	b.Reset()
 	writeMechanics(&b, s, nil)
@@ -222,39 +88,35 @@ func TestKindRulesUsePressureSizesAndOptionalBlocks(t *testing.T) {
 	}
 }
 
-func TestManualPlannerOverridesAutoRunBeforeReusingQueue(t *testing.T) {
-	clears := 0
+// Engine-driven cars are a decision: planMoves must leave auto-run and
+// drive-to cars alone, and only the auto_run answer takes control back.
+func TestPlanMovesLeavesEngineDrivenCarsAlone(t *testing.T) {
+	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		var body struct {
-			Query string `json:"query"`
-		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
-			t.Error(err)
-		}
-		if !strings.Contains(body.Query, "deliveryClearMoves") {
-			t.Errorf("unexpected query: %s", body.Query)
-		}
-		clears++
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"data":{"deliveryClearMoves":{"tick":100}}}`))
+		calls++
+		t.Errorf("unexpected mutation: %s", req.URL.Path)
+		_, _ = w.Write([]byte(`{"data":{}}`))
 	}))
 	defer srv.Close()
-	car := scooter("car_a", 0)
-	car.AutoRun, car.QueuedMoves = true, []string{"EAST", "EAST", "EAST"}
-	s := corridor([]Car{car}, nil)
+	auto := scooter("car_a", 0)
+	auto.AutoRun, auto.QueuedMoves = true, []string{"EAST", "EAST", "EAST"}
+	stopped := scooter("car_b", 4)
+	stopped.QueuedMoves = []string{"EAST", "EAST", "EAST"}
+	stopped.Stops = []Point{{X: 7, Y: 0}}
+	s := corridor([]Car{auto, stopped}, nil)
 	_, _ = planMoves(context.Background(), NewClient(srv.URL, "s", "t"), s, newGrid(s), nil, &ExecResult{})
-	if clears != 1 {
-		t.Fatalf("manual takeover cleared %d times, want 1", clears)
+	if calls != 0 {
+		t.Fatalf("planMoves touched engine-driven cars %d times", calls)
 	}
 }
 
 func TestBuyAllowedUsesCreditAwareServerQuote(t *testing.T) {
 	s := &Snapshot{CreditLimit: 500, Ledger: Ledger{Money: -20}, CarClasses: []Class{{ClassName: "scooter", Price: 250, Unlocked: true, Affordable: true}}}
-	if why, ok := buyAllowed(s, &Decision{BuyClass: "scooter"}); !ok {
+	if why, ok := buyAllowed(s, "scooter"); !ok {
 		t.Fatalf("server-affordable credit purchase refused: %s", why)
 	}
 	s.CarClasses[0].Affordable = false
-	if _, ok := buyAllowed(s, &Decision{BuyClass: "scooter"}); ok {
+	if _, ok := buyAllowed(s, "scooter"); ok {
 		t.Fatal("unaffordable purchase allowed")
 	}
 }

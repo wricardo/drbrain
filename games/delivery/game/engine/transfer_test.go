@@ -194,9 +194,9 @@ func TestTransferColdKeepsOriginalClock(t *testing.T) {
 
 func TestTransferRequiresExplicitTierUnlock(t *testing.T) {
 	w, _, o, _, to := transferWorld(t)
-	w.tiers = nil
+	w.unlocked = map[Mechanic]bool{}
 	if w.Unlocked(MechTransfer) || !errors.Is(w.TransferOrder(o.ID, to.ID), ErrLocked) {
-		t.Fatal("tierless city silently enabled transfer")
+		t.Fatal("no tier unlocked transfer and it ran anyway")
 	}
 	start := tierZero()
 	next := TierConfig{ID: "transfer", Title: "Hub and spoke", Unlocks: []string{string(MechTransfer)}}
@@ -204,7 +204,7 @@ func TestTransferRequiresExplicitTierUnlock(t *testing.T) {
 	if w.Unlocked(MechTransfer) {
 		t.Fatal("future tier enabled transfer early")
 	}
-	if err := w.BuyTier(); err != nil {
+	if err := w.ApplyNextTierForTest(); err != nil {
 		t.Fatal(err)
 	}
 	if !w.Unlocked(MechTransfer) {

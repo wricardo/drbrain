@@ -1,30 +1,24 @@
 <script lang="ts">
 	import type { TierView } from '$lib/delivery/api';
 	import Panel from '$lib/delivery/Panel.svelte';
-	import Button from '@drbrain/ui/components/Button.svelte';
 	import {
-		councilCountdown, forcedTierFee, nextTierRule, tierBuyReason, tierRequirements, unlockHelp,
+		nextTierRule, tierRequirements, unlockHelp,
 		type ModifierView, type TierRules
 	} from './tiers';
 
 	interface Props {
 		tiers: TierView[];
 		tick: number;
-		money: number;
 		deliveries?: number;
 		reputation?: number;
-		creditLimit?: number;
-		mode?: string;
 		rules?: TierRules | null;
 		modifiers?: ModifierView[];
-		busy?: boolean;
 		runOver?: boolean;
-		onBuy?: () => void;
 	}
 
 	let {
-		tiers, tick, money, deliveries = 0, reputation = 0, creditLimit = 0, mode = 'STANDARD',
-		rules = null, modifiers = [], busy = false, runOver = false, onBuy
+		tiers, tick, deliveries = 0, reputation = 0,
+		rules = null, modifiers = [], runOver = false
 	}: Props = $props();
 
 	const history = $derived(tiers.filter((tier) => tier.applied));
@@ -32,13 +26,6 @@
 	const next = $derived(tiers.find((tier) => !tier.applied));
 	const rule = $derived(next ? nextTierRule(next, tiers, rules) : null);
 	const requirements = $derived(rule ? tierRequirements(rule, tick, deliveries, reputation) : []);
-	const countdown = $derived(next && rule ? councilCountdown(next.councilDueTick, tick, rule.graceTicks) : null);
-	const dueIn = $derived(next?.councilDueTick != null ? Math.max(0, next.councilDueTick - tick) : null);
-	const creditEnabled = $derived(creditLimit > 0 || Boolean(rules?.creditConfigured && history.some((tier) => tier.unlocks.includes('credit'))));
-	const reason = $derived(next ? tierBuyReason(next, {
-		money, creditLimit, relaxedCredit: mode === 'RELAXED' && creditEnabled, busy, runOver
-	}) : null);
-	const dollars = (value: number) => `$${value.toLocaleString('en-US')}`;
 </script>
 
 {#snippet unlocks(tier: TierView)}
@@ -78,7 +65,6 @@
 					<h4 class="mb-2 text-xs font-semibold">Unlocks</h4>
 					{@render unlocks(next)}
 				</div>
-				<p class="font-semibold">Licence {dollars(next.licensePrice)}</p>
 				<div>
 					<h4 class="mb-2 text-xs font-semibold">Requirements</h4>
 					<ul class="space-y-1 text-xs">
@@ -101,35 +87,17 @@
 					</ul>
 				</div>
 				<div class="space-y-1 text-xs text-[var(--db-muted)]">
-					{#if dueIn !== null}
-						<p class="font-medium text-[var(--db-ink)]">Council applies it in {dueIn} tick{dueIn === 1 ? '' : 's'} · tick {next.councilDueTick}</p>
-						{#if countdown}
-							<progress class="council-progress" value={countdown.elapsed} max={countdown.total} aria-label="Council grace period elapsed"></progress>
-						{/if}
-					{:else if rule?.graceTicks === 0}
-						<p>The council will not force this tier.</p>
-					{:else if rule}
-						<p>Council countdown starts once requirements are met: {rule.graceTicks} ticks.</p>
+					{#if runOver}
+						<p>This run has ended, so no further tiers will apply.</p>
+					{:else if next.eligible}
+						<p class="font-medium text-[var(--db-ink)]">Applying now: the next tick opens this tier.</p>
 					{:else}
-						<p>Detailed council rules are unavailable.</p>
-					{/if}
-					{#if rule && rule.graceTicks > 0}
-						<p>Forced expansion fee: <strong>{dollars(forcedTierFee(next.licensePrice, rule.feeShare))}</strong>, charged even if it takes you beyond available credit.</p>
+						<p>This tier opens on its own once every requirement above is met. No purchase is needed.</p>
 					{/if}
 				</div>
-				{#if onBuy}
-					<Button class="w-full" disabled={Boolean(reason)} aria-describedby="tier-buy-reason" onclick={onBuy}>Buy licence {dollars(next.licensePrice)}</Button>
-					<p id="tier-buy-reason" class="text-xs text-[var(--db-muted)]">
-						{reason ?? (mode === 'RELAXED' && creditEnabled ? 'Relaxed credit permits this purchase without a borrowing limit.' : `${dollars(money + creditLimit)} available including credit.`)}
-					</p>
-				{:else}
-					<p class="text-xs text-[var(--db-muted)]">Only the session owner can buy a tier licence.</p>
-				{/if}
 			</section>
 		{:else if tiers.length}
 			<p class="text-xs text-[var(--db-muted)]">All available tiers are open.</p>
-		{:else}
-			<p class="text-xs text-[var(--db-muted)]">This city has no tier ladder.</p>
 		{/if}
 		<section aria-label="Active modifiers">
 			<h3 class="mb-2 font-semibold">Active modifiers</h3>
@@ -154,7 +122,7 @@
 					{#each history.toReversed() as tier (tier.id)}
 						<li>
 							<p class="font-medium">Tier {tier.index} · {tier.title}</p>
-							<p class="text-xs text-[var(--db-muted)]">{tier.index === 0 ? 'Starting tier' : tier.forced ? 'Forced by council' : 'Bought'} · tick {tier.appliedTick}</p>
+							<p class="text-xs text-[var(--db-muted)]">{tier.index === 0 ? 'Starting tier' : 'Applied automatically'} · tick {tier.appliedTick}</p>
 						</li>
 					{/each}
 				</ol>
@@ -167,5 +135,4 @@
 	.tier-card { min-width: 0; overflow-wrap: anywhere; border: 1px solid var(--db-line); border-radius: 10px; padding: .75rem; background: var(--db-surface); color: var(--db-ink); }
 	.check { display: flex; gap: .4rem; color: var(--db-muted); }
 	.met { color: var(--db-success); }
-	.council-progress { width: 100%; height: .55rem; accent-color: var(--db-accent); }
 </style>

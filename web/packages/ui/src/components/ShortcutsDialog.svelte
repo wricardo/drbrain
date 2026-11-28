@@ -5,14 +5,14 @@
 	let {
 		items,
 		onclose,
-		tone = 'indigo',
+		tone = 'accent',
 		closeOnEscape = true,
 		closeOnQuestion = false,
 		footer
 	}: {
 		items: { keys: string[]; action: string }[];
 		onclose: () => void;
-		tone?: 'indigo' | 'tesla';
+		tone?: 'accent' | 'tesla';
 		closeOnEscape?: boolean;
 		closeOnQuestion?: boolean;
 		footer?: Snippet;
@@ -58,15 +58,15 @@
 		</div>
 	</div>
 {:else}
-	<div class="fixed inset-0 z-50 flex items-center justify-center bg-indigo-950/40 p-4 dark:bg-black/60" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
+	<div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 dark:bg-black/60" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
 		<div role="dialog" aria-modal="true" aria-labelledby="shortcuts-title" class="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl" data-testid="shortcuts-dialog">
 			<div class="flex items-center justify-between">
-				<h2 id="shortcuts-title" class="text-lg font-semibold text-indigo-950">Keyboard shortcuts</h2>
+				<h2 id="shortcuts-title" class="text-lg font-semibold text-[var(--db-ink)]">Keyboard shortcuts</h2>
 				<button bind:this={closeBtn} type="button" class="rounded-full px-2 text-lg leading-none text-slate-500 hover:bg-slate-100" aria-label="Close" onclick={onclose}>×</button>
 			</div>
 			<dl class="mt-3 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 text-sm">
 				{#each items as s (`${s.keys.join('|')}|${s.action}`)}
-					<dt><kbd class="rounded border border-indigo-200 bg-indigo-50 px-1.5 font-mono text-xs">{s.keys.join(' / ')}</kbd></dt>
+					<dt><kbd class="rounded border border-[var(--db-accent)]/30 bg-[var(--db-accent-wash)] px-1.5 font-mono text-xs">{s.keys.join(' / ')}</kbd></dt>
 					<dd class="text-slate-700">{s.action}</dd>
 				{/each}
 			</dl>

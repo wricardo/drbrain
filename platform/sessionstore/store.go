@@ -63,6 +63,11 @@ type Counters struct {
 	// finished run, so a picker can show both without decoding the payload.
 	Mode    string `json:"mode,omitempty"`
 	RunOver bool   `json:"run_over,omitempty"`
+	// Tier is the last applied tier index and Cars is the fleet size. Both are
+	// what a session list is compared on; absent (0) also describes a save that
+	// never published them, which then decodes its payload as before.
+	Tier int `json:"tier,omitempty"`
+	Cars int `json:"cars,omitempty"`
 }
 
 // Store is the durable session interface. Games keep their live session

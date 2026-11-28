@@ -3,7 +3,6 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
-	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -11,11 +10,11 @@ import (
 
 func proceduralTestConfig() *ProceduralConfig {
 	return &ProceduralConfig{
-		ChunkSize: 11, ChunksPerTier: 1, LicenseBase: 40, LicenseGrowth: 1.35,
-		MinTicksInTier: 10, CouncilGraceTicks: 20, ForcedFeeShare: 0.5,
-		Customers: ProceduralCustomersConfig{Min: 3, Max: 6, IntervalMin: 45, IntervalMax: 80, Jitter: 15},
-		Kitchens:  ProceduralKitchensConfig{Min: 1, Max: 2, MenuMin: 1, MenuMax: 1},
-		Chargers:  ProceduralChargersConfig{Min: 0, Max: 1}, WaterFromTier: 3, MaxAttempts: 8,
+		ChunkSize: 11, ChunksPerTier: 1,
+		MinTicksInTier: 10,
+		Customers:      ProceduralCustomersConfig{Min: 3, Max: 6, IntervalMin: 45, IntervalMax: 80, Jitter: 15},
+		Kitchens:       ProceduralKitchensConfig{Min: 1, Max: 2, MenuMin: 1, MenuMax: 1},
+		Chargers:       ProceduralChargersConfig{Min: 0, Max: 1}, WaterFromTier: 3, MaxAttempts: 8,
 	}
 }
 
@@ -127,21 +126,17 @@ func TestProceduralFallbackAlwaysValidates(t *testing.T) {
 func TestFiveProceduralPurchasesGrowAndSpawn(t *testing.T) {
 	w, _ := proceduralTestWorld(t)
 	width, height := w.City.Width, w.City.Height
-	for ordinal := range 5 {
+	for range 5 {
 		next := len(w.TierLog)
 		if len(w.Tiers()) != next+1 {
 			t.Fatal("next procedural tier missing from read-only view")
-		}
-		price := int(math.Round(40 * math.Pow(1.35, float64(ordinal))))
-		if w.tiers[next].LicensePrice != price {
-			t.Fatalf("tier %d price = %d, want %d", next, w.tiers[next].LicensePrice, price)
 		}
 		prior := w.TierLog[next-1].Tick
 		if w.tiers[next].Requires.MinTick != prior+10 {
 			t.Fatal("procedural tick requirement is not relative to prior application")
 		}
 		w.Tick = prior + 10
-		if err := w.BuyTier(); err != nil {
+		if err := w.ApplyNextTierForTest(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -169,7 +164,7 @@ func TestProceduralSaveReplayIsExact(t *testing.T) {
 	w, cfg := proceduralTestWorld(t)
 	for i := range 5 {
 		w.Tick = int64(30 + i*37)
-		if err := w.BuyTier(); err != nil {
+		if err := w.ApplyNextTierForTest(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -241,7 +236,7 @@ func TestProceduralFailureDoesNotRevealHiddenAuthoredRing(t *testing.T) {
 }
 
 func TestProceduralAuthoredHelperRemainsFinite(t *testing.T) {
-	last := paveTier(0, TierRequires{}, 0, 0)
+	last := paveTier(TierRequires{})
 	last.Unlocks = append(last.Unlocks, string(MechProcedural))
 	cfg := tierCityConfig([]TierConfig{tierZero(), last})
 	cfg.Procedural = proceduralTestConfig()
@@ -276,17 +271,12 @@ func TestProceduralAuthoredHelperRemainsFinite(t *testing.T) {
 		t.Fatal("procedural tier eligible before the relative minimum tick")
 	}
 	w.Tick = 133
-	w.stepCouncil()
-	if due := w.Tiers()[next].CouncilDueTick; due != 153 {
-		t.Fatalf("council due = %d, want 153", due)
+	w.stepTiers()
+	if len(w.TierLog) != next+1 {
+		t.Fatal("the procedural tier did not apply once its min tick was reached")
 	}
-	w.Tick = 153
-	w.stepCouncil()
-	if len(w.TierLog) != next+1 || !w.TierLog[next].Forced {
-		t.Fatal("council did not force the next procedural tier")
-	}
-	if got := w.tiers[len(w.TierLog)].Requires.MinTick; got != 163 {
-		t.Fatalf("forced tier next minimum tick = %d, want 163", got)
+	if got := w.tiers[len(w.TierLog)].Requires.MinTick; got != 143 {
+		t.Fatalf("next procedural minimum tick = %d, want 143", got)
 	}
 }
 
@@ -304,7 +294,7 @@ func TestProceduralMultipleChunksAndFailedTierAreAtomic(t *testing.T) {
 	}
 	w.Ledger.Money = 10000
 	w.Tick = 10
-	if err := w.BuyTier(); err != nil {
+	if err := w.ApplyNextTierForTest(); err != nil {
 		t.Fatal(err)
 	}
 	for _, prefix := range []string{"proc_0_", "proc_1_"} {
@@ -327,7 +317,7 @@ func TestProceduralMultipleChunksAndFailedTierAreAtomic(t *testing.T) {
 	w.proceduralCfg.Kitchens.Min = 10000
 	w.proceduralCfg.Kitchens.Max = 10000
 	w.proceduralCfg.MaxAttempts = 0
-	if err := w.BuyTier(); err == nil {
+	if err := w.ApplyNextTierForTest(); err == nil {
 		t.Fatal("an invalid next generated tier was accepted")
 	}
 	if w.City.RenderASCII(nil) != before || w.Ledger.Money != money || len(w.TierLog) != applied || len(w.tiers) != ladder {

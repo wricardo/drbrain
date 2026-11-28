@@ -3,35 +3,101 @@ package engine
 import (
 	"fmt"
 	"math"
+	"slices"
 )
 
 // License is a purchased automation capability, separate from its tier unlock.
 type License string
 
 const (
+	// LicenseRoutePlanner sells deliveryDriveTo: one engine-planned destination.
 	LicenseRoutePlanner License = "route_planner"
-	LicenseDispatcher   License = "dispatcher"
+	// LicenseAutopilot sells auto-run: assigned pickups, dropoffs and charging
+	// are driven by the engine. It requires LicenseRoutePlanner: auto-run is
+	// drive-to applied to assigned work, so the cheaper licence comes first.
+	LicenseAutopilot License = "autopilot"
 )
+
+// knownLicense reports whether a saved licence map entry still names a
+// capability this build sells.
+func knownLicense(l License) bool { return l == LicenseRoutePlanner || l == LicenseAutopilot }
+
+// licensePrice is the one-off price of an automation licence.
+func (w *World) licensePrice(l License) int {
+	if l == LicenseAutopilot {
+		return w.automationCfg.AutopilotPrice
+	}
+	return w.automationCfg.RoutePlannerPrice
+}
+
+// licensePerDay is the daily fee of an automation licence.
+func (w *World) licensePerDay(l License) int {
+	if l == LicenseAutopilot {
+		return w.automationCfg.AutopilotPerDay
+	}
+	return w.automationCfg.RoutePlannerPerDay
+}
+
+// hasLicense reports whether the capability is usable: its mechanic is unlocked
+// and the licence is owned. Auto-run builds on drive-to, so owning the autopilot
+// also requires the route planner licence.
+func (w *World) hasLicense(l License) bool {
+	if w.automationCfg == nil || !w.Unlocked(MechRoutePlanner) || !w.Licenses[string(l)] {
+		return false
+	}
+	if l == LicenseAutopilot {
+		return w.Licenses[string(LicenseRoutePlanner)]
+	}
+	return true
+}
+
+// ownsAnyLicense reports whether any automation licence is owned, which is
+// what keeps daily fees billing.
+func (w *World) ownsAnyLicense() bool {
+	return w.Licenses[string(LicenseRoutePlanner)] || w.Licenses[string(LicenseAutopilot)]
+}
+
+// LicenseOffer is one licence's authored terms: what BuyLicense charges now,
+// what it bills per day once owned, and its prerequisite.
+type LicenseOffer struct {
+	License License
+	Price   int
+	// PerDay is the authored fee before the pressure cost multiplier;
+	// AutomationDailyCost is the total actually billed for owned licences.
+	PerDay int
+	Owned  bool
+	// Requires is the licence that must be bought first, "" for none.
+	Requires License
+}
+
+// LicenseOffers lists every licence this city prices, in purchase order: the
+// route planner before the autopilot that builds on it. Nil when the city has
+// no automation block, because then nothing is for sale.
+func (w *World) LicenseOffers() []LicenseOffer {
+	if w.automationCfg == nil {
+		return nil
+	}
+	offers := make([]LicenseOffer, 0, 2)
+	for _, l := range []License{LicenseRoutePlanner, LicenseAutopilot} {
+		offer := LicenseOffer{License: l, Price: w.licensePrice(l), PerDay: w.licensePerDay(l), Owned: w.Licenses[string(l)]}
+		if l == LicenseAutopilot {
+			offer.Requires = LicenseRoutePlanner
+		}
+		offers = append(offers, offer)
+	}
+	return offers
+}
 
 // BuyLicense purchases an automation capability once for the whole fleet.
 func (w *World) BuyLicense(license License) error {
 	if err := w.guard(); err != nil {
 		return err
 	}
-	switch license {
-	case LicenseRoutePlanner:
-		if err := w.requireMechanic(MechRoutePlanner, "route planner"); err != nil {
-			return err
-		}
-	case LicenseDispatcher:
-		if err := w.requireMechanic(MechDispatcher, "dispatcher"); err != nil {
-			return err
-		}
-		if w.automationCfg == nil || w.automationCfg.MaxRules <= 0 {
-			return errLocked("dispatcher")
-		}
-	default:
+	if !knownLicense(license) {
 		return fmt.Errorf("unknown licence %q", license)
+	}
+	if err := w.requireMechanic(MechRoutePlanner, "route planner"); err != nil {
+		return err
 	}
 	if w.automationCfg == nil {
 		return errLocked(string(license))
@@ -39,10 +105,13 @@ func (w *World) BuyLicense(license License) error {
 	if w.Licenses[string(license)] {
 		return fmt.Errorf("licence %q is already owned", license)
 	}
-	price := w.automationCfg.RoutePlannerPrice
-	if license == LicenseDispatcher {
-		price = w.automationCfg.DispatcherPrice
+	// Auto-run drives cars that drive-to positions, so the cheaper capability
+	// is the prerequisite: buying the autopilot first would be buying the
+	// larger half of a licence you cannot use yet.
+	if license == LicenseAutopilot && !w.Licenses[string(LicenseRoutePlanner)] {
+		return fmt.Errorf("the %s licence requires the %s licence", LicenseAutopilot, LicenseRoutePlanner)
 	}
+	price := w.licensePrice(license)
 	if !w.canSpend(price) {
 		return fmt.Errorf("%s licence costs $%d, balance $%d", license, price, w.Ledger.Money)
 	}
@@ -55,22 +124,23 @@ func (w *World) BuyLicense(license License) error {
 	return nil
 }
 
-func (w *World) requireRoutePlanner() error {
+// requireLicense is the guard shared by every automation mutation.
+func (w *World) requireLicense(l License, name string) error {
 	if err := w.guard(); err != nil {
 		return err
 	}
 	if err := w.requireMechanic(MechRoutePlanner, "route planner"); err != nil {
 		return err
 	}
-	if w.automationCfg == nil || !w.Licenses[string(LicenseRoutePlanner)] {
-		return errLocked("route planner licence")
+	if !w.hasLicense(l) {
+		return errLocked(name + " licence")
 	}
 	return nil
 }
 
 // DriveTo replaces automation and manual inputs with one explicit destination.
 func (w *World) DriveTo(carID string, target Position) error {
-	if err := w.requireRoutePlanner(); err != nil {
+	if err := w.requireLicense(LicenseRoutePlanner, "route planner"); err != nil {
 		return err
 	}
 	car, ok := w.Car(carID)
@@ -90,7 +160,7 @@ func (w *World) DriveTo(carID string, target Position) error {
 
 // SetAutoRun follows assigned work; it never assigns orders or tows a car.
 func (w *World) SetAutoRun(carID string, enabled bool) error {
-	if err := w.requireRoutePlanner(); err != nil {
+	if err := w.requireLicense(LicenseAutopilot, "autopilot"); err != nil {
 		return err
 	}
 	car, ok := w.Car(carID)
@@ -107,8 +177,11 @@ func (w *World) SetAutoRun(carID string, enabled bool) error {
 
 // CancelDrive stops both a destination and automatic work without unassigning it.
 func (w *World) CancelDrive(carID string) error {
-	if err := w.requireRoutePlanner(); err != nil {
-		return err
+	// Either licence can start the intent this cancels.
+	if err := w.requireLicense(LicenseRoutePlanner, "route planner"); err != nil {
+		if errAuto := w.requireLicense(LicenseAutopilot, "autopilot"); errAuto != nil {
+			return err
+		}
 	}
 	car, ok := w.Car(carID)
 	if !ok {
@@ -125,6 +198,104 @@ func cancelAutomation(car *Car) {
 	car.Stops = nil
 	car.AutoRun = false
 	car.AutoCharging = false
+	car.clearStandoff()
+}
+
+// noteStandoff records one more consecutive refusal on a tile another car holds.
+func (c *Car) noteStandoff(tile Position) {
+	if c.StuckTile == nil || *c.StuckTile != tile {
+		c.StuckTile, c.StuckTicks = &tile, 0
+	}
+	c.StuckTicks++
+}
+
+func (c *Car) clearStandoff() { c.StuckTile, c.StuckTicks = nil, 0 }
+
+// standoffYieldTicks is how many consecutive refusals on one tile make a
+// standoff rather than a queue. The car with the higher id then goes around;
+// the other keeps its route, so a head-on pair opens up instead of both
+// detouring into each other. A blocker with a lower id that is simply parked
+// never moves, so after twice as long the car goes around it whatever the ids.
+const standoffYieldTicks = 3
+
+// standoffDetour prices a route from the car's tile that avoids the tile it is
+// stuck on. It reports false when the car is not in a standoff it should break,
+// when no other route reaches the target, or when the detour would spend the
+// battery the planned route was cleared for. In every such case the car keeps
+// its original route and waits, since the blocker may still leave.
+func (w *World) standoffDetour(car *Car, target Position) (autopilotMap, bool) {
+	if car.StuckTile == nil || car.StuckTicks < standoffYieldTicks {
+		return autopilotMap{}, false
+	}
+	blocked := false
+	lowerBlocker := false
+	for _, other := range w.Cars {
+		if other != car && other.Pos == *car.StuckTile {
+			blocked = true
+			lowerBlocker = lowerBlocker || other.ID < car.ID
+		}
+	}
+	if !blocked || (!lowerBlocker && car.StuckTicks < 2*standoffYieldTicks) {
+		return autopilotMap{}, false
+	}
+	routes := w.detourRoutes(car.Pos, car.Class, *car.StuckTile)
+	node, ok := routes.get(target)
+	if !ok || node.energy+w.automationCfg.ChargeMargin > car.Battery {
+		return autopilotMap{}, false
+	}
+	return routes, true
+}
+
+// standoffRetreat steps a car aside when it has waited a long time on a tile
+// held by a car that is itself stuck and no detour exists. This is the pocket
+// case: the occupant of a dead-end tile cannot leave while the cars queueing
+// for it fill its exits, and a detour cannot help a car whose destination is
+// the occupied tile. The waiting car backs onto any free neighbouring tile; the
+// car that has waited longest then takes the gap it leaves.
+func (w *World) standoffRetreat(car *Car) (Direction, bool) {
+	if car.StuckTile == nil || car.StuckTicks < 2*standoffYieldTicks {
+		return "", false
+	}
+	held := false
+	for _, other := range w.Cars {
+		if other != car && other.Pos == *car.StuckTile && other.StuckTile != nil {
+			held = true
+		}
+	}
+	if !held {
+		return "", false
+	}
+	m := w.prepareRoutes()
+	allowed := m.profiles[w.routeProfile(m, &car.Class)].allowed
+	for _, dir := range AllDirections {
+		next, ok := car.Pos.Neighbour(dir)
+		if !ok || next == *car.StuckTile || !w.City.Walkable(next) || !allowed[next.Y*w.City.Width+next.X] {
+			continue
+		}
+		if w.CarsAt(next) < w.City.CarCapacity(next) {
+			return dir, true
+		}
+	}
+	return "", false
+}
+
+// detourRoutes floods from a tile with one tile removed. It is deliberately
+// uncached: the cache is keyed by origin and class, and a standoff is rare.
+func (w *World) detourRoutes(from Position, class CarClassConfig, avoid Position) autopilotMap {
+	m := w.prepareRoutes()
+	allowed := slices.Clone(m.profiles[w.routeProfile(m, &class)].allowed)
+	allowed[avoid.Y*w.City.Width+avoid.X] = false
+	n := len(m.ground)
+	table := &routeTable{
+		width: w.City.Width, height: w.City.Height, charging: m.charging,
+		distance: make([]int32, n), parent: make([]int32, n), ground: make([]int32, n),
+	}
+	floodRoutes(w.City, from, allowed, m.ground, table, m.queue)
+	routes := autopilotMap{table: table, stepCost: class.StepCost, groundCost: w.City.GroundExtraStepCost}
+	if m.hasStorm {
+		routes.stormWorld = w
+	}
+	return routes
 }
 
 // AutomationDailyCost is the fleet-wide licence fee, including pressure costs.
@@ -133,11 +304,10 @@ func (w *World) AutomationDailyCost() int {
 		return 0
 	}
 	daily := 0
-	if w.Unlocked(MechRoutePlanner) && w.Licenses[string(LicenseRoutePlanner)] {
-		daily += w.automationCfg.RoutePlannerPerDay
-	}
-	if w.Unlocked(MechDispatcher) && w.automationCfg.MaxRules > 0 && w.Licenses[string(LicenseDispatcher)] {
-		daily += w.automationCfg.DispatcherPerDay
+	for _, l := range []License{LicenseRoutePlanner, LicenseAutopilot} {
+		if w.hasLicense(l) {
+			daily += w.licensePerDay(l)
+		}
 	}
 	return int(math.Ceil(float64(daily) * w.CostMultiplier()))
 }
@@ -148,15 +318,14 @@ func (w *World) stepAutopilot() {
 	if w.RunOver {
 		return
 	}
-	if w.automationCfg == nil || !w.Unlocked(MechRoutePlanner) || !w.Licenses[string(LicenseRoutePlanner)] {
-		for _, car := range w.Cars {
-			if car.AutoRun || car.AutoCharging || len(car.Stops) > 0 {
-				cancelAutomation(car)
-			}
-		}
-		return
-	}
+	planner, autopilot := w.hasLicense(LicenseRoutePlanner), w.hasLicense(LicenseAutopilot)
 	for _, car := range w.Cars {
+		// Auto-run needs the autopilot; a bare destination needs the planner.
+		// A car whose licence is gone drops its intent rather than driving on.
+		if (car.AutoRun && !autopilot) || (!car.AutoRun && (car.AutoCharging || len(car.Stops) > 0) && !planner) {
+			cancelAutomation(car)
+			continue
+		}
 		reached := false
 		for len(car.Stops) > 0 && car.Stops[0] == car.Pos {
 			car.Stops = car.Stops[1:]
@@ -250,6 +419,12 @@ func (w *World) planAutopilot(car *Car, nodes autopilotMap) {
 		return
 	}
 	target := car.Stops[0]
+	if detour, ok := w.standoffDetour(car, target); ok {
+		nodes = detour
+	} else if dir, ok := w.standoffRetreat(car); ok {
+		car.QueuedMove = dir
+		return
+	}
 	node, ok := nodes.get(target)
 	if !ok {
 		w.autopilotStuck(car, "destination is unreachable")
@@ -302,6 +477,40 @@ func (w *World) nearestAutoCharger(nodes autopilotMap, battery int) (Position, b
 		}
 		if !found || nearerAutopilot(pos, node, best, bestNode) {
 			best, bestNode, found = pos, node, true
+		}
+	}
+	return best, found
+}
+
+// autoChargeTarget picks where the autopilot recharges. With
+// automation.charge_tick_value set it minimises the refill bill (to the
+// recharge_to threshold the car leaves at) plus the drive and charging ticks
+// valued at that rate, so a cheap fast depot a few tiles farther can beat a
+// dear slow charger next door, and a nearby charger beats a long trip home.
+// Without it the nearest charging tile wins, as before. Feasibility reserves
+// (canCompleteAutoLeg) keep using the nearest tile: that is a safety margin,
+// not a destination.
+func (w *World) autoChargeTarget(car *Car, nodes autopilotMap) (Position, bool) {
+	tickValue := w.automationCfg.ChargeTickValue
+	if tickValue <= 0 {
+		return w.nearestAutoCharger(nodes, car.Battery)
+	}
+	target := int(math.Ceil(float64(car.Class.MaxBattery) * w.automationCfg.RechargeTo))
+	var best Position
+	var bestNode autopilotNode
+	bestScore := 0.0
+	found := false
+	for _, pos := range nodes.table.charging {
+		node, reachable := nodes.get(pos)
+		rate := w.chargeRate(pos)
+		if !reachable || rate <= 0 || node.energy > car.Battery {
+			continue
+		}
+		units := max(0, target-(car.Battery-node.energy))
+		ticks := node.steps + (units+rate-1)/rate
+		score := float64(w.refillCost(pos, units)) + float64(ticks)*tickValue
+		if !found || score < bestScore || (score == bestScore && nearerAutopilot(pos, node, best, bestNode)) {
+			best, bestNode, bestScore, found = pos, node, score, true
 		}
 	}
 	return best, found
@@ -408,7 +617,7 @@ func (w *World) replanAutoRun(car *Car) {
 }
 
 func (w *World) planAutoCharge(car *Car, nodes autopilotMap) {
-	charger, ok := w.nearestAutoCharger(nodes, car.Battery)
+	charger, ok := w.autoChargeTarget(car, nodes)
 	if !ok {
 		w.autopilotStuck(car, "no charging tile within battery range")
 		return

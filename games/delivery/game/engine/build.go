@@ -114,7 +114,7 @@ func (c *City) applyEffect(e TierEffect) error {
 			}
 			c.RevealTile(d.Pos)
 			c.Depots = append(c.Depots, Depot{
-				ID: d.ID, Pos: d.Pos, ChargeSlots: d.ChargeSlots,
+				ID: d.ID, Name: depotName(d), Pos: d.Pos, ChargeSlots: d.ChargeSlots,
 			})
 		}
 		return nil

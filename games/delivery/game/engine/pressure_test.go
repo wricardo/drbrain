@@ -16,13 +16,13 @@ func TestCurveClamps(t *testing.T) {
 }
 
 func TestPressureUsesTimeInCurrentTier(t *testing.T) {
-	w, cfg := tierWorld(t, []TierConfig{tierZero(), paveTier(0, TierRequires{}, 0, 0)})
+	w, cfg := tierWorld(t, []TierConfig{tierZero(), paveTier(TierRequires{})})
 	w.pressureCfg.AlphaPerMonth = 0.25
 	w.Tick = w.ticksPerMonth
 	if got := w.Pressure(); got != 0.25 {
 		t.Fatalf("pressure after month = %g, want .25", got)
 	}
-	if err := w.BuyTier(); err != nil {
+	if err := w.ApplyNextTierForTest(); err != nil {
 		t.Fatal(err)
 	}
 	// A licence resets time-in-tier; tier contributes exactly one.

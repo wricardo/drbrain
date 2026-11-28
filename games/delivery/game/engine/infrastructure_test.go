@@ -14,13 +14,14 @@ func infrastructureWorld(t *testing.T) (*World, *CityConfig) {
 	cfg.Infrastructure = &InfrastructureConfig{
 		Enabled: true,
 		Prices:  InfrastructurePrices{Charger: 10, RoadGround: 20, RoadDemolish: 50, Bridge: 60, Depot: 100, ChargingHub: 40},
-		Limits:  InfrastructureLimits{Chargers: 3, HubLevels: 2},
+		Limits:  InfrastructureLimits{HubLevels: 2},
 	}
 	cfg.Layout[2] = "WRRGBRW"
 	cfg.Layout[4] = "WRRWRRW"
 	cfg.Legend["G"], cfg.Legend["B"] = "ground", "building"
 	cfg.Economy = defaultEconomyConfig()
 	cfg.Pressure.Curves.CostMultiplier = Curve{Base: 1, Min: 1, Max: 1}
+	cfg.Tiers = []TierConfig{FreeStartTier(cfg)}
 	completeConfig(cfg)
 	city, err := NewCity(cfg)
 	if err != nil {
@@ -141,6 +142,7 @@ func TestInfrastructureHubLimitAndUnlimitedDepot(t *testing.T) {
 func TestInfrastructureGatingPreservesLegacyChargerOnly(t *testing.T) {
 	w, _ := infrastructureWorld(t)
 	w.infrastructureCfg.Enabled = false
+	w.unlocked[MechInfrastructure] = false
 	if w.Unlocked(MechInfrastructure) {
 		t.Fatal("migration config enabled infrastructure")
 	}
@@ -169,6 +171,7 @@ func TestInfrastructurePricesUsePressureAndCredit(t *testing.T) {
 	w, _ := infrastructureWorld(t)
 	w.pressureCfg.Curves.CostMultiplier = Curve{Base: 1.25, Min: 1.25, Max: 1.25}
 	w.creditCfg = &CreditConfig{CreditBase: 100}
+	grant(w, MechCredit)
 	w.Ledger.Money = 0
 	if _, err := w.Build(Position{3, 2}, BuildRoad); err != nil {
 		t.Fatalf("credit-funded road: %v", err)
@@ -269,7 +272,7 @@ func TestInfrastructureReplayFollowsTierTerrain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.BuyTier(); err != nil {
+	if err := w.ApplyNextTierForTest(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := w.Build(Position{3, 4}, BuildCharger); err != nil {
@@ -329,7 +332,7 @@ func TestInfrastructureSurvivesLaterTierWithoutDuplicateEntitiesOrHubs(t *testin
 		}
 	}
 	for range 2 {
-		if err := w.BuyTier(); err != nil {
+		if err := w.ApplyNextTierForTest(); err != nil {
 			t.Fatal(err)
 		}
 		if terrain, _ := w.City.At(Position{3, 3}); terrain != ChargerTile {
@@ -507,6 +510,7 @@ func TestInfrastructurePreviewMatchesCommandWithoutGameplayMutation(t *testing.T
 func TestInfrastructureReservesOnlyAnnouncedClosureSites(t *testing.T) {
 	w, _ := infrastructureWorld(t)
 	w.disruptionsCfg = &DisruptionsConfig{WindowTicks: 100}
+	grant(w, MechDisruptions)
 	closure := Disruption{ID: "planned_works", Kind: DisruptionClosure, AnnounceTick: 10, StartTick: 20, EndTick: 30, Tiles: []Position{{3, 3}}}
 	for _, tc := range []struct {
 		tick  int64

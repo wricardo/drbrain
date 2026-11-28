@@ -8,7 +8,7 @@
 // snapshot, so the client never needs a follow-up read to know the new state.
 
 import { authHeaders } from '$lib/account/token';
-import { seedLiteral, type RuleDraft } from './operations';
+import { unsignedSeed } from './operations';
 import { leaderboardFilters, type LeaderboardFilters } from './leaderboard';
 import { getAdminKey } from './admin';
 import { forgetOwnerTokens, ownerTokenFor, rememberSession } from './ownerTokens';
@@ -24,6 +24,7 @@ import type {
 	Delivery_BuildQuote as BuildQuote,
 	Delivery_BuildKind as BuildKind,
 	Delivery_EventView as EventView,
+	Delivery_FleetSeries as FleetSeries,
 	Delivery_Mode,
 	Delivery_LeaderboardRow as LeaderboardRow,
 	Delivery_SessionSort as SessionSort,
@@ -66,6 +67,7 @@ export type {
 	Delivery_SessionSummary as SessionSummary,
 	Delivery_Snapshot as Snapshot,
 	Delivery_TickSnapshot as TickSnapshot,
+	Delivery_FleetSeries as FleetSeries,
 	Delivery_ValuePoint as ValuePoint,
 	Delivery_ValueSeries as ValueSeries
 } from '../graphql-types';
@@ -154,19 +156,19 @@ const CAR_FIELDS = `
 	id name className x y
 	battery maxBattery batteryPct capacity load freeBoxes
 	cargo state queuedMove queuedMoves lastReject
-	chargeDue purchasePrice resaleValue autoRun stops { x y }
+	chargeDue purchasePrice resaleValue stepCost autoRun stops { x y }
 `;
 
 /** SESSION_SUMMARY_FIELDS is the save-picker row, shared by the list queries. */
 export const SESSION_SUMMARY_FIELDS = `
-	id createdAt displayName tick speed money reputation deliveries loaded
+	id createdAt displayName tick speed money reputation deliveries tier carCount loaded
 	ownerDisplayName ownerHandle mine cursor
 `;
 
 const ORDER_FIELDS = `
 	id item itemName quantity kind
-	kitchenId kitchenName customerId customerName district payMultiplier
-	state assignedCar
+	kitchen { id name x y } customer { id name x y } district payMultiplier
+	state assignedCar car { ${CAR_FIELDS} }
 	createdTick readyTick spoilTick batchId deadlineTick declinedTick ticksLeft
 	reward paid late
 `;
@@ -178,12 +180,21 @@ export const CITY_VIEW_FIELDS = `
 	customers { id name x y }
 	depots { id name x y }
 	chargers { id name x y }
-	charging { depotRate chargerRate chargerPricePerTick }
+	charging { depotRate chargerRate chargerPricePerTick depotPricePerTick }
 `;
 
-const DISRUPTION_FIELDS = `id kind announceTick startTick endTick district kitchenID tiles { x y }`;
-const CONTRACT_OFFER_FIELDS = `id kind month startTick endTick offerUntilTick district kitchenID target minOnTimeRate bonus penalty penaltyEach`;
+const DISRUPTION_FIELDS = `id kind announceTick startTick endTick district kitchenID kitchen { id name x y } tiles { x y }`;
+const CONTRACT_OFFER_FIELDS = `id kind month startTick endTick offerUntilTick district kitchenID kitchen { id name x y } target minOnTimeRate bonus penalty penaltyEach`;
 const CONTRACT_FIELDS = `${CONTRACT_OFFER_FIELDS} acceptedTick delivered onTime outcomes failures settled succeeded settledTick`;
+
+/**
+ * FEED_EVENTS is how many events a snapshot carries. The activity feed shows the
+ * newest 40, so asking for the whole retained ring (up to max_events, 500 on the
+ * shipped maps) would re-download history the page never renders — on every
+ * streamed frame, since the ring never shrinks. The events query is the read for
+ * anything older.
+ */
+export const FEED_EVENTS = 40;
 
 /**
  * SNAPSHOT_FIELDS is the field selection for one session snapshot.
@@ -193,14 +204,14 @@ const CONTRACT_FIELDS = `${CONTRACT_OFFER_FIELDS} acceptedTick delivered onTime 
  * undefined only after the first pushed frame replaced the fetched snapshot.
  */
 export const SNAPSHOT_FIELDS = `
-	id createdAt displayName tick speed paused tickMs durationSeconds mode runOver endReason endTick
+	id createdAt displayName tick seq speed paused tickMs durationSeconds mode runOver endReason endTick
 	seed startingMoney creditLimit interestDueEstimate bankruptcyRisk score finalScore licenses
-	rules { id priority enabled kinds districts maxBoxes minPay classes pick autoDecline assignedThisMonth declinedThisMonth }
+	licenseOffers { license price perDay owned requires }
 	city {
 		id name width height rows hiddenTiles
 		kitchens { id name x y queueLength slots }
 		customers { id name x y }
-		charging { depotRate chargerRate chargerPricePerTick }
+		charging { depotRate chargerRate chargerPricePerTick depotPricePerTick }
 		depots { id name x y }
 		chargers { id name x y }
 	}
@@ -211,7 +222,7 @@ export const SNAPSHOT_FIELDS = `
 	economy {
 		dailyCostEstimate monthlyCostEstimate runwayMonths nextBillingTick
 		wagePerDay maintenancePerDay rentPerMonth automationPerDay daysPerMonth
-		carCosts { carId wagePerDay maintenancePerDay odometer saleValue }
+		carCosts { carId name wagePerDay maintenancePerDay odometer saleValue }
 	}
 	openOrders { ${ORDER_FIELDS} }
 	batches { id members delivered onTime bonus }
@@ -231,9 +242,9 @@ export const SNAPSHOT_FIELDS = `
 	carClasses { className price capacity maxBattery stepCost unlocked affordable }
 	tier
 	pressure
-	tiers { id index title description licensePrice applied appliedTick forced eligible unmet councilDueTick unlocks }
+	tiers { id index title description applied appliedTick eligible unmet unlocks }
 	modifiers { id title description stacks }
-	events { tick type message carId x y }
+	events(limit: ${FEED_EVENTS}) { tick type message carId x y }
 	forecast { ${DISRUPTION_FIELDS} }
 	activeDisruptions { ${DISRUPTION_FIELDS} }
 	contractOffers { ${CONTRACT_OFFER_FIELDS} }
@@ -243,7 +254,7 @@ export const SNAPSHOT_FIELDS = `
 	infrastructure {
 		enabled allowedKinds
 		prices { charger roadGround roadDemolish bridge depot chargingHub }
-		limits { chargers hubLevels }
+		limits { hubLevels }
 	}
 `;
 
@@ -264,7 +275,7 @@ export const REPLAY_FRAME_FIELDS = `
 		customers { id name x y }
 		depots { id name x y }
 		chargers { id name x y }
-		charging { depotRate chargerRate chargerPricePerTick }
+		charging { depotRate chargerRate chargerPricePerTick depotPricePerTick }
 	}
 	activeDisruptions { ${DISRUPTION_FIELDS} }
 `;
@@ -286,7 +297,7 @@ export interface ReplayInfo {
 }
 
 export const api = {
-	buyLicense: async (id: string, license: 'ROUTE_PLANNER' | 'DISPATCHER'): Promise<Snapshot> => {
+	buyLicense: async (id: string, license: 'ROUTE_PLANNER' | 'AUTOPILOT'): Promise<Snapshot> => {
 		const d = await mutate<{ deliveryBuyLicense: Snapshot }>(`mutation ($id: ID!, $license: Delivery_License!, $ownerToken: String) { deliveryBuyLicense(id: $id, license: $license, ownerToken: $ownerToken) { ${SNAPSHOT_FIELDS} } }`, { id, license, ownerToken: ownerTokenFor(id) });
 		return d.deliveryBuyLicense;
 	},
@@ -301,18 +312,6 @@ export const api = {
 	cancelDrive: async (id: string, carId: string): Promise<Snapshot> => {
 		const d = await mutate<{ deliveryCancelDrive: Snapshot }>(`mutation ($id: ID!, $carId: ID!, $ownerToken: String) { deliveryCancelDrive(id: $id, carId: $carId, ownerToken: $ownerToken) { ${SNAPSHOT_FIELDS} } }`, { id, carId, ownerToken: ownerTokenFor(id) });
 		return d.deliveryCancelDrive;
-	},
-	upsertRule: async (id: string, rule: RuleDraft): Promise<Snapshot> => {
-		const d = await mutate<{ deliveryUpsertRule: Snapshot }>(`mutation ($id: ID!, $rule: Delivery_RuleInput!, $ownerToken: String) { deliveryUpsertRule(id: $id, rule: $rule, ownerToken: $ownerToken) { ${SNAPSHOT_FIELDS} } }`, { id, rule, ownerToken: ownerTokenFor(id) });
-		return d.deliveryUpsertRule;
-	},
-	deleteRule: async (id: string, ruleId: string): Promise<Snapshot> => {
-		const d = await mutate<{ deliveryDeleteRule: Snapshot }>(`mutation ($id: ID!, $ruleId: ID!, $ownerToken: String) { deliveryDeleteRule(id: $id, ruleId: $ruleId, ownerToken: $ownerToken) { ${SNAPSHOT_FIELDS} } }`, { id, ruleId, ownerToken: ownerTokenFor(id) });
-		return d.deliveryDeleteRule;
-	},
-	reorderRules: async (id: string, ids: string[]): Promise<Snapshot> => {
-		const d = await mutate<{ deliveryReorderRules: Snapshot }>(`mutation ($id: ID!, $ids: [ID!]!, $ownerToken: String) { deliveryReorderRules(id: $id, ids: $ids, ownerToken: $ownerToken) { ${SNAPSHOT_FIELDS} } }`, { id, ids, ownerToken: ownerTokenFor(id) });
-		return d.deliveryReorderRules;
 	},
 	/** Liveness probe. */
 	health: async () => {
@@ -370,19 +369,19 @@ export const api = {
 		return d.sessions ?? [];
 	},
 
-	/** Ranked saved runs; unsigned seeds travel as exact signed 64-bit literals. */
+	/** Ranked saved runs; an unsigned seed travels as a plain decimal string. */
 	leaderboard: async (filters: LeaderboardFilters): Promise<LeaderboardRow[]> => {
 		const checked = leaderboardFilters(new URLSearchParams({
 			city: filters.cityId, mode: filters.mode, seed: filters.seed,
 			finishedOnly: String(filters.finishedOnly), limit: String(filters.limit)
 		}));
 		const d = await post<{ leaderboard: LeaderboardRow[] }>(
-			`query ($cityId: ID!, $mode: Delivery_Mode, $finishedOnly: Boolean, $limit: Int) {
-				delivery { leaderboard(cityId: $cityId, mode: $mode, seed: ${checked.seed ? seedLiteral(checked.seed) : 'null'}, finishedOnly: $finishedOnly, limit: $limit) {
+			`query ($cityId: ID!, $mode: Delivery_Mode, $seed: String, $finishedOnly: Boolean, $limit: Int) {
+				delivery { leaderboard(cityId: $cityId, mode: $mode, seed: $seed, finishedOnly: $finishedOnly, limit: $limit) {
 					rank sessionId displayName accountName seed tier score endReason endTick createdAt
 				} }
 			}`,
-			{ cityId: checked.cityId, mode: checked.mode, finishedOnly: checked.finishedOnly, limit: checked.limit }
+			{ cityId: checked.cityId, mode: checked.mode, seed: checked.seed || null, finishedOnly: checked.finishedOnly, limit: checked.limit }
 		);
 		return d.leaderboard;
 	},
@@ -408,6 +407,9 @@ export const api = {
 			deliveryIncome: ValueSeries[];
 			orderFines: ValueSeries[];
 			operationsSpend: ValueSeries[];
+			wageSpend: ValueSeries[];
+			maintenanceSpend: ValueSeries[];
+			rentSpend: ValueSeries[];
 			chargingSpend: ValueSeries[];
 			towSpend: ValueSeries[];
 			ordersOpen: ValueSeries[];
@@ -450,6 +452,15 @@ export const api = {
 					operationsSpend: metricHistory(metric: OPERATIONS_SPEND, ids: $ids, cityId: $cityId, fromTick: $fromTick, toTick: $toTick, maxPoints: $maxPoints) {
 						sessionId cityId points { tick value }
 					}
+					wageSpend: metricHistory(metric: WAGE_SPEND, ids: $ids, cityId: $cityId, fromTick: $fromTick, toTick: $toTick, maxPoints: $maxPoints) {
+						sessionId cityId points { tick value }
+					}
+					maintenanceSpend: metricHistory(metric: MAINTENANCE_SPEND, ids: $ids, cityId: $cityId, fromTick: $fromTick, toTick: $toTick, maxPoints: $maxPoints) {
+						sessionId cityId points { tick value }
+					}
+					rentSpend: metricHistory(metric: RENT_SPEND, ids: $ids, cityId: $cityId, fromTick: $fromTick, toTick: $toTick, maxPoints: $maxPoints) {
+						sessionId cityId points { tick value }
+					}
 					chargingSpend: metricHistory(metric: CHARGING_SPEND, ids: $ids, cityId: $cityId, fromTick: $fromTick, toTick: $toTick, maxPoints: $maxPoints) {
 						sessionId cityId points { tick value }
 					}
@@ -490,6 +501,9 @@ export const api = {
 			DELIVERY_INCOME: d.deliveryIncome ?? [],
 			ORDER_FINES: d.orderFines ?? [],
 			OPERATIONS_SPEND: d.operationsSpend ?? [],
+			WAGE_SPEND: d.wageSpend ?? [],
+			MAINTENANCE_SPEND: d.maintenanceSpend ?? [],
+			RENT_SPEND: d.rentSpend ?? [],
 			CHARGING_SPEND: d.chargingSpend ?? [],
 			TOW_SPEND: d.towSpend ?? [],
 			ORDERS_OPEN: d.ordersOpen ?? [],
@@ -525,6 +539,34 @@ export const api = {
 			}
 		);
 		return d.tickDurations ?? [];
+	},
+
+	/**
+	 * Per-tick fleet census for the selected sessions: the whole fleet
+	 * (carClass "") plus one series per car class that existed. Counts are
+	 * levels, so a class absent at a tick has no point there rather than zero.
+	 */
+	fleetHistory: async (
+		ids: string[],
+		options: { cityId?: string; fromTick?: number; toTick?: number; maxPoints?: number } = {}
+	): Promise<FleetSeries[]> => {
+		const d = await post<{ fleetHistory: FleetSeries[] }>(
+			`query ($ids: [ID!], $cityId: ID, $fromTick: Int, $toTick: Int, $maxPoints: Int) {
+				delivery {
+					fleetHistory(ids: $ids, cityId: $cityId, fromTick: $fromTick, toTick: $toTick, maxPoints: $maxPoints) {
+						sessionId cityId carClass points { tick value }
+					}
+				}
+			}`,
+			{
+				ids,
+				cityId: options.cityId ?? null,
+				fromTick: options.fromTick ?? null,
+				toTick: options.toTick ?? null,
+				maxPoints: options.maxPoints ?? 500
+			}
+		);
+		return d.fleetHistory ?? [];
 	},
 
 	session: async (id: string): Promise<Snapshot> => {
@@ -616,11 +658,14 @@ export const api = {
 		mode: Delivery_Mode = 'STANDARD',
 		displayName?: string
 	): Promise<Snapshot> => {
+		// Validate here, not in the server error path: a bad seed is a caller bug
+		// and should never reach the network.
+		const seedValue = seed === undefined ? null : unsignedSeed(String(seed));
 		const d = await mutate<{ deliveryCreateSession: { session: Snapshot; ownerToken: string } }>(
-			`mutation ($id: ID, ${typeof seed === 'string' ? '' : '$seed: Int,'} $cityId: ID, $mode: Delivery_Mode, $displayName: String) {
-				deliveryCreateSession(id: $id, seed: ${typeof seed === 'string' ? seedLiteral(seed) : '$seed'}, cityId: $cityId, mode: $mode, displayName: $displayName) { session { ${SNAPSHOT_FIELDS} } ownerToken }
+			`mutation ($id: ID, $seed: String, $cityId: ID, $mode: Delivery_Mode, $displayName: String) {
+				deliveryCreateSession(id: $id, seed: $seed, cityId: $cityId, mode: $mode, displayName: $displayName) { session { ${SNAPSHOT_FIELDS} } ownerToken }
 			}`,
-			{ id: id ?? null, ...(typeof seed === 'string' ? {} : { seed: seed ?? null }), cityId: cityId ?? null, mode, displayName: displayName?.trim() || null }
+			{ id: id ?? null, seed: seedValue, cityId: cityId ?? null, mode, displayName: displayName?.trim() || null }
 		);
 		const { session, ownerToken } = d.deliveryCreateSession;
 		rememberSession(session.id, ownerToken);
@@ -681,12 +726,12 @@ export const api = {
 	 * only: position is unchanged until the next tick, and `lastReject` is still
 	 * the previous tick's.
 	 */
-	moveCar: async (id: string, carId: string, direction: Direction): Promise<CarView> => {
+	moveCar: async (id: string, carId: string, directions: Direction[]): Promise<CarView> => {
 		const d = await mutate<{ deliveryMoveCar: CarView }>(
-			`mutation ($id: ID!, $ownerToken: String, $carId: ID!, $direction: Delivery_Direction!) {
-				deliveryMoveCar(id: $id, ownerToken: $ownerToken, carId: $carId, direction: $direction) { ${CAR_FIELDS} }
+			`mutation ($id: ID!, $ownerToken: String, $carId: ID!, $directions: [Delivery_Direction!]!) {
+				deliveryMoveCar(id: $id, ownerToken: $ownerToken, carId: $carId, directions: $directions) { ${CAR_FIELDS} }
 			}`,
-			{ id, ownerToken: ownerTokenFor(id), carId, direction }
+			{ id, ownerToken: ownerTokenFor(id), carId, directions }
 		);
 		return d.deliveryMoveCar;
 	},
@@ -756,7 +801,7 @@ export const api = {
 
 	buyCar: async (id: string, className: string, depotId = 'd_main'): Promise<Snapshot> => {
 		const d = await mutate<{ deliveryBuyCar: Snapshot }>(
-			`mutation ($id: ID!, $ownerToken: String, $className: String!, $depotId: String!) {
+			`mutation ($id: ID!, $ownerToken: String, $className: String!, $depotId: ID!) {
 				deliveryBuyCar(id: $id, ownerToken: $ownerToken, className: $className, depotId: $depotId) { ${SNAPSHOT_FIELDS} }
 			}`,
 			{ id, ownerToken: ownerTokenFor(id), className, depotId }
@@ -813,16 +858,6 @@ export const api = {
 			{ id, ownerToken: ownerTokenFor(id), carId }
 		);
 		return d.deliverySellCar;
-	},
-
-	buyTier: async (id: string): Promise<Snapshot> => {
-		const d = await mutate<{ deliveryBuyTier: Snapshot }>(
-			`mutation ($id: ID!, $ownerToken: String) {
-				deliveryBuyTier(id: $id, ownerToken: $ownerToken) { ${SNAPSHOT_FIELDS} }
-			}`,
-			{ id, ownerToken: ownerTokenFor(id) }
-		);
-		return d.deliveryBuyTier;
 	},
 
 	towCar: async (id: string, carId: string): Promise<Snapshot> => {

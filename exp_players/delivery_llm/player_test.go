@@ -54,7 +54,7 @@ func quoteRules(slack float64) *CityRules {
 // has is the clock it keeps.
 func TestMenuPricesFirstAssignmentAgainstTheRequotedDeadline(t *testing.T) {
 	s := corridor([]Car{scooter("car_a", 0)},
-		[]Order{{ID: "ord_1", Quantity: 1, KitchenID: "k1", CustomerID: "c1", State: "PENDING", TicksLeft: 5, PayMultiplier: 1}})
+		[]Order{{ID: "ord_1", Quantity: 1, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "PENDING", TicksLeft: 5, PayMultiplier: 1}})
 	rules := quoteRules(3)
 
 	opt := buildMenu(s, rules, map[string]bool{}).Pending[0].Options[0]
@@ -75,7 +75,7 @@ func TestMenuPricesFirstAssignmentAgainstTheRequotedDeadline(t *testing.T) {
 // move is the LLM's to make.
 func TestMovableOrderShowsCurrentCarAndAlternatives(t *testing.T) {
 	s := corridor([]Car{scooter("car_a", 0), scooter("car_b", 6)},
-		[]Order{{ID: "ord_1", Quantity: 1, KitchenID: "k1", CustomerID: "c1", State: "ASSIGNED", AssignedCar: "car_a", TicksLeft: 8, PayMultiplier: 1}})
+		[]Order{{ID: "ord_1", Quantity: 1, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "ASSIGNED", AssignedCar: "car_a", TicksLeft: 8, PayMultiplier: 1}})
 	m := buildMenu(s, nil, nil)
 	if len(m.Movable) != 1 || m.Movable[0].Current == nil {
 		t.Fatalf("movable = %+v", m.Movable)
@@ -103,7 +103,6 @@ func TestParsePlanDropsOnlyTheBadActions(t *testing.T) {
 		"buy": ["scooter", "rocket"],
 		"sell": ["car_a"],
 		"build": [{"kind":"INVALID", "x":3, "y":0}],
-		"buy_tier": true,
 		"wake_in_ticks": 7,
 		"wake_on": ["delivery", "sunrise"],
 		"notebook": "` + strings.Repeat("x", maxNotebook+5) + `"
@@ -118,12 +117,12 @@ func TestParsePlanDropsOnlyTheBadActions(t *testing.T) {
 	if fmt.Sprint(p.Unassign, p.Buy, p.Sell, p.WakeOn) != "[ord_2] [scooter] [car_a] [delivery]" {
 		t.Fatalf("unassign/buy/sell/wake_on = %v %v %v %v", p.Unassign, p.Buy, p.Sell, p.WakeOn)
 	}
-	if len(p.Build) != 0 || p.BuyTier || p.WakeIn != wakeChoices[1] || len(p.Notebook) != maxNotebook {
-		t.Fatalf("build=%v tier=%v wake=%d notebook=%d", p.Build, p.BuyTier, p.WakeIn, len(p.Notebook))
+	if len(p.Build) != 0 || p.WakeIn != wakeChoices[1] || len(p.Notebook) != maxNotebook {
+		t.Fatalf("build=%v wake=%d notebook=%d", p.Build, p.WakeIn, len(p.Notebook))
 	}
 	// ord_3 (picked up), the duplicate ord_1, car_z, unassign ord_1, rocket,
-	// the build, the tier, the wake length, sunrise, the notebook.
-	if len(dropped) != 10 {
+	// the build, the wake length, sunrise, the notebook.
+	if len(dropped) != 9 {
 		t.Fatalf("dropped %d: %q", len(dropped), dropped)
 	}
 }
@@ -140,7 +139,7 @@ func TestSchemaOmitsFieldsWithNothingToName(t *testing.T) {
 			t.Fatalf("required %q has no property", k)
 		}
 	}
-	for _, k := range []string{"assign", "unassign", "buy", "buy_tier"} {
+	for _, k := range []string{"assign", "unassign", "buy"} {
 		if _, ok := props[k]; ok {
 			t.Errorf("%q offered with nothing to name", k)
 		}
@@ -223,7 +222,7 @@ func TestInvalidBuildQuoteDoesNotMutate(t *testing.T) {
 
 func TestWakeEvents(t *testing.T) {
 	busy := corridor([]Car{scooter("car_a", 0)},
-		[]Order{{ID: "ord_1", Quantity: 1, KitchenID: "k1", CustomerID: "c1", State: "ASSIGNED", AssignedCar: "car_a", TicksLeft: 60, PayMultiplier: 1}})
+		[]Order{{ID: "ord_1", Quantity: 1, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "ASSIGNED", AssignedCar: "car_a", TicksLeft: 60, PayMultiplier: 1}})
 	done := corridor([]Car{scooter("car_a", 0)}, nil)
 	done.Cars[0].Battery = 10
 
@@ -424,13 +423,10 @@ func TestKindRulesUsePressureSizesAndOptionalBlocks(t *testing.T) {
 	s := &Snapshot{Pressure: 2, Mode: "STANDARD", CreditLimit: 500, InterestDueEstimate: 3, BankruptcyRisk: true}
 	var b strings.Builder
 	writeMechanics(&b, s, &r)
-	for _, want := range []string{"quantity 3..7", "deadline x1.5", "pay x2", "credit limit $500", "interest due estimate $3", "bankruptcy risk true", "route_planner_per_day", "generated districts"} {
+	for _, want := range []string{"quantity 3..7", "deadline x1.5", "pay x2", "credit limit $500", "interest due estimate $3", "bankruptcy risk true", "ROUTE_PLANNER (drive_to) $99 once + $7 per billing day", "generated districts"} {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("missing %q: %s", want, b.String())
 		}
-	}
-	if strings.Contains(b.String(), "Dispatcher config") {
-		t.Fatal("absent dispatcher advertised")
 	}
 	b.Reset()
 	writeMechanics(&b, s, nil)
@@ -439,34 +435,31 @@ func TestKindRulesUsePressureSizesAndOptionalBlocks(t *testing.T) {
 	}
 }
 
-func TestManualPlannerOverridesAutoRunBeforeReusingQueue(t *testing.T) {
-	clears := 0
+// Engine-driven cars are a decision, not a thing to overwrite: planMoves must
+// leave auto-run and drive_to cars alone, and only the plan's auto_run false
+// (or a manual move) takes control back.
+func TestPlanMovesLeavesEngineDrivenCarsAlone(t *testing.T) {
+	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		var body struct {
-			Query string `json:"query"`
-		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
-			t.Error(err)
-		}
-		if !strings.Contains(body.Query, "deliveryClearMoves") {
-			t.Errorf("unexpected query: %s", body.Query)
-		}
-		clears++
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"data":{"deliveryClearMoves":{"tick":100}}}`))
+		calls++
+		t.Errorf("unexpected mutation: %s", req.URL.Path)
+		_, _ = w.Write([]byte(`{"data":{}}`))
 	}))
 	defer srv.Close()
-	car := scooter("car_a", 0)
-	car.AutoRun, car.QueuedMoves = true, []string{"EAST", "EAST", "EAST"}
-	s := corridor([]Car{car}, nil)
+	auto := scooter("car_a", 0)
+	auto.AutoRun, auto.QueuedMoves = true, []string{"EAST", "EAST", "EAST"}
+	stopped := scooter("car_b", 4)
+	stopped.QueuedMoves = []string{"EAST", "EAST", "EAST"}
+	stopped.Stops = []Point{{X: 7, Y: 0}}
+	s := corridor([]Car{auto, stopped}, nil)
 	_ = planMoves(context.Background(), NewClient(srv.URL, "s", "t"), s, newGrid(s), nil)
-	if clears != 1 {
-		t.Fatalf("manual takeover cleared %d times, want 1", clears)
+	if calls != 0 {
+		t.Fatalf("planMoves touched engine-driven cars %d times", calls)
 	}
 }
 
 func TestFirstAssignmentQuoteUsesPressureKindAndPreparation(t *testing.T) {
-	s := corridor([]Car{scooter("car_a", 0)}, []Order{{ID: "ord_1", Kind: "BULK", Quantity: 1, KitchenID: "k1", CustomerID: "c1", State: "PENDING", ReadyTick: 106, TicksLeft: 5}})
+	s := corridor([]Car{scooter("car_a", 0)}, []Order{{ID: "ord_1", Kind: "BULK", Quantity: 1, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "PENDING", ReadyTick: 106, TicksLeft: 5}})
 	s.Pressure = 2
 	var rules CityRules
 	if err := json.Unmarshal([]byte(`{"pressure":{"curves":{"deadline_slack":{"base":3,"per_p":-0.5,"min":1,"max":3}}},"order_kinds":{"bulk":{"deadline_mult":1.5}}}`), &rules); err != nil {
@@ -492,7 +485,7 @@ func TestUnknownCityConfigDoesNotAdvertiseFreeCharging(t *testing.T) {
 }
 
 func TestScheduledPromiseIncludesReadinessWithoutRequote(t *testing.T) {
-	o := Order{ID: "scheduled", Kind: "SCHEDULED", Quantity: 1, KitchenID: "k1", CustomerID: "c1", State: "PENDING", ReadyTick: 115, TicksLeft: 5}
+	o := Order{ID: "scheduled", Kind: "SCHEDULED", Quantity: 1, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "PENDING", ReadyTick: 115, TicksLeft: 5}
 	s := corridor([]Car{scooter("car_a", 0)}, []Order{o})
 	opt := buildMenu(s, quoteRules(3), nil).Pending[0].Options[0]
 	if opt.Left != 5 || opt.ETA != 16 || opt.OnTime {
@@ -518,8 +511,8 @@ func TestScheduledPromiseIncludesReadinessWithoutRequote(t *testing.T) {
 func TestBatchMenuReservesWholeGroupAndChecksEachDeadline(t *testing.T) {
 	batch := "batch_a"
 	orders := []Order{
-		{ID: "b", Kind: "BATCH", BatchID: &batch, Quantity: 3, KitchenID: "k1", CustomerID: "c1", State: "PENDING", TicksLeft: 3},
-		{ID: "a", Kind: "BATCH", BatchID: &batch, Quantity: 3, KitchenID: "k1", CustomerID: "c1", State: "PENDING", TicksLeft: 30},
+		{ID: "b", Kind: "BATCH", BatchID: &batch, Quantity: 3, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "PENDING", TicksLeft: 3},
+		{ID: "a", Kind: "BATCH", BatchID: &batch, Quantity: 3, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "PENDING", TicksLeft: 30},
 	}
 	s := corridor([]Car{scooter("car_a", 0)}, orders)
 	menu := buildMenu(s, nil, nil)
@@ -545,7 +538,7 @@ func TestColdCargoBoundaryIsInclusiveAndSeparateFromLateness(t *testing.T) {
 		t.Run(fmt.Sprint(safeTick), func(t *testing.T) {
 			car := scooter("car_a", 7)
 			car.Load = 1
-			o := Order{ID: "cold", Kind: "COLD", Quantity: 1, KitchenID: "k1", CustomerID: "c1", State: "PICKED_UP", AssignedCar: car.ID, TicksLeft: 50, SpoilTick: &safeTick}
+			o := Order{ID: "cold", Kind: "COLD", Quantity: 1, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "PICKED_UP", AssignedCar: car.ID, TicksLeft: 50, SpoilTick: &safeTick}
 			s := corridor([]Car{car}, []Order{o})
 			tour := newRouter(newGrid(s)).planTour(car, s.OpenOrders)
 			if !tour.OK || tour.Arrive[o.ID] != 1 || tour.Spoiled[o.ID] != (safeTick == 100) {
@@ -571,8 +564,8 @@ func TestColdCargoBoundaryIsInclusiveAndSeparateFromLateness(t *testing.T) {
 func TestColdRestrictionsAndPickupTourCannotInterleave(t *testing.T) {
 	car := scooter("car_a", 0)
 	s := corridor([]Car{car}, []Order{
-		{ID: "cold", Kind: "COLD", Quantity: 1, KitchenID: "k1", CustomerID: "c1", State: "PENDING", TicksLeft: 50},
-		{ID: "normal", Quantity: 1, KitchenID: "k2", CustomerID: "c2", State: "ASSIGNED", AssignedCar: car.ID, TicksLeft: 50},
+		{ID: "cold", Kind: "COLD", Quantity: 1, Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, State: "PENDING", TicksLeft: 50},
+		{ID: "normal", Quantity: 1, Kitchen: Point{ID: "k2"}, Customer: Point{ID: "c2"}, State: "ASSIGNED", AssignedCar: car.ID, TicksLeft: 50},
 	})
 	s.City.Kitchens = append(s.City.Kitchens, Point{ID: "k2", X: 6})
 	s.City.Customers = append(s.City.Customers, Point{ID: "c2", X: 5})
@@ -594,11 +587,11 @@ func TestColdRestrictionsAndPickupTourCannotInterleave(t *testing.T) {
 		}
 	}
 	// Shared-kitchen automatic pickups cannot implement separate planned holds.
-	s.OpenOrders[1].KitchenID = "k1"
+	s.OpenOrders[1].Kitchen.ID = "k1"
 	if got := r.assessCar(s, s.OpenOrders[0], car, 50); got.Plannable || got.Reason == "" {
 		t.Fatalf("shared-kitchen automatic pickup conflict was not surfaced: %+v", got)
 	}
-	s.OpenOrders[1].KitchenID = "k2"
+	s.OpenOrders[1].Kitchen.ID = "k2"
 	car.Load = 1
 	if got := r.assessCar(s, s.OpenOrders[0], car, 50); got.Fits {
 		t.Fatalf("cold assignment to a loaded car was offered: %+v", got)
@@ -614,7 +607,7 @@ func TestColdRestrictionsAndPickupTourCannotInterleave(t *testing.T) {
 func TestMovingPartlyDeliveredBatchDoesNotReleaseRemainder(t *testing.T) {
 	batch := "batch_a"
 	s := corridor([]Car{scooter("car_a", 0), scooter("car_b", 3)}, []Order{
-		{ID: "remaining", Kind: "BATCH", BatchID: &batch, Quantity: 1, State: "ASSIGNED", AssignedCar: "car_a", KitchenID: "k1", CustomerID: "c1", TicksLeft: 50},
+		{ID: "remaining", Kind: "BATCH", BatchID: &batch, Quantity: 1, State: "ASSIGNED", AssignedCar: "car_a", Kitchen: Point{ID: "k1"}, Customer: Point{ID: "c1"}, TicksLeft: 50},
 	})
 	s.Batches = []Batch{{ID: batch, Members: []string{"done", "remaining"}, Delivered: 1, OnTime: 1}}
 	menu := buildMenu(s, nil, nil)
@@ -644,26 +637,29 @@ func TestParsePlanFiltersDeclineWinBackAndContracts(t *testing.T) {
 	sp := newPlanSpec(s, &Menu{})
 	schema, _ := sp.schema()
 	props := schema["properties"].(map[string]any)
-	for _, k := range []string{"decline", "win_back", "accept_contract", "retire"} {
+	for _, k := range []string{"decline", "win_back", "accept_contract"} {
 		if _, ok := props[k]; !ok {
 			t.Fatalf("%q missing from the schema", k)
 		}
 	}
-	p, dropped, err := parsePlan(`{"decline":["ord_1","ord_2","ord_3","ord_x"],"win_back":["cust_a","cust_x"],"accept_contract":["off_now","off_past"],"retire":true,"wake_in_ticks":10}`, sp)
+	// The model may not end the run: there is no retire action to take.
+	if _, ok := props["retire"]; ok {
+		t.Fatal("retire offered in the schema")
+	}
+	p, dropped, err := parsePlan(`{"decline":["ord_1","ord_2","ord_3","ord_x"],"win_back":["cust_a","cust_x"],"accept_contract":["off_now","off_past"],"wake_in_ticks":10}`, sp)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fmt.Sprint(p.Decline, p.WinBack, p.AcceptContract) != "[ord_1 ord_2] [cust_a] [off_now]" || !p.Retire {
-		t.Fatalf("decline=%v winback=%v contracts=%v retire=%v", p.Decline, p.WinBack, p.AcceptContract, p.Retire)
+	if fmt.Sprint(p.Decline, p.WinBack, p.AcceptContract) != "[ord_1 ord_2] [cust_a] [off_now]" {
+		t.Fatalf("decline=%v winback=%v contracts=%v", p.Decline, p.WinBack, p.AcceptContract)
 	}
 	if len(dropped) != 4 {
 		t.Fatalf("dropped %d: %q", len(dropped), dropped)
 	}
 }
 
-// A decline settles the batch once, not once per member, and retire is the
-// last action so the score it banks includes this turn's work.
-func TestExecuteDeclinesBatchOnceThenRetires(t *testing.T) {
+// A decline settles the batch once, not once per member.
+func TestExecuteDeclinesBatchOnce(t *testing.T) {
 	batch := "batch_a"
 	s := corridor([]Car{scooter("car_a", 0)}, []Order{
 		{ID: "b1", Kind: "BATCH", BatchID: &batch, Quantity: 1, State: "PENDING", PayMultiplier: 1},
@@ -686,9 +682,6 @@ func TestExecuteDeclinesBatchOnceThenRetires(t *testing.T) {
 		case strings.Contains(body.Query, "deliveryDeclineOrder("):
 			calls = append(calls, "decline:"+fmt.Sprint(body.Variables["order"]))
 			_, _ = w.Write([]byte(`{"data":{"deliveryDeclineOrder":{"tick":100}}}`))
-		case strings.Contains(body.Query, "deliveryRetire("):
-			calls = append(calls, "retire")
-			_, _ = w.Write([]byte(`{"data":{"deliveryRetire":{"tick":100,"runOver":true,"finalScore":42}}}`))
 		case strings.Contains(body.Query, "session(id:"):
 			_, _ = w.Write([]byte(`{"data":{"delivery":{"session":` + string(snap) + `}}}`))
 		default:
@@ -697,8 +690,148 @@ func TestExecuteDeclinesBatchOnceThenRetires(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	results, _, _ := Execute(context.Background(), NewClient(srv.URL, "session", "owner"), s, Plan{Decline: []string{"b1", "b2"}, Retire: true}, nil)
-	if fmt.Sprint(calls) != "[decline:b1 retire]" {
+	results, _, _ := Execute(context.Background(), NewClient(srv.URL, "session", "owner"), s, Plan{Decline: []string{"b1", "b2"}}, nil)
+	if fmt.Sprint(calls) != "[decline:b1]" {
 		t.Fatalf("calls=%v results=%+v", calls, results)
+	}
+}
+
+// Automation actions exist only when the licence makes them legal: auto-run and
+// drive-to drive assigned work, transfer moves cargo, and no rule field exists
+// because assignment is always the player's decision.
+func TestAutomationPlanUsesLicenceAndTransfers(t *testing.T) {
+	s := corridor([]Car{scooter("car_a", 0), scooter("car_b", 3)}, []Order{
+		{ID: "picked", State: "PICKED_UP", AssignedCar: "car_a", Quantity: 1, PayMultiplier: 1},
+	})
+	s.Licenses = []string{"ROUTE_PLANNER", "AUTOPILOT"}
+	m := &Menu{Automation: &AutomationRules{RoutePlannerPrice: 800, AutopilotPrice: 1200}, Kinds: []string{"STANDARD", "COLD"}, Districts: []string{"core"}, Classes: []string{"scooter"}}
+	sp := newPlanSpec(s, m)
+	schema, order := sp.schema()
+	props := schema["properties"].(map[string]any)
+	for _, k := range []string{"transfer", "auto_run", "drive_to"} {
+		if _, ok := props[k]; !ok {
+			t.Fatalf("%q missing from schema: %v", k, order)
+		}
+	}
+	if _, ok := props["buy_license"]; ok {
+		t.Fatal("licence offered while owned")
+	}
+	// A document that still asks for dispatched rules must not be honoured.
+	for _, k := range []string{"upsert_rule", "delete_rule", "reorder_rules"} {
+		if _, ok := props[k]; ok {
+			t.Fatalf("retired %q still offered", k)
+		}
+	}
+	p, _, err := parsePlan(`{
+		"transfer":[{"order":"picked","car":"car_b"},{"order":"car_a","car":"car_b"}],
+		"auto_run":[{"car":"car_a","enabled":true},{"car":"ghost","enabled":true}],
+		"drive_to":[{"car":"car_b","x":6,"y":0}],
+		"wake_in_ticks":10
+	}`, sp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Transfer) != 1 || p.Transfer[0].Car != "car_b" || len(p.AutoRun) != 1 || len(p.DriveTo) != 1 {
+		t.Fatalf("plan = %+v", p)
+	}
+}
+
+// The autopilot builds on the route planner: auto_run needs the autopilot
+// licence, drive_to needs the planner, and a plan that names an action the
+// player cannot use is refused. A licence offered this turn already makes its
+// action usable, because licences are bought first.
+func TestAutomationActionsFollowTheirOwnLicence(t *testing.T) {
+	s := corridor([]Car{scooter("car_a", 0)}, nil)
+	m := &Menu{Automation: &AutomationRules{RoutePlannerPrice: 800, AutopilotPrice: 1200}, Kinds: []string{"STANDARD"}, Districts: []string{"core"}, Classes: []string{"scooter"}}
+	has := func(sp planSpec, k string) bool {
+		schema, _ := sp.schema()
+		_, ok := schema["properties"].(map[string]any)[k]
+		return ok
+	}
+	// Owned only, nothing on offer (no automation config): the planner alone
+	// gives drive_to, and auto-run needs both licences, so the autopilot alone
+	// (only reachable in a save older than the dependency) gives drive_to too
+	// because ownership of the autopilot implies the planner.
+	bare := &Menu{Kinds: m.Kinds, Districts: m.Districts, Classes: m.Classes}
+	s.Licenses = []string{"ROUTE_PLANNER"}
+	if sp := newPlanSpec(s, bare); !has(sp, "drive_to") || has(sp, "auto_run") {
+		t.Fatalf("planner only: drive_to=%t auto_run=%t, want true/false", has(sp, "drive_to"), has(sp, "auto_run"))
+	}
+	s.Licenses = []string{"ROUTE_PLANNER", "AUTOPILOT"}
+	if sp := newPlanSpec(s, bare); !has(sp, "drive_to") || !has(sp, "auto_run") {
+		t.Fatalf("both owned: drive_to=%t auto_run=%t, want true/true", has(sp, "drive_to"), has(sp, "auto_run"))
+	}
+	// With the planner owned and the autopilot on offer, only the offer is listed.
+	s.Licenses = []string{"ROUTE_PLANNER"}
+	if sp := newPlanSpec(s, m); len(sp.licenses) != 1 || sp.licenses[0] != "AUTOPILOT" {
+		t.Fatalf("offered licences = %v, want [AUTOPILOT]", sp.licenses)
+	}
+	// Nothing owned and both offered: both actions are usable in one plan,
+	// because buying the planner in the same plan satisfies the dependency.
+	s.Licenses = nil
+	sp := newPlanSpec(s, m)
+	if !has(sp, "drive_to") || !has(sp, "auto_run") {
+		t.Fatal("offered licences must make their actions usable this turn")
+	}
+	if len(sp.licenses) != 2 {
+		t.Fatalf("offered licences = %v, want both", sp.licenses)
+	}
+}
+
+// A run that ended while the player was idle refuses pausing just like every
+// other mutation. The stale snapshot still looks live, so advance must re-read
+// it and report the end instead of letting the loop spend paid turns forever.
+func TestEndedRunStopsTheWaitLoop(t *testing.T) {
+	reason := "retired"
+	over := &Snapshot{ID: "s", Tick: 12, RunOver: true, EndReason: &reason}
+	snap, err := json.Marshal(over)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var body struct {
+			Query string `json:"query"`
+		}
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		switch {
+		case strings.Contains(body.Query, "session(id:"):
+			_, _ = w.Write([]byte(`{"data":{"delivery":{"session":` + string(snap) + `}}}`))
+		case strings.Contains(body.Query, "deliverySetSpeed("):
+			_, _ = w.Write([]byte(`{"errors":[{"message":"game_over: the run is over; start a new session"}]}`))
+		default:
+			t.Errorf("unexpected request: %s", body.Query)
+			_, _ = w.Write([]byte(`{"data":{}}`))
+		}
+	}))
+	defer srv.Close()
+
+	live := &Snapshot{ID: "s", Tick: 10}
+	fresh, woke := advance(context.Background(), NewClient(srv.URL, "s", "t"), live, Plan{WakeIn: 10}, config{slice: 5, speed: 4})
+	if fresh == nil || !fresh.RunOver || woke != "the run ended" {
+		t.Fatalf("advance returned %+v, %q; want the sealed run and its end", fresh, woke)
+	}
+}
+
+// The build hints show only steps saved, which looks trivial on its own. The
+// prompt must also say what running out of range costs: cars already below the
+// range of any charger, and what tows have cost so far.
+func TestRangeRiskNamesStrandedCarsAndTowCost(t *testing.T) {
+	low := scooter("car_low", 7)
+	low.Battery = 3
+	fine := scooter("car_ok", 1)
+	s := corridor([]Car{low, fine}, nil)
+	s.Ledger.Tows, s.Ledger.TowFees = 4, 200
+	var b strings.Builder
+	writeRangeRisk(&b, s, newGrid(s))
+	got := b.String()
+	for _, want := range []string{"1 of 2 cars", "car_low", "cannot reach any charge tile", "4 tows", "$200", "$50"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "car_ok") {
+		t.Fatalf("a car with range was listed:\n%s", got)
 	}
 }

@@ -6,7 +6,7 @@ func TestBuildChargerPlacesChargesAndSurvivesRestore(t *testing.T) {
 	w := paidChargerWorld(t, 2, 1, 10)
 	w.Cars[0].Pos = Position{1, 1}
 	w.Ledger.Money = 500
-	w.infrastructureCfg = &InfrastructureConfig{Prices: InfrastructurePrices{Charger: 150}, Limits: InfrastructureLimits{Chargers: 2}}
+	w.infrastructureCfg = &InfrastructureConfig{Prices: InfrastructurePrices{Charger: 150}}
 
 	for name, p := range map[string]Position{
 		"water":    {0, 0},
@@ -36,8 +36,11 @@ func TestBuildChargerPlacesChargesAndSurvivesRestore(t *testing.T) {
 	if _, err := w.Build(Position{3, 2}, BuildCharger); err != nil {
 		t.Fatalf("second buy: %v", err)
 	}
-	if _, err := w.Build(Position{1, 3}, BuildCharger); err == nil {
-		t.Error("built past infrastructure.limits.chargers")
+	for _, p := range []Position{{1, 3}, {3, 1}} {
+		if _, err := w.Build(p, BuildCharger); err != nil {
+			t.Fatalf("charger count is not capped: %v", err)
+		}
+		w.Ledger.Money = 500
 	}
 	w.Ledger.Money = 500
 
@@ -52,7 +55,7 @@ func TestBuildChargerPlacesChargesAndSurvivesRestore(t *testing.T) {
 
 func TestBuildChargerNeedsCash(t *testing.T) {
 	w := paidChargerWorld(t, 2, 1, 10)
-	w.infrastructureCfg = &InfrastructureConfig{Prices: InfrastructurePrices{Charger: 150}, Limits: InfrastructureLimits{Chargers: 2}}
+	w.infrastructureCfg = &InfrastructureConfig{Prices: InfrastructurePrices{Charger: 150}}
 	w.Ledger.Money = 149
 	if _, err := w.Build(Position{3, 3}, BuildCharger); err == nil {
 		t.Fatal("bought a charger without the money")

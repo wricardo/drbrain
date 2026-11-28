@@ -12,6 +12,7 @@ import (
 func installAscensionHistory(w *World, pool []AscensionModifierConfig, count int) {
 	w.ascensionCfg = &AscensionConfig{Pool: pool}
 	w.proceduralCfg = proceduralTestConfig()
+	grant(w, MechProcedural)
 	w.authoredTierCount = 1
 	w.TierLog = []TierApplied{{Index: 0}}
 	for i := range count {
@@ -222,7 +223,7 @@ func TestAscensionProceduralReplayAndSaveRoundTrip(t *testing.T) {
 		w, cfg := ascensionProceduralWorld(t, 1234)
 		for i := range 5 {
 			w.Tick = int64(30 + 37*i)
-			if err := w.BuyTier(); err != nil {
+			if err := w.ApplyNextTierForTest(); err != nil {
 				t.Fatal(err)
 			}
 			stacks := 0

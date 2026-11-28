@@ -135,7 +135,6 @@ func calendarReportWorld(t *testing.T) *engine.World {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Tiers = nil
 	cfg.TicksPerMonth = 8
 	cfg.Economy = nil // Isolate the short calendar clock from operating bills.
 	cfg.Calendar = &engine.CalendarConfig{
@@ -144,6 +143,7 @@ func calendarReportWorld(t *testing.T) *engine.World {
 			{0, 0.5}, {0.25, 0.5}, {0.5, 3}, {0.75, 0.5}, {1, 0.5},
 		},
 	}
+	cfg.Tiers = []engine.TierConfig{engine.FreeStartTier(cfg)}
 	w, err := engine.NewWorldRestore(city, cfg, 1)
 	if err != nil {
 		t.Fatal(err)
@@ -255,13 +255,14 @@ func TestReportRecordsActualBankruptcyBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Tiers, cfg.Calendar = nil, nil
+	cfg.Calendar = nil
 	cfg.TicksPerMonth, cfg.StartMoney = 8, 0
 	cfg.Credit = &engine.CreditConfig{InterestRate: .1}
 	cfg.Economy = &engine.EconomyConfig{
 		ParkedWageShare: 1, BillingDayTicks: 4,
 		ResaleShare: .7, ResaleFloor: .2, ResaleLifeFactor: 4,
 	}
+	cfg.Tiers = []engine.TierConfig{engine.FreeStartTier(cfg)}
 	for name, class := range cfg.CarClasses {
 		class.WagePerDay, class.MaintenancePerDay, class.AgingSteps = 1, 0, 100
 		cfg.CarClasses[name] = class

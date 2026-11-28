@@ -251,7 +251,7 @@ func (w *World) cachedRouteDistance(from, to Position) int {
 		return table.steps(to)
 	}
 	// Open streets are undirected. Reusing a kitchen's flood for every car's
-	// pickup quote avoids one flood per car in the dispatcher's inner loop.
+	// pickup quote avoids one flood per car when a client prices candidate cars.
 	// A closed endpoint breaks that symmetry because only EXIT is permitted.
 	if table := m.bySource[routeKey{from: to}]; table != nil {
 		if a, ok := table.index(from); ok && m.profiles[0].allowed[a] {

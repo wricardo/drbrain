@@ -176,7 +176,7 @@ func (w *World) contractsEnabled() bool {
 // offers must be identical before and after that tick's council phase.
 func (w *World) contractOpeningTier(start int64) (int, int64, bool) {
 	tier, since := 0, int64(0)
-	unlocked := len(w.tiers) == 0
+	unlocked := false
 	for _, applied := range w.TierLog {
 		if applied.Tick >= start && applied.Index != 0 {
 			break

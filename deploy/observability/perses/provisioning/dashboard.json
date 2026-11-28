@@ -1,20 +1,20 @@
 {
   "kind": "Dashboard",
   "metadata": {
-    "name": "drbrain-delivery",
+    "name": "drbrain-graphql",
     "project": "drbrain"
   },
   "spec": {
     "display": {
-      "name": "DrBrain Delivery",
-      "description": "Live delivery cash and host health from Prometheus."
+      "name": "DrBrain GraphQL",
+      "description": "GraphQL operation throughput and host health from Prometheus."
     },
     "panels": {
       "0_0": {
         "kind": "Panel",
         "spec": {
           "display": {
-            "name": "Live delivery cash"
+            "name": "Operations per second"
           },
           "plugin": {
             "kind": "StatChart",
@@ -29,7 +29,7 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "sum(drbrain_delivery_money)"
+                    "query": "sum(rate(drbrain_graphql_operations_total[1m]))"
                   }
                 }
               }
@@ -41,7 +41,7 @@
         "kind": "Panel",
         "spec": {
           "display": {
-            "name": "Live sessions"
+            "name": "In flight"
           },
           "plugin": {
             "kind": "StatChart",
@@ -56,7 +56,7 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "count(drbrain_delivery_money)"
+                    "query": "sum(drbrain_graphql_operations_in_flight)"
                   }
                 }
               }
@@ -68,7 +68,7 @@
         "kind": "Panel",
         "spec": {
           "display": {
-            "name": "Cash per city"
+            "name": "Operations per second by type and outcome"
           },
           "plugin": {
             "kind": "TimeSeriesChart",
@@ -85,36 +85,7 @@
                 "plugin": {
                   "kind": "PrometheusTimeSeriesQuery",
                   "spec": {
-                    "query": "sum by (city) (drbrain_delivery_money)"
-                  }
-                }
-              }
-            }
-          ]
-        }
-      },
-      "1_1": {
-        "kind": "Panel",
-        "spec": {
-          "display": {
-            "name": "Cash per session"
-          },
-          "plugin": {
-            "kind": "TimeSeriesChart",
-            "spec": {
-              "visual": {
-                "display": "line"
-              }
-            }
-          },
-          "queries": [
-            {
-              "kind": "TimeSeriesQuery",
-              "spec": {
-                "plugin": {
-                  "kind": "PrometheusTimeSeriesQuery",
-                  "spec": {
-                    "query": "drbrain_delivery_money"
+                    "query": "sum by (type, outcome) (rate(drbrain_graphql_operations_total[1m]))"
                   }
                 }
               }
@@ -123,6 +94,138 @@
         }
       },
       "2_0": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Mutations since process start by operation"
+          },
+          "plugin": {
+            "kind": "BarChart",
+            "spec": {
+              "calculation": "last",
+              "format": {
+                "unit": "decimal"
+              },
+              "sort": "desc",
+              "orientation": "horizontal",
+              "groupBy": [
+                "operation"
+              ],
+              "isStacked": true
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "query": "sum by (operation, outcome) (drbrain_graphql_mutations_total)",
+                    "instant": true
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "2_1": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Mutations in selected range by operation"
+          },
+          "plugin": {
+            "kind": "BarChart",
+            "spec": {
+              "calculation": "last",
+              "format": {
+                "unit": "decimal"
+              },
+              "sort": "desc",
+              "orientation": "horizontal",
+              "groupBy": [
+                "operation"
+              ],
+              "isStacked": true
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "query": "sum by (operation, outcome) (increase(drbrain_graphql_mutations_total[$__range_ms]))",
+                    "instant": true
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "2_2": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Mutations per second by operation"
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "visual": {
+                "display": "line"
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "query": "sum by (operation, outcome) (rate(drbrain_graphql_mutations_total[1m]))"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "3_0": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "p95 operation duration"
+          },
+          "plugin": {
+            "kind": "TimeSeriesChart",
+            "spec": {
+              "visual": {
+                "display": "line"
+              }
+            }
+          },
+          "queries": [
+            {
+              "kind": "TimeSeriesQuery",
+              "spec": {
+                "plugin": {
+                  "kind": "PrometheusTimeSeriesQuery",
+                  "spec": {
+                    "query": "histogram_quantile(0.95, sum by (le, type) (rate(drbrain_graphql_operation_duration_seconds_bucket[5m])))"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "4_0": {
         "kind": "Panel",
         "spec": {
           "display": {
@@ -151,7 +254,7 @@
           ]
         }
       },
-      "2_1": {
+      "4_1": {
         "kind": "Panel",
         "spec": {
           "display": {
@@ -186,7 +289,7 @@
         "kind": "Grid",
         "spec": {
           "display": {
-            "title": "Cash",
+            "title": "Operations",
             "collapse": {
               "open": true
             }
@@ -217,7 +320,7 @@
         "kind": "Grid",
         "spec": {
           "display": {
-            "title": "Delivery money",
+            "title": "Throughput",
             "collapse": {
               "open": true
             }
@@ -226,19 +329,72 @@
             {
               "x": 0,
               "y": 0,
-              "width": 12,
+              "width": 24,
               "height": 8,
               "content": {
                 "$ref": "#/spec/panels/1_0"
               }
-            },
+            }
+          ]
+        }
+      },
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "Mutations",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
             {
-              "x": 12,
+              "x": 0,
               "y": 0,
-              "width": 12,
+              "width": 24,
               "height": 8,
               "content": {
-                "$ref": "#/spec/panels/1_1"
+                "$ref": "#/spec/panels/2_0"
+              }
+            },
+            {
+              "x": 0,
+              "y": 8,
+              "width": 24,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/2_1"
+              }
+            },
+            {
+              "x": 0,
+              "y": 16,
+              "width": 24,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/2_2"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "Latency",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 24,
+              "height": 8,
+              "content": {
+                "$ref": "#/spec/panels/3_0"
               }
             }
           ]
@@ -260,7 +416,7 @@
               "width": 12,
               "height": 8,
               "content": {
-                "$ref": "#/spec/panels/2_0"
+                "$ref": "#/spec/panels/4_0"
               }
             },
             {
@@ -269,7 +425,7 @@
               "width": 12,
               "height": 8,
               "content": {
-                "$ref": "#/spec/panels/2_1"
+                "$ref": "#/spec/panels/4_1"
               }
             }
           ]

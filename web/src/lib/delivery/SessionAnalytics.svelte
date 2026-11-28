@@ -1,16 +1,20 @@
 <script lang="ts">
-	import { api, ApiError, type ValueSeries } from './api';
+	import { api, ApiError, type FleetSeries, type ValueSeries } from './api';
 	import {
 		emptyMetrics,
+		fleetByClass,
+		fleetTotal,
 		formatMetric,
 		latestSeriesMax,
 		latestSeriesValue,
 		MONEY_CHARTS,
+		OPERATING_CHARTS,
 		ORDER_CHARTS,
 		OVERVIEW_CHARTS
 	} from './analytics';
-	import { formatDuration } from './analytics-format';
-	import SeriesChart from './SeriesChart.svelte';
+	import { formatCount, formatDuration } from './analytics-format';
+	import SeriesChart from '@drbrain/ui/components/SeriesChart.svelte';
+	import type { SeriesInput } from '@drbrain/ui/series';
 	import Button from '@drbrain/ui/components/Button.svelte';
 	import Skeleton from '@drbrain/ui/components/Skeleton.svelte';
 
@@ -24,14 +28,16 @@
 	interface Props {
 		sessionId: string;
 		tick?: number;
+		replay?: boolean;
 	}
 
 	const AUTOSAVE_TICKS = 60;
 
-	let { sessionId, tick = 0 }: Props = $props();
+	let { sessionId, tick = 0, replay = false }: Props = $props();
 
 	let metrics = $state(emptyMetrics());
 	let durations = $state<ValueSeries[]>([]);
+	let fleet = $state<FleetSeries[]>([]);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let loadedId = $state('');
@@ -43,11 +49,33 @@
 
 	const labels = $derived({ [sessionId]: 'This city' });
 	const hasData = $derived(
-		durations.length > 0 || Object.values(metrics).some((rows) => rows.length > 0)
+		durations.length > 0 ||
+			fleet.length > 0 ||
+			Object.values(metrics).some((rows) => rows.length > 0)
 	);
 	const maxTick = $derived(Math.max(0, tick));
 	/** Slider position; the cap clamped to the session's current tick. */
 	const capValue = $derived(tickCap === null ? maxTick : Math.max(0, Math.min(tickCap, maxTick)));
+	const visibleMetrics = $derived(
+		replay
+			? Object.fromEntries(Object.entries(metrics).map(([key, rows]) => [
+					key,
+					rows.map((row) => ({ ...row, points: row.points.filter((point) => point.tick <= tick) }))
+				])) as typeof metrics
+			: metrics
+	);
+	const visibleDurations = $derived(
+		replay
+			? durations.map((row) => ({ ...row, points: row.points.filter((point) => point.tick <= tick) }))
+			: durations
+	);
+	const visibleFleet = $derived(
+		replay
+			? fleet.map((row) => ({ ...row, points: row.points.filter((point) => point.tick <= tick) }))
+			: fleet
+	);
+	const fleetSize = $derived<SeriesInput[]>(fleetTotal(visibleFleet));
+	const fleetClasses = $derived(fleetByClass(visibleFleet));
 
 	/** Clamp a typed or dragged tick to the session's range. */
 	function setCap(value: number) {
@@ -66,17 +94,23 @@
 
 	async function load(id: string, atTick: number) {
 		const seq = ++requestSeq;
+		loadedId = id;
+		loadedTick = atTick;
 		loading = true;
 		error = null;
-		const toTick = tickCap === null ? undefined : Math.min(tickCap, Math.max(0, atTick));
+		const toTick = replay
+			? Math.min(tickCap ?? atTick, Math.max(0, atTick))
+			: tickCap === null ? undefined : Math.min(tickCap, Math.max(0, atTick));
 		try {
-			const [rows, timings] = await Promise.all([
+			const [rows, timings, fleetRows] = await Promise.all([
 				api.metricsHistory([id], { maxPoints: 300, toTick }),
-				api.tickDurations([id], { maxPoints: 300, toTick })
+				api.tickDurations([id], { maxPoints: 300, toTick }),
+				api.fleetHistory([id], { maxPoints: 300, toTick })
 			]);
 			if (seq !== requestSeq) return;
 			metrics = rows;
 			durations = timings;
+			fleet = fleetRows;
 			loadedId = id;
 			loadedTick = atTick;
 		} catch (e) {
@@ -92,7 +126,11 @@
 		const changed = sessionId !== loadedId;
 		// A different city starts at its own full history, not the old window.
 		if (changed) tickCap = null;
-		if (!changed && tick - loadedTick < AUTOSAVE_TICKS) return;
+		if (replay && tick < loadedTick) {
+			metrics = emptyMetrics();
+			durations = [];
+			fleet = [];
+		} else if (!changed && tick - loadedTick < AUTOSAVE_TICKS) return;
 		void load(sessionId, tick);
 	});
 </script>
@@ -149,7 +187,7 @@
 				Drag to zoom into early ticks; the number box takes an exact value.
 			</p>
 		</div>
-		{#each [{ title: 'Overview', charts: OVERVIEW_CHARTS, timing: false }, { title: 'Timing', charts: [], timing: true }, { title: 'Orders', charts: ORDER_CHARTS, timing: false }, { title: 'Money flow', charts: MONEY_CHARTS, timing: false }] as group (group.title)}
+		{#each [{ title: 'Overview', charts: OVERVIEW_CHARTS, timing: false, fleet: false }, { title: 'Fleet', charts: [], timing: false, fleet: true }, { title: 'Timing', charts: [], timing: true, fleet: false }, { title: 'Orders', charts: ORDER_CHARTS, timing: false, fleet: false }, { title: 'Money flow', charts: MONEY_CHARTS, timing: false, fleet: false }, { title: 'Operating costs', charts: OPERATING_CHARTS, timing: false, fleet: false }] as group (group.title)}
 			<section aria-label={`${group.title} by tick`}>
 				<h3 class="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">
 					{group.title}
@@ -160,19 +198,49 @@
 							<p class="text-xs font-semibold text-body">Time to reach tick</p>
 							<p class="mb-1 text-xs text-muted">
 								Wall-clock seconds since the first tick. Pauses count, so a flat stretch means
-								the clock was stopped. Latest: {formatDuration(latestSeriesMax(durations))}.
+								the clock was stopped. Latest: {formatDuration(latestSeriesMax(visibleDurations))}.
 							</p>
 							<SeriesChart
-								series={durations}
+								series={visibleDurations}
 								{labels}
 								formatValue={formatDuration}
 								ariaLabel="Time to reach tick for this city"
 								height={220}
 							/>
 						</div>
+					{:else if group.fleet}
+						<div class="min-w-0">
+							<p class="text-xs font-semibold text-body">Fleet size by tick</p>
+							<p class="mb-1 text-xs text-muted">
+								Vehicles owned at each tick. Latest: {formatCount(latestSeriesMax(fleetSize))}.
+							</p>
+							<SeriesChart
+								series={fleetSize}
+								{labels}
+								formatValue={formatCount}
+								ariaLabel="Fleet size by tick for this city"
+								height={220}
+							/>
+						</div>
+						{#each fleetClasses as entry (entry.carClass)}
+							<div class="min-w-0">
+								<p class="text-xs font-semibold text-body">{entry.label} by tick</p>
+								<p class="mb-1 text-xs text-muted">
+									{entry.label} count at each tick. Latest:
+									{formatCount(latestSeriesMax(entry.series))}.
+								</p>
+								<SeriesChart
+									series={entry.series}
+									{labels}
+									formatValue={formatCount}
+									ariaLabel={`${entry.label} count by tick for this city`}
+									height={220}
+								/>
+							</div>
+						{/each}
 					{:else}
 						{#each group.charts as chart (chart.metric)}
-							{@const series = metrics[chart.metric] ?? []}
+							{@const series = visibleMetrics[chart.metric] ?? []}
 							<div class="min-w-0">
 								<p class="text-xs font-semibold text-body">{chart.title}</p>
 								<p class="mb-1 text-xs text-muted">
@@ -192,7 +260,7 @@
 			</section>
 		{/each}
 		<p class="text-xs text-faint">
-			History comes from the autosave projection, so the newest ~60 ticks can lag.
+			{replay ? 'Charts follow the replay and refresh every 60 ticks.' : 'History comes from the autosave projection, so the newest ~60 ticks can lag.'}
 		</p>
 	</div>
 {/if}

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { OrderView } from './api';
-import { formatCountdown, groupOrders } from './orders';
+import { formatCountdown, groupOrders, countOpenOrders } from './orders';
 
 const order = (id: string, overrides: Partial<OrderView> = {}): OrderView => ({
 	id, item: 'pizza', itemName: 'Pizza', quantity: 2, kind: 'STANDARD',
-	kitchenId: 'k', kitchenName: 'Kitchen', customerId: id, customerName: id,
+	kitchen: { id: 'k', name: 'Kitchen', x: 0, y: 0, chargeSlots: 0, queueLength: null, slots: null, satisfaction: null, churned: false, churnedUntil: null, district: null }, customer: { id, name: id, x: 0, y: 0, chargeSlots: 0, queueLength: null, slots: null, satisfaction: null, churned: false, churnedUntil: null, district: null },
 	district: 'Harbour', payMultiplier: 1, state: 'PENDING', assignedCar: null,
-	createdTick: 0, readyTick: 0, spoilTick: null, batchId: null, declinedTick: 0,
+	car: null, createdTick: 0, readyTick: 0, spoilTick: null, batchId: null, declinedTick: 0,
 	deadlineTick: 50, ticksLeft: 50, reward: 20, paid: 0, late: false,
 	...overrides
 });
@@ -53,5 +53,25 @@ describe('order grouping and sorting', () => {
 		const input = [order('z', { district: 'Zebra' }), order('b', { district: 'Alpha' }), order('a', { district: 'Alpha' })];
 		expect(groupOrders(input, 'district').map((g) => g.id)).toEqual(['order:a', 'order:b', 'order:z']);
 		expect(groupOrders([], 'pay')).toEqual([]);
+	});
+});
+
+describe('live order counts by state', () => {
+	it('buckets only the three live states and ignores history', () => {
+		const input = [
+			order('p1'),
+			order('p2', { state: 'PENDING' }),
+			order('a1', { state: 'ASSIGNED' }),
+			order('c1', { state: 'PICKED_UP' }),
+			order('c2', { state: 'PICKED_UP' }),
+			order('d1', { state: 'DONE' }),
+			order('e1', { state: 'EXPIRED' }),
+			order('x1', { state: 'DECLINED' }),
+			order('s1', { state: 'SPOILED' })
+		];
+		expect(countOpenOrders(input)).toEqual({ pending: 2, assigned: 1, carrying: 2, total: 5 });
+	});
+	it('counts nothing before the first order is raised', () => {
+		expect(countOpenOrders([])).toEqual({ pending: 0, assigned: 0, carrying: 0, total: 0 });
 	});
 });

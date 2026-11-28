@@ -12,12 +12,12 @@ func TestCreateSessionRelaxedMode(t *testing.T) {
 			}
 		}
 	}
-	mustQuery(t, ts, `mutation { createSession(id: "relaxed1", seed: 1, mode: RELAXED) { session { mode runOver } } }`, nil, &out)
+	mustQuery(t, ts, `mutation { createSession(id: "relaxed1", seed: "1", mode: RELAXED) { session { mode runOver } } }`, nil, &out)
 	if got := out.CreateSession.Session; got.Mode != "RELAXED" || got.RunOver {
 		t.Fatalf("snapshot = %+v, want RELAXED and live", got)
 	}
 
-	mustQuery(t, ts, `mutation { createSession(id: "standard1", seed: 1) { session { mode } } }`, nil, &out)
+	mustQuery(t, ts, `mutation { createSession(id: "standard1", seed: "1") { session { mode } } }`, nil, &out)
 	if out.CreateSession.Session.Mode != "STANDARD" {
 		t.Fatalf("default mode = %q, want STANDARD", out.CreateSession.Session.Mode)
 	}
@@ -33,7 +33,7 @@ func TestRetireEndsRunAndMutationsReturnGameOver(t *testing.T) {
 			Session    struct{ Cars []struct{ ID string } }
 		}
 	}
-	mustQuery(t, ts, `mutation { createSession(id: "over1", seed: 3) { ownerToken session { cars { id } } } }`, nil, &created)
+	mustQuery(t, ts, `mutation { createSession(id: "over1", seed: "3") { ownerToken session { cars { id } } } }`, nil, &created)
 	token, car := created.CreateSession.OwnerToken, created.CreateSession.Session.Cars[0].ID
 
 	var retired struct {
@@ -52,7 +52,7 @@ func TestRetireEndsRunAndMutationsReturnGameOver(t *testing.T) {
 
 	vars := map[string]any{"t": token, "car": car}
 	for name, q := range map[string]string{
-		"moveCar":    `mutation($t: String, $car: ID!) { moveCar(id: "over1", carId: $car, direction: NORTH, ownerToken: $t) { id } }`,
+		"moveCar":    `mutation($t: String, $car: ID!) { moveCar(id: "over1", carId: $car, directions: [NORTH], ownerToken: $t) { id } }`,
 		"clearMoves": `mutation($t: String, $car: ID!) { clearMoves(id: "over1", carId: $car, ownerToken: $t) { id } }`,
 		"buyCar":     `mutation($t: String) { buyCar(id: "over1", className: "scooter", ownerToken: $t) { tick } }`,
 		"setSpeed":   `mutation($t: String) { setSpeed(id: "over1", speed: 1, ownerToken: $t) { tick } }`,

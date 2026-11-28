@@ -1714,14 +1714,7 @@ func (pl *pilot) maybeBuyCharger() {
 	if w.Ledger.Money-price < pl.reserveCash(extraRent) {
 		return
 	}
-	limit := pl.cfg.Infrastructure.Limits.Chargers
-	count := 0
-	for _, build := range w.Builds {
-		if build.Kind == engine.BuildCharger {
-			count++
-		}
-	}
-	if limit <= 0 || count >= limit || w.Ledger.Money < price+pl.tune.chargerCash {
+	if w.Ledger.Money < price+pl.tune.chargerCash {
 		return
 	}
 	class := pl.drivers[0].car.Class
@@ -2022,18 +2015,6 @@ func (pl *pilot) manageEconomy() {
 				pl.sync()
 			}
 		}
-	}
-	for _, tier := range pl.w.Tiers() {
-		if tier.Applied {
-			continue
-		}
-		if tier.Eligible && pl.w.Ledger.Money-tier.LicensePrice >= pl.reserveCash(0) {
-			if pl.w.BuyTier() == nil {
-				pl.dmCache = map[dmKey]*dmap{}
-				pl.sync()
-			}
-		}
-		break
 	}
 }
 

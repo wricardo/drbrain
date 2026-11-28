@@ -131,7 +131,8 @@ type CityConfig struct {
 	// Credit enables borrowing, interest and standard-mode bankruptcy.
 	Credit *CreditConfig `json:"credit,omitempty"`
 
-	// Automation prices the optional route-planner licence and its operation.
+	// Automation prices the optional route-planner (drive-to) and autopilot
+	// (auto-run) licences and their operation.
 	Automation *AutomationConfig `json:"automation,omitempty"`
 
 	// Procedural extends the authored tier ladder with generated districts.
@@ -147,13 +148,13 @@ type CityConfig struct {
 	// Fleet holds the required towing fee settings.
 	Fleet *FleetConfig `json:"fleet"`
 
-	// Tiers is the city's progression ladder. Tier 0 applies at tick 0; each
-	// later tier is pulled by the player (BuyTier, which charges its licence)
-	// or pushed by the council once its requirements have been met for
-	// council_grace_ticks. A tier's effects apply atomically: districts open,
-	// roads and bridges appear, chargers and depots are added, car classes
-	// and mechanics are unlocked. An empty list is a legacy city: nothing is
-	// gated and no tier ever applies.
+	// Tiers is the city's progression ladder and is required: the loader
+	// rejects a city without it. Tier 0 applies at tick 0 and unlocks the
+	// mechanics the city opens with; each later tier is pulled by the player
+	// (BuyTier, which charges its licence) or pushed by the council once its
+	// requirements have been met for council_grace_ticks. A tier's effects
+	// apply atomically: districts open, roads and bridges appear, chargers and
+	// depots are added, car classes and mechanics are unlocked.
 	Tiers []TierConfig `json:"tiers"`
 }
 
@@ -217,6 +218,11 @@ type CustomerConfig struct {
 type DepotConfig struct {
 	// ID names the depot for tows, buys and upgrade_depot.
 	ID string `json:"id"`
+
+	// Name is the depot's display label. Empty falls back to the id, so a map
+	// that names its depots gets readable labels and one that does not still
+	// renders. Chargers, kitchens and customers already work this way.
+	Name string `json:"name,omitempty"`
 
 	// Pos is the depot tile. It must be on depot terrain, checked at load.
 	Pos Position `json:"pos"`
@@ -383,6 +389,14 @@ type OrdersConfig struct {
 	// estimating a deadline. Required: positive. Suggested: 20.
 	UnreachableLegTicks int64 `json:"unreachable_leg_ticks"`
 
+	// DeadheadSlack multiplies the approach leg (car or depot to kitchen) of a
+	// deadline quote; the pressure deadline_slack curve still multiplies the
+	// kitchen-to-customer leg. Without it the approach earned the same slack as
+	// the delivery, so a farther car bought several extra ticks of deadline for
+	// every tile it had to drive. Optional: 0 (absent) keeps the legacy quote
+	// that applies deadline_slack to both legs; otherwise >= 1. Suggested: 1.2.
+	DeadheadSlack float64 `json:"deadhead_slack,omitempty"`
+
 	// DistanceBonusPerTile is dollars added to the reward per tile of the
 	// kitchen-to-customer route. It is flat per order, not per box, so it only
 	// dominates on long hauls. Required: non-negative. Suggested: 3.
@@ -425,8 +439,8 @@ type CalendarConfig struct {
 	PeakThreshold float64 `json:"peak_threshold,omitempty"`
 }
 
-// SatisfactionConfig governs customer relationships. Omitting the block keeps
-// legacy demand and delivery pay unchanged.
+// SatisfactionConfig governs customer relationships. Omitting the block means
+// the mechanic is off; it still needs its tier unlock.
 type SatisfactionConfig struct {
 	// Start is the initial score and drift target, strictly between 0 and 100.
 	// Suggested: 60.
@@ -602,34 +616,34 @@ type CreditConfig struct {
 	missing []string
 }
 
-// AutomationConfig prices purchased planning and optional dispatcher rules.
+// AutomationConfig prices the two purchasable automation licences.
 type AutomationConfig struct {
 	RoutePlannerPrice  int     `json:"route_planner_price"`
 	RoutePlannerPerDay int     `json:"route_planner_per_day"`
+	AutopilotPrice     int     `json:"autopilot_price"`
+	AutopilotPerDay    int     `json:"autopilot_per_day"`
 	RechargeTo         float64 `json:"recharge_to"`
 	IdleReturnDepot    bool    `json:"idle_return_depot"`
 	ChargeMargin       int     `json:"charge_margin"`
-	DispatcherPrice    int     `json:"dispatcher_price,omitempty"`
-	DispatcherPerDay   int     `json:"dispatcher_per_day,omitempty"`
-	MaxRules           int     `json:"max_rules,omitempty"`
+	// ChargeTickValue is the dollars one tick of a car's time is worth when
+	// the autopilot chooses where to recharge: it minimises the refill bill
+	// plus (drive + charge ticks) × this value. Optional: 0 (absent) keeps the
+	// legacy rule of driving to the nearest charging tile. Suggested: 1.
+	ChargeTickValue float64 `json:"charge_tick_value,omitempty"`
 
 	missing []string
 }
 
 // ProceduralConfig defines deterministic districts beyond the authored ladder.
 type ProceduralConfig struct {
-	ChunkSize         int                       `json:"chunk_size"`
-	ChunksPerTier     int                       `json:"chunks_per_tier"`
-	LicenseBase       int                       `json:"license_base"`
-	LicenseGrowth     float64                   `json:"license_growth"`
-	MinTicksInTier    int64                     `json:"min_ticks_in_tier"`
-	CouncilGraceTicks int64                     `json:"council_grace_ticks"`
-	ForcedFeeShare    float64                   `json:"forced_fee_share"`
-	Customers         ProceduralCustomersConfig `json:"customers"`
-	Kitchens          ProceduralKitchensConfig  `json:"kitchens"`
-	Chargers          ProceduralChargersConfig  `json:"chargers"`
-	WaterFromTier     int                       `json:"water_from_tier"`
-	MaxAttempts       int                       `json:"max_attempts"`
+	ChunkSize      int                       `json:"chunk_size"`
+	ChunksPerTier  int                       `json:"chunks_per_tier"`
+	MinTicksInTier int64                     `json:"min_ticks_in_tier"`
+	Customers      ProceduralCustomersConfig `json:"customers"`
+	Kitchens       ProceduralKitchensConfig  `json:"kitchens"`
+	Chargers       ProceduralChargersConfig  `json:"chargers"`
+	WaterFromTier  int                       `json:"water_from_tier"`
+	MaxAttempts    int                       `json:"max_attempts"`
 
 	missing []string
 }
@@ -686,12 +700,18 @@ type ChargingConfig struct {
 	// ChargerPricePerTick is the default price in dollars for one full tick
 	// at a standalone charger. Required: non-negative. Zero means free;
 	// suggested: 1. A charger may override it with its own price_per_tick.
-	// Depots are always free: they are the home base, not a service station.
 	ChargerPricePerTick int `json:"charger_price_per_tick"`
+
+	// DepotPricePerTick is the price in dollars for one full tick at a depot,
+	// billed by the energy delivered like a standalone charger. Optional:
+	// zero (absent) keeps depots free. Suggested: 2 at depot_rate 6, so a depot
+	// unit stays cheaper than a charger unit and driving is never free.
+	DepotPricePerTick int `json:"depot_price_per_tick,omitempty"`
 }
 
 // EconomyConfig defines operating costs and mileage-based vehicle resale.
-// Omitting the block keeps operating costs disabled in legacy cities.
+// Omitting the block keeps operating costs disabled; it still needs its tier
+// unlock.
 type EconomyConfig struct {
 	// ParkedWageShare is the wage fraction paid at a depot, in [0, 1].
 	ParkedWageShare float64 `json:"parked_wage_share"`
@@ -726,11 +746,8 @@ type FleetConfig struct {
 
 // TierConfig is one rung of the progression ladder.
 //
-// The player PULLS a tier by buying its licence once Requires is met; the
-// council PUSHES it when the requirements have been met for CouncilGraceTicks
-// and the player still has not bought it, charging ForcedFeeShare of the
-// licence (the fee may drive money negative). Tier 0 must be free, have no
-// requirements and applies at tick 0.
+// A tier applies itself, for free, the first tick its Requires are satisfied;
+// nothing is bought. Tier 0 must have no requirements and applies at tick 0.
 type TierConfig struct {
 	// ID is a stable identifier used by saves, events and the API.
 	ID string `json:"id"`
@@ -739,20 +756,8 @@ type TierConfig struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
 
-	// LicensePrice is what BuyTier charges, in dollars. Required:
-	// non-negative; 0 for tier 0.
-	LicensePrice int `json:"license_price"`
-
-	// Requires gates both BuyTier and the council clock.
+	// Requires gates when the tier applies.
 	Requires TierRequires `json:"requires"`
-
-	// CouncilGraceTicks is how long the tier may sit eligible before the
-	// council applies it. 0 means the council never forces it.
-	CouncilGraceTicks int64 `json:"council_grace_ticks"`
-
-	// ForcedFeeShare is the share of LicensePrice the council charges when it
-	// forces the tier, in [0,1].
-	ForcedFeeShare float64 `json:"forced_fee_share"`
 
 	// Effects are applied in order and atomically: if any effect fails, or
 	// would strand a kitchen or customer, none of them land.

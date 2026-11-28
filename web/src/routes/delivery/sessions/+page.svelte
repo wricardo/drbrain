@@ -201,6 +201,8 @@
 						<th scope="col" class="px-4 py-2">State</th>
 						<th scope="col" class="px-4 py-2 text-right">Tick</th>
 						<th scope="col" class="px-4 py-2 text-right">Balance</th>
+						<th scope="col" class="px-4 py-2 text-right">Tier</th>
+						<th scope="col" class="px-4 py-2 text-right">Cars</th>
 						<th scope="col" class="px-4 py-2 text-right">Rep</th>
 						<th scope="col" class="px-4 py-2 text-right">Delivered</th>
 						<th scope="col" class="px-4 py-2">Created</th>
@@ -235,6 +237,8 @@
 							</td>
 							<td class="px-4 py-2 text-right tabular-nums">{s.tick}</td>
 							<td class="px-4 py-2 text-right tabular-nums text-[var(--color-money)]">${s.money}</td>
+							<td class="px-4 py-2 text-right tabular-nums">{s.tier}</td>
+							<td class="px-4 py-2 text-right tabular-nums">{s.carCount}</td>
 							<td class="px-4 py-2 text-right tabular-nums">{s.reputation.toFixed(2)}</td>
 							<td class="px-4 py-2 text-right tabular-nums">{s.deliveries}</td>
 							<td class="px-4 py-2 text-muted" title={absoluteTime(s.createdAt)}>

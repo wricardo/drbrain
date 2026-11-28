@@ -18,7 +18,6 @@ type Infrastructure struct {
 		ChargingHub  int `json:"chargingHub"`
 	} `json:"prices"`
 	Limits struct {
-		Chargers  int `json:"chargers"`
 		HubLevels int `json:"hubLevels"`
 	} `json:"limits"`
 	AllowedKinds []string `json:"allowedKinds"`
@@ -64,6 +63,10 @@ func (c *Client) quoteBuild(ctx context.Context, kind string, p Point) (buildQuo
 
 // buildOptions keeps geometry and usefulness in the planner, but leaves every
 // placement rule and actual scaled/demolition price to the engine's quote.
+// quotesPerRequest keeps one batch of aliased quotes well under the server's
+// complexity limit of 1000 (a 100-odd-quote query measured 1017).
+const quotesPerRequest = 40
+
 func (c *Client) buildOptions(ctx context.Context, s *Snapshot, an *Analysis) ([]BuildOption, error) {
 	if s.Infrastructure == nil {
 		return nil, nil
@@ -101,26 +104,35 @@ func (c *Client) buildOptions(ctx context.Context, s *Snapshot, an *Analysis) ([
 	if len(candidates) == 0 {
 		return nil, nil
 	}
-	var query strings.Builder
-	query.WriteString(`query($id: ID!) { delivery {`)
-	for i, candidate := range candidates {
-		fmt.Fprintf(&query, " q%d: buildQuote(id: $id, kind: %s, x: %d, y: %d) { price valid reason }", i, candidate.Kind, candidate.P.X, candidate.P.Y)
-	}
-	query.WriteString(` } }`)
-	raw, err := c.post(ctx, query.String(), map[string]any{"id": c.ID})
-	if err != nil {
-		return nil, err
-	}
-	var response struct {
-		Delivery map[string]*buildQuote `json:"delivery"`
-	}
-	if err := json.Unmarshal(raw, &response); err != nil {
-		return nil, err
+	// The server rejects a query above complexity 1000 and each aliased quote
+	// costs part of it, so a city with many sites is quoted in batches.
+	quotes := make([]*buildQuote, len(candidates))
+	for start := 0; start < len(candidates); start += quotesPerRequest {
+		end := min(start+quotesPerRequest, len(candidates))
+		var query strings.Builder
+		query.WriteString(`query($id: ID!) { delivery {`)
+		for i, candidate := range candidates[start:end] {
+			fmt.Fprintf(&query, " q%d: buildQuote(id: $id, kind: %s, x: %d, y: %d) { price valid reason }", i, candidate.Kind, candidate.P.X, candidate.P.Y)
+		}
+		query.WriteString(` } }`)
+		raw, err := c.post(ctx, query.String(), map[string]any{"id": c.ID})
+		if err != nil {
+			return nil, err
+		}
+		var response struct {
+			Delivery map[string]*buildQuote `json:"delivery"`
+		}
+		if err := json.Unmarshal(raw, &response); err != nil {
+			return nil, err
+		}
+		for i := range candidates[start:end] {
+			quotes[start+i] = response.Delivery[fmt.Sprintf("q%d", i)]
+		}
 	}
 	var options []BuildOption
 	counts := map[string]int{}
 	for i, candidate := range candidates {
-		quote := response.Delivery[fmt.Sprintf("q%d", i)]
+		quote := quotes[i]
 		if quote == nil || !quote.Valid || float64(quote.Price) > s.Ledger.Money || counts[candidate.Kind] >= 4 {
 			continue
 		}

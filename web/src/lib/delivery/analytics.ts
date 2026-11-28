@@ -1,4 +1,4 @@
-import type { AnalyticsMetric, SessionSummary, ValueSeries } from './api';
+import type { AnalyticsMetric, FleetSeries, SessionSummary, ValueSeries } from './api';
 import { formatCount, formatMoney } from './analytics-format';
 
 /**
@@ -176,6 +176,37 @@ export const MONEY_CHARTS: MetricChart[] = [
 	}
 ];
 
+/**
+ * Operating-cost breakdown. These are slices of OPERATIONS_SPEND, so they are
+ * charted beneath it rather than as separate totals: wages, maintenance and
+ * rent are what the fleet actually costs per day.
+ */
+export const OPERATING_CHARTS: MetricChart[] = [
+	{
+		metric: 'WAGE_SPEND',
+		id: 'wage-spend',
+		title: 'Driver wages by tick',
+		description: 'Cumulative wages paid for the fleet, as spend. A slice of operating spend.',
+		money: true
+	},
+	{
+		metric: 'MAINTENANCE_SPEND',
+		id: 'maintenance-spend',
+		title: 'Vehicle maintenance by tick',
+		description:
+			'Cumulative maintenance paid for wear, as spend. A slice of operating spend; mileage raises it.',
+		money: true
+	},
+	{
+		metric: 'RENT_SPEND',
+		id: 'rent-spend',
+		title: 'Property rent by tick',
+		description:
+			'Cumulative depot and charger rent paid, as spend. A slice of operating spend.',
+		money: true
+	}
+];
+
 /** Empty metric set, so a component can render before its first fetch. */
 export function emptyMetrics(): Record<AnalyticsMetric, ValueSeries[]> {
 	return {
@@ -192,6 +223,9 @@ export function emptyMetrics(): Record<AnalyticsMetric, ValueSeries[]> {
 		OPERATIONS_SPEND: [],
 		CHARGING_SPEND: [],
 		TOW_SPEND: [],
+		WAGE_SPEND: [],
+		MAINTENANCE_SPEND: [],
+		RENT_SPEND: [],
 		ORDERS_OPEN: [],
 		ORDERS_UNASSIGNED: [],
 		ORDERS_CARRYING: [],
@@ -222,4 +256,41 @@ export function latestSeriesValue(chart: MetricChart, series: ValueSeries[]): nu
 /** Format a chart value using the metric's own unit. */
 export function formatMetric(chart: MetricChart, value: number): string {
 	return chart.money ? formatMoney(value) : formatCount(value);
+}
+
+/**
+ * Display name for a fleet census series: the whole fleet, or a car class key
+ * ("cargo_bike") turned into "Cargo bike". Unknown keys are just prettified;
+ * the label is presentation only and never keys a rule.
+ */
+export function fleetClassLabel(carClass: string): string {
+	if (!carClass) return 'All vehicles';
+	const words = carClass.replace(/[_-]+/g, ' ').trim();
+	return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** The whole-fleet census series, as the chart's series input. */
+export function fleetTotal(rows: FleetSeries[]): ValueSeries[] {
+	return rows
+		.filter((row) => row.carClass === '')
+		.map((row) => ({ sessionId: row.sessionId, cityId: row.cityId, points: row.points }));
+}
+
+/**
+ * Fleet census grouped by car class, one entry per class that at least one
+ * selected session ever owned, alphabetically after the totals. Each entry's
+ * series cover every session in `rows`, so a class only some cities had is
+ * drawn for those cities and simply absent for the others.
+ */
+export function fleetByClass(rows: FleetSeries[]): { carClass: string; label: string; series: ValueSeries[] }[] {
+	const byClass = new Map<string, ValueSeries[]>();
+	for (const row of rows) {
+		if (row.carClass === '') continue;
+		const series = byClass.get(row.carClass) ?? [];
+		series.push({ sessionId: row.sessionId, cityId: row.cityId, points: row.points });
+		byClass.set(row.carClass, series);
+	}
+	return [...byClass.entries()]
+		.sort(([a], [b]) => a.localeCompare(b))
+		.map(([carClass, series]) => ({ carClass, label: fleetClassLabel(carClass), series }));
 }

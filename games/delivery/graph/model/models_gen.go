@@ -19,6 +19,36 @@ type AdminDeleteResult struct {
 	Missing []string `json:"missing"`
 }
 
+// What assigning one order to one car would earn and burn, without changing the game.
+// Energy is the battery both legs (car to kitchen, kitchen to customer) burn for the car's
+// class, priced at energyUnitPrice: the cheapest unit price any working depot or charger
+// charges, because battery already in the car still has to be bought back.
+type AssignQuote struct {
+	// Whether assignOrder would accept it and this car's class can drive both legs.
+	Valid bool `json:"valid"`
+	// Why not, when valid is false; empty otherwise.
+	Reason string `json:"reason"`
+	// On-time settlement at the current district rate and kitchen contract, before tips.
+	// A batch member is quoted alone.
+	Pay int `json:"pay"`
+	// Tiles from the car to the kitchen.
+	DeadheadTiles int `json:"deadheadTiles"`
+	// Tiles from the kitchen to the customer.
+	RouteTiles int `json:"routeTiles"`
+	// Battery units both legs burn for this car's class (step cost, ground, storms).
+	Energy int `json:"energy"`
+	// Cheapest dollars per battery unit at a working depot or charger.
+	EnergyUnitPrice float64 `json:"energyUnitPrice"`
+	// ceil(energy × energyUnitPrice).
+	EnergyCost int `json:"energyCost"`
+	// pay − energyCost. Wages and maintenance are billed daily and are not included.
+	Margin int `json:"margin"`
+	// The car's battery after both legs if it does not charge; negative means it must.
+	BatteryAfter int `json:"batteryAfter"`
+	// The deadline this assignment would set (the first assignment re-quotes it).
+	DeadlineTick int `json:"deadlineTick"`
+}
+
 // A group of orders collected together from one kitchen.
 type BatchView struct {
 	ID        string   `json:"id"`
@@ -88,6 +118,8 @@ type CarClassView struct {
 type CarCostView struct {
 	// The car these operating costs and sale quote belong to.
 	CarID string `json:"carId"`
+	// Display name of that car, so a cost table does not have to join the fleet.
+	Name string `json:"name"`
 	// Daily wage quote, including the parked share and pressure multiplier.
 	WagePerDay int `json:"wagePerDay"`
 	// Daily maintenance quote, including mileage and movement assumptions.
@@ -112,59 +144,6 @@ type CarLedgerView struct {
 	Net int `json:"net"`
 	// Statement rows behind these totals.
 	Rows int `json:"rows"`
-}
-
-// One vehicle in the fleet: position, charge, hold and what it is doing.
-type CarView struct {
-	// Stable car id, used by every car mutation.
-	ID string `json:"id"`
-	// Display name.
-	Name string `json:"name"`
-	// Vehicle class: scooter, van or truck.
-	ClassName string `json:"className"`
-	// Column on the grid (right is +x).
-	X int `json:"x"`
-	// Row on the grid (down is +y).
-	Y int `json:"y"`
-	// Current battery charge.
-	Battery int `json:"battery"`
-	// Charge capacity of this class.
-	MaxBattery int `json:"maxBattery"`
-	// Charge as an integer percentage 0-100.
-	BatteryPct int `json:"batteryPct"`
-	// Hold size in boxes.
-	Capacity int `json:"capacity"`
-	// Boxes currently in the hold.
-	Load int `json:"load"`
-	// Boxes still free.
-	FreeBoxes int `json:"freeBoxes"`
-	// Order ids whose boxes are in the hold.
-	Cargo []string `json:"cargo"`
-	// Coarse status shown by the UI.
-	State CarState `json:"state"`
-	// The move queued for the next tick, if any. This is the head of the car's
-	// movement queue; steps after it are listed in `queuedMoves`.
-	QueuedMove *Direction `json:"queuedMove,omitempty"`
-	// The full movement plan in execution order: the step for the next tick first,
-	// then the backlog. A car executes at most one step per tick, so a long list
-	// unfolds over several ticks. Empty when nothing is queued.
-	QueuedMoves []Direction `json:"queuedMoves"`
-	// Planned route destinations in execution order; empty without an active goal.
-	Stops []*Point `json:"stops"`
-	// Automatically plan pickups, deliveries and charging for assigned work.
-	// Manual moveCar or clearMoves disables this and clears stops.
-	AutoRun bool `json:"autoRun"`
-	// Why the most recent move was rejected, if it was.
-	LastReject *RejectReason `json:"lastReject,omitempty"`
-	// Unpaid balance of a charging session in progress, in dollars. Zero when the
-	// car is not charging or the session has already been billed.
-	ChargeDue int `json:"chargeDue"`
-	// What the player actually paid for this car, in dollars. Zero for starter and
-	// granted cars.
-	PurchasePrice int `json:"purchasePrice"`
-	// Cash a sale would bank now: 70% of the purchase price, rounded down. Zero for
-	// a car that cost nothing.
-	ResaleValue int `json:"resaleValue"`
 }
 
 // A window of the city around one car, for cheap polling.
@@ -221,6 +200,8 @@ type ChargingView struct {
 	ChargerRate int `json:"chargerRate"`
 	// Default dollars for one full tick at a standalone charger. Zero is free.
 	ChargerPricePerTick int `json:"chargerPricePerTick"`
+	// Dollars for one full tick at a depot, billed by energy delivered. Zero is free.
+	DepotPricePerTick int `json:"depotPricePerTick"`
 }
 
 // One entry in the city catalogue: a published city or the caller's own draft.
@@ -299,68 +280,49 @@ type CityView struct {
 	Charging *ChargingView `json:"charging"`
 }
 
-// A stretch of street closed for works.
-type ClosureView struct {
-	// Closure id, used by events and the UI.
-	ID string `json:"id"`
-	// Why the street is closed, e.g. "street works".
-	Reason string `json:"reason"`
-	// Tick the closure begins.
-	StartTick int `json:"startTick"`
-	// Tick the closure ends (reopens at this tick).
-	EndTick int `json:"endTick"`
-	// Ticks until it reopens; negative when it has already ended.
-	TicksLeft int `json:"ticksLeft"`
-	// The closed tiles, so a client can draw them without guessing.
-	Tiles []*PointView `json:"tiles"`
-	// Bounding box of the closed tiles, for camera moves.
-	MinX int `json:"minX"`
-	// Top row of the closure.
-	MinY int `json:"minY"`
-	// Rightmost column of the closure.
-	MaxX int `json:"maxX"`
-	// Bottom row of the closure.
-	MaxY int `json:"maxY"`
-}
-
 type Contract struct {
-	ID             string  `json:"id"`
-	Kind           string  `json:"kind"`
-	Month          int     `json:"month"`
-	StartTick      int     `json:"startTick"`
-	EndTick        int     `json:"endTick"`
-	OfferUntilTick int     `json:"offerUntilTick"`
-	District       string  `json:"district"`
-	KitchenID      string  `json:"kitchenID"`
-	Target         int     `json:"target"`
-	MinOnTimeRate  float64 `json:"minOnTimeRate"`
-	Bonus          int     `json:"bonus"`
-	Penalty        int     `json:"penalty"`
-	PenaltyEach    int     `json:"penaltyEach"`
-	AcceptedTick   int     `json:"acceptedTick"`
-	Delivered      int     `json:"delivered"`
-	OnTime         int     `json:"onTime"`
-	Outcomes       int     `json:"outcomes"`
-	Failures       int     `json:"failures"`
-	Settled        bool    `json:"settled"`
-	Succeeded      bool    `json:"succeeded"`
-	SettledTick    int     `json:"settledTick"`
+	ID             string `json:"id"`
+	Kind           string `json:"kind"`
+	Month          int    `json:"month"`
+	StartTick      int    `json:"startTick"`
+	EndTick        int    `json:"endTick"`
+	OfferUntilTick int    `json:"offerUntilTick"`
+	District       string `json:"district"`
+	KitchenID      string `json:"kitchenID"`
+	// The exclusive kitchen this contract names, or null.
+	Kitchen       *PointView `json:"kitchen,omitempty"`
+	Target        int        `json:"target"`
+	MinOnTimeRate float64    `json:"minOnTimeRate"`
+	Bonus         int        `json:"bonus"`
+	Penalty       int        `json:"penalty"`
+	PenaltyEach   int        `json:"penaltyEach"`
+	AcceptedTick  int        `json:"acceptedTick"`
+	Delivered     int        `json:"delivered"`
+	OnTime        int        `json:"onTime"`
+	Outcomes      int        `json:"outcomes"`
+	Failures      int        `json:"failures"`
+	Settled       bool       `json:"settled"`
+	Succeeded     bool       `json:"succeeded"`
+	SettledTick   int        `json:"settledTick"`
 }
 
 type ContractOffer struct {
-	ID             string  `json:"id"`
-	Kind           string  `json:"kind"`
-	Month          int     `json:"month"`
-	StartTick      int     `json:"startTick"`
-	EndTick        int     `json:"endTick"`
-	OfferUntilTick int     `json:"offerUntilTick"`
-	District       string  `json:"district"`
-	KitchenID      string  `json:"kitchenID"`
-	Target         int     `json:"target"`
-	MinOnTimeRate  float64 `json:"minOnTimeRate"`
-	Bonus          int     `json:"bonus"`
-	Penalty        int     `json:"penalty"`
-	PenaltyEach    int     `json:"penaltyEach"`
+	ID             string `json:"id"`
+	Kind           string `json:"kind"`
+	Month          int    `json:"month"`
+	StartTick      int    `json:"startTick"`
+	EndTick        int    `json:"endTick"`
+	OfferUntilTick int    `json:"offerUntilTick"`
+	District       string `json:"district"`
+	KitchenID      string `json:"kitchenID"`
+	// The exclusive kitchen this offer names, or null. Label a
+	// `kitchen_exclusive` offer with `kitchen.name` rather than its id.
+	Kitchen       *PointView `json:"kitchen,omitempty"`
+	Target        int        `json:"target"`
+	MinOnTimeRate float64    `json:"minOnTimeRate"`
+	Bonus         int        `json:"bonus"`
+	Penalty       int        `json:"penalty"`
+	PenaltyEach   int        `json:"penaltyEach"`
 }
 
 // The result of createSession. The ownerToken is returned only here and never by a
@@ -374,34 +336,6 @@ type CreateSessionResult struct {
 	OwnerToken string `json:"ownerToken"`
 }
 
-// Saved dispatcher policy with counters for the current world month.
-type DispatchRule struct {
-	// Stable generated rule ID.
-	ID string `json:"id"`
-	// Evaluation priority; lower comes first, then rule ID.
-	Priority int `json:"priority"`
-	// Whether this rule participates in dispatch.
-	Enabled bool `json:"enabled"`
-	// Allowed kinds; empty means every kind.
-	Kinds []OrderKind `json:"kinds"`
-	// Allowed districts; empty means every district.
-	Districts []string `json:"districts"`
-	// Maximum boxes; zero means unlimited.
-	MaxBoxes int `json:"maxBoxes"`
-	// Minimum full on-time payment in dollars.
-	MinPay int `json:"minPay"`
-	// Allowed vehicle classes; empty means every class.
-	Classes []string `json:"classes"`
-	// Vehicle selection policy.
-	Pick DispatchPick `json:"pick"`
-	// Whether infeasible matching work is declined.
-	AutoDecline bool `json:"autoDecline"`
-	// Successful assignments by this rule in the current month.
-	AssignedThisMonth int `json:"assignedThisMonth"`
-	// Successful declines by this rule in the current month.
-	DeclinedThisMonth int `json:"declinedThisMonth"`
-}
-
 type Disruption struct {
 	ID           string      `json:"id"`
 	Kind         string      `json:"kind"`
@@ -411,6 +345,10 @@ type Disruption struct {
 	Tiles        []*Position `json:"tiles"`
 	District     string      `json:"district"`
 	KitchenID    string      `json:"kitchenID"`
+	// The struck kitchen as an object: label it with `kitchen.name` instead of
+	// printing the id, and read `kitchen.x`/`kitchen.y` to draw the strike on the
+	// map. Null for every kind that does not target a kitchen.
+	Kitchen *PointView `json:"kitchen,omitempty"`
 }
 
 // Rolling service quality for one district; pay is independent of global reputation.
@@ -484,6 +422,20 @@ type EventView struct {
 	Y int `json:"y"`
 }
 
+// One session's per-tick fleet census for one car class.
+type FleetSeries struct {
+	// Session the series belongs to.
+	SessionID string `json:"sessionId"`
+	// City the session was created from.
+	CityID string `json:"cityId"`
+	// Catalogue class key ("scooter", "van", …), or the empty string for the
+	// whole-fleet total.
+	CarClass string `json:"carClass"`
+	// Car count at each sampled tick, oldest first. A class that did not exist at
+	// a tick has no point there rather than a zero: it was never owned.
+	Points []*ValuePoint `json:"points"`
+}
+
 // Liveness of the delivery subsystem inside the process.
 type Health struct {
 	// "ok" while sessions can be created and served.
@@ -491,7 +443,6 @@ type Health struct {
 }
 
 type InfrastructureLimits struct {
-	Chargers  int `json:"chargers"`
 	HubLevels int `json:"hubLevels"`
 }
 
@@ -530,7 +481,8 @@ type LeaderboardRow struct {
 	DisplayName string `json:"displayName"`
 	// Public account display name; null for guests and private profiles.
 	AccountName *string `json:"accountName,omitempty"`
-	// Original uint64 seed as an exact unsigned decimal string.
+	// Seed label the run was created with, exactly as supplied — see
+	// `deliveryCreateSession(seed:)`. Pass it back to re-read this board.
 	Seed string `json:"seed"`
 	// Highest reached tier.
 	Tier int `json:"tier"`
@@ -542,6 +494,22 @@ type LeaderboardRow struct {
 	EndTick *int `json:"endTick,omitempty"`
 	// When this session was created (UTC).
 	CreatedAt time.Time `json:"createdAt"`
+}
+
+// One automation licence this city sells: its terms and whether it is owned.
+type LicenseOffer struct {
+	// Capability being sold. Pass it to deliveryBuyLicense.
+	License License `json:"license"`
+	// Dollars deliveryBuyLicense charges today for it.
+	Price int `json:"price"`
+	// Dollars billed each billing day while it is owned, before the pressure
+	// cost multiplier. The total charged is economy.automationPerDay.
+	PerDay int `json:"perDay"`
+	// True once this session owns it; deliveryBuyLicense then fails with CONFLICT.
+	Owned bool `json:"owned"`
+	// Licence that must be bought first, or null when there is no prerequisite.
+	// AUTOPILOT requires ROUTE_PLANNER.
+	Requires *License `json:"requires,omitempty"`
 }
 
 // An active, stackable ascension modifier.
@@ -583,96 +551,12 @@ type MonthView struct {
 type Mutation struct {
 }
 
-// One delivery job: what was ordered, where it goes, its deadline and pay.
-type OrderView struct {
-	// Order id used by assignOrder/unassignOrder/declineOrder.
-	ID string `json:"id"`
-	// Delivery rule family, independently of the requested item and box count.
-	// Orders saved before kinds existed are STANDARD.
-	Kind OrderKind `json:"kind"`
-	// Item code the customer ordered (e.g. "pizza").
-	Item string `json:"item"`
-	// Item display name.
-	ItemName string `json:"itemName"`
-	// How many boxes the customer asked for.
-	Quantity int `json:"quantity"`
-	// Kitchen that supplies it.
-	KitchenID string `json:"kitchenId"`
-	// Kitchen display name.
-	KitchenName string `json:"kitchenName"`
-	// Customer that placed it.
-	CustomerID string `json:"customerId"`
-	// Customer display name.
-	CustomerName string `json:"customerName"`
-	// Customer's district name, or "core" outside authored rectangles.
-	District string `json:"district"`
-	// Current reward share from the customer's district service rate, before lateness
-	// and tips. This is a live quote, not the historical rate used for paid.
-	// Always 1 while district reputation is absent or locked.
-	PayMultiplier float64 `json:"payMultiplier"`
-	// Lifecycle state; DONE/EXPIRED/DECLINED/SPOILED are settled.
-	State OrderState `json:"state"`
-	// The car holding or holding-to-be. Kept after DONE, so read it as history once state is terminal.
-	AssignedCar *string `json:"assignedCar,omitempty"`
-	// Tick the customer raised the order.
-	CreatedTick int `json:"createdTick"`
-	// Earliest pickup tick after kitchen preparation. Arriving early requires waiting.
-	ReadyTick int `json:"readyTick"`
-	// Last safe cargo tick for a picked-up cold order; spoil occurs after this tick.
-	SpoilTick *int `json:"spoilTick,omitempty"`
-	// Linked batch identifier, absent for standalone orders.
-	BatchID *string `json:"batchId,omitempty"`
-	// Tick by which the delivery must be completed.
-	DeadlineTick int `json:"deadlineTick"`
-	// Tick the order was declined. Zero if it has not been declined.
-	DeclinedTick int `json:"declinedTick"`
-	// Ticks until the deadline. Signed: negative means already past it but not yet swept.
-	TicksLeft int `json:"ticksLeft"`
-	// Base quoted reward before the district pay share, lateness and tips.
-	Reward int `json:"reward"`
-	// What it actually paid. Zero until state is DONE.
-	Paid int `json:"paid"`
-	// Delivered past the deadline, therefore paid at the late multiplier.
-	Late bool `json:"late"`
-}
-
 // An unnamed coordinate on the city grid.
 type Point struct {
 	// Column, increasing to the right.
 	X int `json:"x"`
 	// Row, increasing downward.
 	Y int `json:"y"`
-}
-
-// A named location on the grid: kitchen, depot, charger or customer.
-type PointView struct {
-	// Stable id used by orders, builds and assignments.
-	ID string `json:"id"`
-	// Display name.
-	Name string `json:"name"`
-	// Column on the grid (right is +x).
-	X int `json:"x"`
-	// Row on the grid (down is +y).
-	Y int `json:"y"`
-	// How many cars may recharge on this tile at the same time. A depot lists its
-	// bays (`charge_slots`, raised by an `upgrade_depot` tier effect); a standalone
-	// charger, kitchen or house reports 0, meaning no separate slot limit — a
-	// charger is bounded by how many cars its tile can hold instead. A fleet larger
-	// than the bays has to wait its turn, so a planner should compare this with the
-	// cars standing on the tile.
-	ChargeSlots int `json:"chargeSlots"`
-	// Orders still preparing at this kitchen, including queued work. Null for non-kitchens and static city views.
-	QueueLength *int `json:"queueLength,omitempty"`
-	// Concurrent preparation slots at this kitchen. Null for non-kitchens and static city views.
-	Slots *int `json:"slots,omitempty"`
-	// Customer relationship score in [0,100]. Null for non-customers, static city
-	// views, or while satisfaction is disabled or locked.
-	Satisfaction *float64 `json:"satisfaction,omitempty"`
-	// True while this customer is churned and cannot raise new orders.
-	// False for non-customers and when satisfaction is disabled or locked.
-	Churned bool `json:"churned"`
-	// Automatic return tick while churned; null otherwise. Reads never advance returns.
-	ChurnedUntil *int `json:"churnedUntil,omitempty"`
 }
 
 type Position struct {
@@ -683,30 +567,6 @@ type Position struct {
 // Delivery reads: cities, saves, live snapshots, event deltas and money history.
 // Reads are public; mutations are creator-only.
 type Query struct {
-}
-
-// Create or replace a dispatcher policy. Empty filters match everything.
-type RuleInput struct {
-	// Existing rule ID to edit; omit to create a new rule.
-	ID *string `json:"id,omitempty"`
-	// Non-negative evaluation priority; lower comes first, then rule ID.
-	Priority int `json:"priority"`
-	// Whether this rule participates in dispatch.
-	Enabled bool `json:"enabled"`
-	// Allowed kinds; empty means every kind.
-	Kinds []OrderKind `json:"kinds"`
-	// Allowed customer districts; empty means every district.
-	Districts []string `json:"districts"`
-	// Maximum order boxes; zero means unlimited.
-	MaxBoxes int `json:"maxBoxes"`
-	// Minimum full on-time payment in dollars.
-	MinPay int `json:"minPay"`
-	// Allowed vehicle class names; empty means every class.
-	Classes []string `json:"classes"`
-	// Vehicle selection policy.
-	Pick DispatchPick `json:"pick"`
-	// Decline only when no allowed automatic car can feasibly serve the job.
-	AutoDecline bool `json:"autoDecline"`
 }
 
 type SessionClaimInput struct {
@@ -745,6 +605,10 @@ type SessionSummary struct {
 	Reputation float64 `json:"reputation"`
 	// On-time deliveries completed.
 	Deliveries int `json:"deliveries"`
+	// Index of the last applied tier: the same number `session.tier` reports.
+	Tier int `json:"tier"`
+	// Vehicles in the fleet, the number players compare when picking a save.
+	CarCount int `json:"carCount"`
 	// The run mode this session was created with.
 	Mode Mode `json:"mode"`
 	// True once the run has ended (retired or bankrupt); a finished run is
@@ -909,22 +773,16 @@ type TierView struct {
 	// What the tier changes: districts revealed, kitchens/customers added,
 	// chargers or depot bays built, mechanics unlocked.
 	Description string `json:"description"`
-	// Dollars deliveryBuyTier charges.
-	LicensePrice int `json:"licensePrice"`
 	// True once the tier has applied.
 	Applied bool `json:"applied"`
 	// Tick the tier applied at; 0 while not applied.
 	AppliedTick int `json:"appliedTick"`
-	// True when the council applied the tier rather than the player.
-	Forced bool `json:"forced"`
 	// True when this is the next authored or procedural tier and its requirements
-	// are met. Affordability is separate: include available credit when enabled.
+	// are met. A tier applies itself for free on the next tick, so this is a
+	// preview of what is about to happen rather than something to buy.
 	Eligible bool `json:"eligible"`
-	// Plain-words reasons the tier cannot be bought yet; empty when it can.
+	// Plain-words requirements still outstanding; empty when they are met.
 	Unmet []string `json:"unmet"`
-	// Tick at which the council applies the tier anyway; null when its clock is
-	// not running (not the next tier, not eligible, or the tier is never forced).
-	CouncilDueTick *int `json:"councilDueTick,omitempty"`
 	// Mechanics the tier unlocks.
 	Unlocks []string `json:"unlocks"`
 }
@@ -977,6 +835,16 @@ const (
 	AnalyticsMetricOrderFines AnalyticsMetric = "ORDER_FINES"
 	// Wages, maintenance and rent paid, as a positive spend magnitude.
 	AnalyticsMetricOperationsSpend AnalyticsMetric = "OPERATIONS_SPEND"
+	// Driver wages paid alone, as a positive spend magnitude. A breakdown of
+	// OPERATIONS_SPEND, which also carries maintenance, rent, automation,
+	// interest and legacy upkeep.
+	AnalyticsMetricWageSpend AnalyticsMetric = "WAGE_SPEND"
+	// Vehicle maintenance paid alone, as a positive spend magnitude. A breakdown
+	// of OPERATIONS_SPEND.
+	AnalyticsMetricMaintenanceSpend AnalyticsMetric = "MAINTENANCE_SPEND"
+	// Property rent paid alone, as a positive spend magnitude. A breakdown of
+	// OPERATIONS_SPEND.
+	AnalyticsMetricRentSpend AnalyticsMetric = "RENT_SPEND"
 	// Charging fees paid, as a positive spend magnitude.
 	AnalyticsMetricChargingSpend AnalyticsMetric = "CHARGING_SPEND"
 	// Tow fees paid, as a positive spend magnitude.
@@ -1007,6 +875,9 @@ var AllAnalyticsMetric = []AnalyticsMetric{
 	AnalyticsMetricDeliveryIncome,
 	AnalyticsMetricOrderFines,
 	AnalyticsMetricOperationsSpend,
+	AnalyticsMetricWageSpend,
+	AnalyticsMetricMaintenanceSpend,
+	AnalyticsMetricRentSpend,
 	AnalyticsMetricChargingSpend,
 	AnalyticsMetricTowSpend,
 	AnalyticsMetricOrdersOpen,
@@ -1017,7 +888,7 @@ var AllAnalyticsMetric = []AnalyticsMetric{
 
 func (e AnalyticsMetric) IsValid() bool {
 	switch e {
-	case AnalyticsMetricMoney, AnalyticsMetricBoxesDelivered, AnalyticsMetricReputation, AnalyticsMetricDeliveries, AnalyticsMetricLateDeliveries, AnalyticsMetricExpiredOrders, AnalyticsMetricOrdersSpoiled, AnalyticsMetricOrdersCreated, AnalyticsMetricDeliveryIncome, AnalyticsMetricOrderFines, AnalyticsMetricOperationsSpend, AnalyticsMetricChargingSpend, AnalyticsMetricTowSpend, AnalyticsMetricOrdersOpen, AnalyticsMetricOrdersUnassigned, AnalyticsMetricOrdersCarrying, AnalyticsMetricStreak:
+	case AnalyticsMetricMoney, AnalyticsMetricBoxesDelivered, AnalyticsMetricReputation, AnalyticsMetricDeliveries, AnalyticsMetricLateDeliveries, AnalyticsMetricExpiredOrders, AnalyticsMetricOrdersSpoiled, AnalyticsMetricOrdersCreated, AnalyticsMetricDeliveryIncome, AnalyticsMetricOrderFines, AnalyticsMetricOperationsSpend, AnalyticsMetricWageSpend, AnalyticsMetricMaintenanceSpend, AnalyticsMetricRentSpend, AnalyticsMetricChargingSpend, AnalyticsMetricTowSpend, AnalyticsMetricOrdersOpen, AnalyticsMetricOrdersUnassigned, AnalyticsMetricOrdersCarrying, AnalyticsMetricStreak:
 		return true
 	}
 	return false
@@ -1127,8 +998,8 @@ const (
 	CarStateIdle CarState = "IDLE"
 	// Carrying at least one box.
 	CarStateCarrying CarState = "CARRYING"
-	// On a depot or charger with battery below full. Depot charging is free;
-	// standalone chargers bill per tick.
+	// On a depot or charger with battery below full. Charging bills by the energy
+	// delivered at the depot or charger price (zero is free).
 	CarStateCharging CarState = "CHARGING"
 	// Out of battery away from a charger; must be towed.
 	CarStateStranded CarState = "STRANDED"
@@ -1572,85 +1443,25 @@ func (e Direction) MarshalJSON() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// Deterministic vehicle selection among eligible automatic cars.
-type DispatchPick string
-
-const (
-	// Shortest current route to the pickup; ties use car ID.
-	DispatchPickNearest DispatchPick = "NEAREST"
-	// Fewest carried and reserved boxes; ties use car ID.
-	DispatchPickLeastLoaded DispatchPick = "LEAST_LOADED"
-	// Most current battery units; ties use car ID.
-	DispatchPickMostBattery DispatchPick = "MOST_BATTERY"
-)
-
-var AllDispatchPick = []DispatchPick{
-	DispatchPickNearest,
-	DispatchPickLeastLoaded,
-	DispatchPickMostBattery,
-}
-
-func (e DispatchPick) IsValid() bool {
-	switch e {
-	case DispatchPickNearest, DispatchPickLeastLoaded, DispatchPickMostBattery:
-		return true
-	}
-	return false
-}
-
-func (e DispatchPick) String() string {
-	return string(e)
-}
-
-func (e *DispatchPick) UnmarshalGQL(v any) error {
-	str, ok := v.(string)
-	if !ok {
-		return fmt.Errorf("enums must be strings")
-	}
-
-	*e = DispatchPick(str)
-	if !e.IsValid() {
-		return fmt.Errorf("%s is not a valid DispatchPick", str)
-	}
-	return nil
-}
-
-func (e DispatchPick) MarshalGQL(w io.Writer) {
-	fmt.Fprint(w, strconv.Quote(e.String()))
-}
-
-func (e *DispatchPick) UnmarshalJSON(b []byte) error {
-	s, err := strconv.Unquote(string(b))
-	if err != nil {
-		return err
-	}
-	return e.UnmarshalGQL(s)
-}
-
-func (e DispatchPick) MarshalJSON() ([]byte, error) {
-	var buf bytes.Buffer
-	e.MarshalGQL(&buf)
-	return buf.Bytes(), nil
-}
-
 // A purchased automation licence, separate from the city's tier licences.
 type License string
 
 const (
-	// Closure-aware route planning and automatic driving of assigned work.
+	// Closure-aware route planning for one explicit destination (deliveryDriveTo).
 	LicenseRoutePlanner License = "ROUTE_PLANNER"
-	// Automatic order assignment through dispatcher rules.
-	LicenseDispatcher License = "DISPATCHER"
+	// Automatic driving of assigned pickups, deliveries and charging (auto-run).
+	// Sold separately from, and independent of, the route planner.
+	LicenseAutopilot License = "AUTOPILOT"
 )
 
 var AllLicense = []License{
 	LicenseRoutePlanner,
-	LicenseDispatcher,
+	LicenseAutopilot,
 }
 
 func (e License) IsValid() bool {
 	switch e {
-	case LicenseRoutePlanner, LicenseDispatcher:
+	case LicenseRoutePlanner, LicenseAutopilot:
 		return true
 	}
 	return false

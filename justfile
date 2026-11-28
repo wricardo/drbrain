@@ -322,6 +322,7 @@ perses-apply: perses-build
 
 # --- compose ---------------------------------------------------------------
 
-# Stop, regenerate, rebuild web + binary, start
-restart: stop generate build-web build start
+# Regenerate, rebuild web + binary, then swap: stop only once the new build is
+# ready, so the old server keeps serving for the whole compile.
+restart: generate build-web build stop start
 

@@ -207,16 +207,19 @@ const (
 	MetricBoxesDelivered Metric = "BOXES_DELIVERED"
 	MetricReputation     Metric = "REPUTATION"
 
-	MetricDeliveries      Metric = "DELIVERIES"
-	MetricLateDeliveries  Metric = "LATE_DELIVERIES"
-	MetricExpiredOrders   Metric = "EXPIRED_ORDERS"
-	MetricOrdersSpoiled   Metric = "ORDERS_SPOILED"
-	MetricOrdersCreated   Metric = "ORDERS_CREATED"
-	MetricDeliveryIncome  Metric = "DELIVERY_INCOME"
-	MetricOrderFines      Metric = "ORDER_FINES"
-	MetricOperationsSpend Metric = "OPERATIONS_SPEND"
-	MetricChargingSpend   Metric = "CHARGING_SPEND"
-	MetricTowSpend        Metric = "TOW_SPEND"
+	MetricDeliveries       Metric = "DELIVERIES"
+	MetricLateDeliveries   Metric = "LATE_DELIVERIES"
+	MetricExpiredOrders    Metric = "EXPIRED_ORDERS"
+	MetricOrdersSpoiled    Metric = "ORDERS_SPOILED"
+	MetricOrdersCreated    Metric = "ORDERS_CREATED"
+	MetricDeliveryIncome   Metric = "DELIVERY_INCOME"
+	MetricOrderFines       Metric = "ORDER_FINES"
+	MetricOperationsSpend  Metric = "OPERATIONS_SPEND"
+	MetricWageSpend        Metric = "WAGE_SPEND"
+	MetricMaintenanceSpend Metric = "MAINTENANCE_SPEND"
+	MetricRentSpend        Metric = "RENT_SPEND"
+	MetricChargingSpend    Metric = "CHARGING_SPEND"
+	MetricTowSpend         Metric = "TOW_SPEND"
 
 	MetricOrdersOpen       Metric = "ORDERS_OPEN"
 	MetricOrdersUnassigned Metric = "ORDERS_UNASSIGNED"
@@ -322,6 +325,21 @@ var metricSpecs = map[Metric]metricSpec{
 	MetricOperationsSpend: {
 		table: "delivery_cash_entries", tickExpr: "tick",
 		valueExpr: "(-amount)::double precision", where: "kind IN ('wage', 'maintenance', 'rent', 'automation', 'interest', 'upkeep')",
+		mode: metricCumulative, fallback: &metricZero,
+	},
+	MetricWageSpend: {
+		table: "delivery_cash_entries", tickExpr: "tick",
+		valueExpr: "(-amount)::double precision", where: "kind = 'wage'",
+		mode: metricCumulative, fallback: &metricZero,
+	},
+	MetricMaintenanceSpend: {
+		table: "delivery_cash_entries", tickExpr: "tick",
+		valueExpr: "(-amount)::double precision", where: "kind = 'maintenance'",
+		mode: metricCumulative, fallback: &metricZero,
+	},
+	MetricRentSpend: {
+		table: "delivery_cash_entries", tickExpr: "tick",
+		valueExpr: "(-amount)::double precision", where: "kind = 'rent'",
 		mode: metricCumulative, fallback: &metricZero,
 	},
 	MetricChargingSpend: {

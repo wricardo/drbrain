@@ -41,8 +41,10 @@ serially, so aliased mutations keep their order):
 
 ```graphql
 mutation {
-  m0: deliveryMoveCar(id: "…", carId: "car_1", direction: EAST, ownerToken: "…") { id }
-  m1: deliveryMoveCar(id: "…", carId: "car_1", direction: EAST, ownerToken: "…") { id }
+  # One call per car queues that car's whole route.
+  m0: deliveryMoveCar(id: "…", carId: "car_1", directions: [EAST, EAST], ownerToken: "…") { id }
+  # Aliasing is for driving several cars in one request.
+  m1: deliveryMoveCar(id: "…", carId: "car_2", directions: [NORTH], ownerToken: "…") { id }
 }
 ```
 

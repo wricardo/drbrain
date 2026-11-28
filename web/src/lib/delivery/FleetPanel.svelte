@@ -17,7 +17,6 @@
 		disabled?: boolean;
 		onAutoRun?: (id: string, enabled: boolean) => void;
 		onAutoRunAll?: (enabled: boolean) => void;
-		orders?: Snapshot['openOrders'];
 		depots?: Snapshot['city']['depots'];
 		onTransfer?: (orderId: string, toCarId: string) => Promise<void>;
 		buyable?: {
@@ -43,7 +42,6 @@
 		disabled = false,
 		onAutoRun,
 		onAutoRunAll,
-		orders = [],
 		depots = [],
 		onTransfer,
 		buyable = [],
@@ -159,7 +157,7 @@
 					{/if}
 				</button>
 				{#if autoRunLicensed}<label class="flex min-h-11 items-center gap-2 px-3 text-sm"><input type="checkbox" checked={car.autoRun} disabled={disabled || !onAutoRun} onchange={(event) => onAutoRun?.(car.id, event.currentTarget.checked)} />Auto-run {car.name}</label>{/if}
-				{#if onTransfer}<TransferCargo {car} {cars} {orders} {depots} {disabled} {onTransfer} />{/if}
+				{#if onTransfer}<TransferCargo {car} {cars} {depots} {disabled} {onTransfer} />{/if}
 
 				{#if car.state === 'STRANDED' && onTow}
 					<div class="px-3 pb-2">

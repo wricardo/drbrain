@@ -6,11 +6,16 @@ export function runwayTone(months: number): 'green' | 'amber' | 'red' {
 export function moneyWithCredit(cash: number, credit: number): string {
 	return `$${cash.toLocaleString('en-US')} / credit $${credit.toLocaleString('en-US')}`;
 }
-export function seedLiteral(seed: string): string {
-	if (!/^\d+$/.test(seed)) throw new Error('Seed must be an unsigned decimal integer.');
-	const n = BigInt(seed);
-	if (n > (1n << 64n) - 1n) throw new Error('Seed exceeds 64 bits.');
-	return BigInt.asIntN(64, n).toString();
+// unsignedSeed validates the seed label a run travels under, and returns it
+// unchanged. A seed names a world, so any text is valid; only blank and an
+// oversized value are rejected, matching the server. Labels are strings on the
+// wire because a uint64 does not survive a JavaScript Number (anything above
+// 2^53 rounds) and because text seeds have no numeric form at all.
+export function unsignedSeed(seed: string): string {
+	const label = seed.trim();
+	if (!label) throw new Error('Seed must not be blank.');
+	if (label.length > 64) throw new Error('Seed must be at most 64 characters.');
+	return label;
 }
 export function scoreBreakdown(s: Snapshot) {
 	const terminal = s.ledger.deliveries + s.ledger.lateDeliveries + s.ledger.expiredOrders + s.ledger.ordersSpoiled + s.ledger.declinedOrders;
@@ -20,23 +25,4 @@ export function scoreBreakdown(s: Snapshot) {
 		fleet: s.cars.reduce((sum, car) => sum + car.resaleValue, 0),
 		service: terminal ? Math.round(s.ledger.deliveries / terminal * 100) * 10 : 0
 	};
-}
-export interface RuleDraft {
-	id?: string; priority: number; enabled: boolean; kinds: string[]; districts: string[];
-	maxBoxes: number; minPay: number; classes: string[]; pick: 'NEAREST' | 'LEAST_LOADED' | 'MOST_BATTERY'; autoDecline: boolean;
-}
-export function validateRule(rule: RuleDraft): string | null {
-	if (!Number.isSafeInteger(rule.maxBoxes) || rule.maxBoxes < 0) return 'Maximum boxes must be a non-negative whole number (0 means any).';
-	if (!Number.isSafeInteger(rule.minPay) || rule.minPay < 0) return 'Minimum pay must be a non-negative whole number.';
-	if (!['NEAREST', 'LEAST_LOADED', 'MOST_BATTERY'].includes(rule.pick)) return 'Choose a vehicle selection policy.';
-	if (rule.districts.some((value) => !value.trim()) || rule.classes.some((value) => !value.trim())) return 'Remove empty district or vehicle class names.';
-	return null;
-}
-export interface AutomationPrices { route_planner_price: number; route_planner_per_day: number; dispatcher_price?: number; dispatcher_per_day?: number }
-export function automationPrices(raw: string | null): AutomationPrices | null {
-	try {
-		const a = JSON.parse(raw ?? 'null')?.automation;
-		if (!a || !Number.isSafeInteger(a.route_planner_price) || !Number.isSafeInteger(a.route_planner_per_day)) return null;
-		return a;
-	} catch { return null; }
 }

@@ -255,6 +255,72 @@ func TestSavePublishesCountersAndName(t *testing.T) {
 	}
 }
 
+// TestSavePublishesTierAndFleetSize covers the two counters a session list is
+// compared on: both are published with the counters so neither needs a decode,
+// and the legacy payload path reconstructs them from the save itself.
+func TestSavePublishesTierAndFleetSize(t *testing.T) {
+	city, cfg := testCity(t)
+	store := newCountingStore()
+	s, err := newWithStore("tiercars", city, cfg, "city", 1, store, "", "", nil)
+	if err != nil {
+		t.Fatalf("new session: %v", err)
+	}
+	var fleet, tier int
+	s.Do(func(w *engine.World) {
+		fleet = len(w.Cars)
+		tier = w.Tier()
+	})
+	if fleet == 0 {
+		t.Fatal("test city should start with a car")
+	}
+	if err := s.Save(); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+
+	meta, _, _ := store.Get("tiercars")
+	if meta.Counters == nil || meta.Counters.Tier != tier || meta.Counters.Cars != fleet {
+		t.Fatalf("counters = %+v, want tier %d and %d cars", meta.Counters, tier, fleet)
+	}
+	// Described from meta alone: the published counters are what the list reads.
+	rows := (&Manager{catalog: stubCatalog{}, store: store, sessions: map[string]*Session{}}).List(ListOptions{})
+	if len(rows) != 1 || rows[0].Tier != tier || rows[0].CarCount != fleet {
+		t.Fatalf("rows = %+v", rows)
+	}
+
+	// A save with no counters at all (written by an older build) still reports
+	// both, rebuilt from the payload it already has to decode.
+	legacy := newCountingStore()
+	legacy.addStored(t, "legacy", time.Now().UTC(), 10, 500, "", false)
+	legacyRows := (&Manager{catalog: stubCatalog{}, store: legacy, sessions: map[string]*Session{}}).List(ListOptions{})
+	if len(legacyRows) != 1 || legacyRows[0].Tier != 0 || legacyRows[0].CarCount != 0 {
+		t.Fatalf("legacy row = %+v, want zero counters rather than a decode error", legacyRows)
+	}
+}
+
+// TestDepotNameFallsBackToID pins the display label: the maps ship depots with
+// no name, and a blank label is what made depot headings unreadable.
+func TestDepotNameFallsBackToID(t *testing.T) {
+	cfg := &engine.CityConfig{
+		Name: "depot-names", Width: 5, Height: 5,
+		Layout: []string{"DDD..", "#####", "..K..", "#####", "....."},
+		Legend: map[string]string{"D": "depot", "K": "kitchen", "#": "building", ".": "road"},
+		Depots: []engine.DepotConfig{
+			{ID: "d_main", Pos: engine.Position{X: 1, Y: 0}, ChargeSlots: 2},
+			{ID: "d_yard", Name: "The Yard", Pos: engine.Position{X: 2, Y: 0}},
+		},
+	}
+	city, err := engine.NewCity(cfg)
+	if err != nil {
+		t.Fatalf("new city: %v", err)
+	}
+	if got := city.Depots[0].Name; got != "d_main" {
+		t.Fatalf("unnamed depot name = %q, want its id", got)
+	}
+	if got := city.Depots[1].Name; got != "The Yard" {
+		t.Fatalf("named depot name = %q, want The Yard", got)
+	}
+}
+
 // TestRenameSurvivesReload proves the name is part of the payload, not only the
 // meta, so a manager that loses its meta still shows it.
 func TestRenameSurvivesReload(t *testing.T) {

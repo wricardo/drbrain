@@ -94,7 +94,7 @@ func TestShippedCityDemandFollowsPopulation(t *testing.T) {
 	want := []int{2, 4, 7, 10, 12, 15, 18, 20, 22, 25, 25}
 	for i, n := range want {
 		if i > 0 {
-			if err := w.applyTier(i, tierApplyOpts{forced: true, quiet: true}); err != nil {
+			if err := w.applyTier(i, tierApplyOpts{quiet: true}); err != nil {
 				t.Fatalf("tier %d: %v", i, err)
 			}
 		}

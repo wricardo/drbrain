@@ -53,6 +53,11 @@ func (r *delivery_AdminResolver) SaveAll(ctx context.Context, obj *model.Admin) 
 	return r.Delivery.Admin().SaveAll(ctx, obj)
 }
 
+// CargoOrders is the resolver for the cargoOrders field.
+func (r *delivery_CarViewResolver) CargoOrders(ctx context.Context, obj *model.CarView) ([]*model.OrderView, error) {
+	return r.Delivery.CarView().CargoOrders(ctx, obj)
+}
+
 // CashEntries is the resolver for the cashEntries field.
 func (r *delivery_LedgerViewResolver) CashEntries(ctx context.Context, obj *model.LedgerView, month *int, fromTick *int, toTick *int, category *model.CashCategory, carID *string, limit *int) ([]*model.CashEntryView, error) {
 	return r.Delivery.LedgerView().CashEntries(ctx, obj, month, fromTick, toTick, category, carID, limit)
@@ -66,6 +71,31 @@ func (r *delivery_LedgerViewResolver) Months(ctx context.Context, obj *model.Led
 // Cars is the resolver for the cars field.
 func (r *delivery_LedgerViewResolver) Cars(ctx context.Context, obj *model.LedgerView, month *int, fromTick *int, toTick *int, limit *int) ([]*model.CarLedgerView, error) {
 	return r.Delivery.LedgerView().Cars(ctx, obj, month, fromTick, toTick, limit)
+}
+
+// Kitchen is the resolver for the kitchen field.
+func (r *delivery_OrderViewResolver) Kitchen(ctx context.Context, obj *model.OrderView) (*model.PointView, error) {
+	return r.Delivery.OrderView().Kitchen(ctx, obj)
+}
+
+// Customer is the resolver for the customer field.
+func (r *delivery_OrderViewResolver) Customer(ctx context.Context, obj *model.OrderView) (*model.PointView, error) {
+	return r.Delivery.OrderView().Customer(ctx, obj)
+}
+
+// Car is the resolver for the car field.
+func (r *delivery_OrderViewResolver) Car(ctx context.Context, obj *model.OrderView) (*model.CarView, error) {
+	return r.Delivery.OrderView().Car(ctx, obj)
+}
+
+// District is the resolver for the district field.
+func (r *delivery_PointViewResolver) District(ctx context.Context, obj *model.PointView) (*string, error) {
+	return r.Delivery.PointView().District(ctx, obj)
+}
+
+// AssignQuote is the resolver for the assignQuote field.
+func (r *delivery_QueryResolver) AssignQuote(ctx context.Context, obj *graph.Resolver, id string, orderID string, carID string) (*model.AssignQuote, error) {
+	return obj.Query().AssignQuote(ctx, id, orderID, carID)
 }
 
 // BuildQuote is the resolver for the buildQuote field.
@@ -99,13 +129,18 @@ func (r *delivery_QueryResolver) Sessions(ctx context.Context, obj *graph.Resolv
 }
 
 // Leaderboard is the resolver for the leaderboard field.
-func (r *delivery_QueryResolver) Leaderboard(ctx context.Context, obj *graph.Resolver, cityID string, mode *model.Mode, seed *int, finishedOnly *bool, limit *int) ([]*model.LeaderboardRow, error) {
+func (r *delivery_QueryResolver) Leaderboard(ctx context.Context, obj *graph.Resolver, cityID string, mode *model.Mode, seed *string, finishedOnly *bool, limit *int) ([]*model.LeaderboardRow, error) {
 	return obj.Query().Leaderboard(ctx, cityID, mode, seed, finishedOnly, limit)
 }
 
 // MetricHistory is the resolver for the metricHistory field.
 func (r *delivery_QueryResolver) MetricHistory(ctx context.Context, obj *graph.Resolver, metric model.AnalyticsMetric, ids []string, cityID *string, fromTick *int, toTick *int, maxPoints *int) ([]*model.ValueSeries, error) {
 	return obj.Query().MetricHistory(ctx, metric, ids, cityID, fromTick, toTick, maxPoints)
+}
+
+// FleetHistory is the resolver for the fleetHistory field.
+func (r *delivery_QueryResolver) FleetHistory(ctx context.Context, obj *graph.Resolver, ids []string, cityID *string, fromTick *int, toTick *int, maxPoints *int) ([]*model.FleetSeries, error) {
+	return obj.Query().FleetHistory(ctx, ids, cityID, fromTick, toTick, maxPoints)
 }
 
 // TickDurations is the resolver for the tickDurations field.
@@ -146,6 +181,11 @@ func (r *delivery_SnapshotResolver) Orders(ctx context.Context, obj *model.Snaps
 // OpenOrders is the resolver for the openOrders field.
 func (r *delivery_SnapshotResolver) OpenOrders(ctx context.Context, obj *model.Snapshot) ([]*model.OrderView, error) {
 	return r.Delivery.Snapshot().OpenOrders(ctx, obj)
+}
+
+// Events is the resolver for the events field.
+func (r *delivery_SnapshotResolver) Events(ctx context.Context, obj *model.Snapshot, sinceTick *int, limit *int) ([]*model.EventView, error) {
+	return r.Delivery.Snapshot().Events(ctx, obj, sinceTick, limit)
 }
 
 // Logout is the resolver for the logout field.
@@ -492,7 +532,7 @@ func (r *mutationResolver) Account(ctx context.Context) (*graph4.Resolver, error
 }
 
 // DeliveryCreateSession is the resolver for the deliveryCreateSession field.
-func (r *mutationResolver) DeliveryCreateSession(ctx context.Context, id *string, seed *int, cityID *string, mode *model.Mode, displayName *string) (*model.CreateSessionResult, error) {
+func (r *mutationResolver) DeliveryCreateSession(ctx context.Context, id *string, seed *string, cityID *string, mode *model.Mode, displayName *string) (*model.CreateSessionResult, error) {
 	m, err := r.deliveryMutation()
 	if err != nil {
 		return nil, err
@@ -501,12 +541,12 @@ func (r *mutationResolver) DeliveryCreateSession(ctx context.Context, id *string
 }
 
 // DeliveryMoveCar is the resolver for the deliveryMoveCar field.
-func (r *mutationResolver) DeliveryMoveCar(ctx context.Context, id string, carID string, direction model.Direction, ownerToken *string) (*model.CarView, error) {
+func (r *mutationResolver) DeliveryMoveCar(ctx context.Context, id string, carID string, directions []model.Direction, ownerToken *string) (*model.CarView, error) {
 	m, err := r.deliveryMutation()
 	if err != nil {
 		return nil, err
 	}
-	return m.MoveCar(ctx, id, carID, direction, ownerToken)
+	return m.MoveCar(ctx, id, carID, directions, ownerToken)
 }
 
 // DeliveryClearMoves is the resolver for the deliveryClearMoves field.
@@ -617,15 +657,6 @@ func (r *mutationResolver) DeliverySellCar(ctx context.Context, id string, carID
 	return m.SellCar(ctx, id, carID, ownerToken)
 }
 
-// DeliveryBuyTier is the resolver for the deliveryBuyTier field.
-func (r *mutationResolver) DeliveryBuyTier(ctx context.Context, id string, ownerToken *string) (*model.Snapshot, error) {
-	m, err := r.deliveryMutation()
-	if err != nil {
-		return nil, err
-	}
-	return m.BuyTier(ctx, id, ownerToken)
-}
-
 // DeliveryBuyLicense is the resolver for the deliveryBuyLicense field.
 func (r *mutationResolver) DeliveryBuyLicense(ctx context.Context, id string, license model.License, ownerToken *string) (*model.Snapshot, error) {
 	m, err := r.deliveryMutation()
@@ -633,33 +664,6 @@ func (r *mutationResolver) DeliveryBuyLicense(ctx context.Context, id string, li
 		return nil, err
 	}
 	return m.BuyLicense(ctx, id, license, ownerToken)
-}
-
-// DeliveryUpsertRule is the resolver for the deliveryUpsertRule field.
-func (r *mutationResolver) DeliveryUpsertRule(ctx context.Context, id string, rule model.RuleInput, ownerToken *string) (*model.Snapshot, error) {
-	m, err := r.deliveryMutation()
-	if err != nil {
-		return nil, err
-	}
-	return m.UpsertRule(ctx, id, rule, ownerToken)
-}
-
-// DeliveryDeleteRule is the resolver for the deliveryDeleteRule field.
-func (r *mutationResolver) DeliveryDeleteRule(ctx context.Context, id string, ruleID string, ownerToken *string) (*model.Snapshot, error) {
-	m, err := r.deliveryMutation()
-	if err != nil {
-		return nil, err
-	}
-	return m.DeleteRule(ctx, id, ruleID, ownerToken)
-}
-
-// DeliveryReorderRules is the resolver for the deliveryReorderRules field.
-func (r *mutationResolver) DeliveryReorderRules(ctx context.Context, id string, ids []string, ownerToken *string) (*model.Snapshot, error) {
-	m, err := r.deliveryMutation()
-	if err != nil {
-		return nil, err
-	}
-	return m.ReorderRules(ctx, id, ids, ownerToken)
 }
 
 // DeliveryDriveTo is the resolver for the deliveryDriveTo field.
@@ -1029,6 +1033,11 @@ func (r *tesla_QueryResolver) History(ctx context.Context, obj *graph3.Resolver,
 	return obj.Query().History(ctx, sessionID, page, limit, order)
 }
 
+// ProgressHistory is the resolver for the progressHistory field.
+func (r *tesla_QueryResolver) ProgressHistory(ctx context.Context, obj *graph3.Resolver, metric model3.ProgressMetric, ids []string, fromMove *int, toMove *int, maxPoints *int) ([]*model3.ProgressSeries, error) {
+	return obj.Query().ProgressHistory(ctx, metric, ids, fromMove, toMove, maxPoints)
+}
+
 // Maps is the resolver for the maps field.
 func (r *tesla_QueryResolver) Maps(ctx context.Context, obj *graph3.Resolver) ([]*model3.MapInfo, error) {
 	return obj.Query().Maps(ctx)
@@ -1044,9 +1053,24 @@ func (r *Resolver) Delivery_Admin() generated.Delivery_AdminResolver {
 	return &delivery_AdminResolver{r}
 }
 
+// Delivery_CarView returns generated.Delivery_CarViewResolver implementation.
+func (r *Resolver) Delivery_CarView() generated.Delivery_CarViewResolver {
+	return &delivery_CarViewResolver{r}
+}
+
 // Delivery_LedgerView returns generated.Delivery_LedgerViewResolver implementation.
 func (r *Resolver) Delivery_LedgerView() generated.Delivery_LedgerViewResolver {
 	return &delivery_LedgerViewResolver{r}
+}
+
+// Delivery_OrderView returns generated.Delivery_OrderViewResolver implementation.
+func (r *Resolver) Delivery_OrderView() generated.Delivery_OrderViewResolver {
+	return &delivery_OrderViewResolver{r}
+}
+
+// Delivery_PointView returns generated.Delivery_PointViewResolver implementation.
+func (r *Resolver) Delivery_PointView() generated.Delivery_PointViewResolver {
+	return &delivery_PointViewResolver{r}
 }
 
 // Delivery_Query returns generated.Delivery_QueryResolver implementation.
@@ -1126,7 +1150,10 @@ func (r *Resolver) Tesla_Mutation() generated.Tesla_MutationResolver {
 func (r *Resolver) Tesla_Query() generated.Tesla_QueryResolver { return &tesla_QueryResolver{r} }
 
 type delivery_AdminResolver struct{ *Resolver }
+type delivery_CarViewResolver struct{ *Resolver }
 type delivery_LedgerViewResolver struct{ *Resolver }
+type delivery_OrderViewResolver struct{ *Resolver }
+type delivery_PointViewResolver struct{ *Resolver }
 type delivery_QueryResolver struct{ *Resolver }
 type delivery_SnapshotResolver struct{ *Resolver }
 type global_MutationResolver struct{ *Resolver }

@@ -1,6 +1,13 @@
 package main
 
-import "testing"
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
 
 // The player answers to Jev, not the other way round: a purchase Jev ordered is
 // refused only when the game itself would refuse it — unknown or locked class,
@@ -16,9 +23,8 @@ func TestBuyAllowedWhenAffordableAndUnlocked(t *testing.T) {
 		CarClasses: []Class{{ClassName: "truck", Price: 2100, Capacity: 40, MaxBattery: 96, Unlocked: true}},
 		Cars:       []Car{{ID: "car_1", ClassName: "van", FreeBoxes: 24}},
 	}
-	d := &Decision{Stance: "serve", BuyClass: "truck"}
 	// Nothing is blocked here; Jev still ordered the truck, so it is bought.
-	if reason, ok := buyAllowed(s, d); !ok {
+	if reason, ok := buyAllowed(s, "truck"); !ok {
 		t.Fatalf("refused an affordable truck: %s", reason)
 	}
 }
@@ -29,8 +35,7 @@ func TestBuyRefusedWhenCashDoesNotCoverThePrice(t *testing.T) {
 		Ledger:     Ledger{Money: 599},
 		CarClasses: []Class{{ClassName: "van", Price: 600, Capacity: 24, MaxBattery: 72, Unlocked: true}},
 	}
-	d := &Decision{Stance: "expand", BuyClass: "van"}
-	reason, ok := buyAllowed(s, d)
+	reason, ok := buyAllowed(s, "van")
 	if ok {
 		t.Fatal("bought a van with $599")
 	}
@@ -39,7 +44,7 @@ func TestBuyRefusedWhenCashDoesNotCoverThePrice(t *testing.T) {
 	}
 	// Exactly the price is enough: the reserve is Jev's judgement, not a rule.
 	s.Ledger.Money = 600
-	if reason, ok := buyAllowed(s, d); !ok {
+	if reason, ok := buyAllowed(s, "van"); !ok {
 		t.Fatalf("refused a van at exactly its price: %s", reason)
 	}
 }
@@ -49,10 +54,10 @@ func TestBuyRefusedForLockedOrUnknownClass(t *testing.T) {
 		Ledger:     Ledger{Money: 9000},
 		CarClasses: []Class{{ClassName: "truck", Price: 2100, Unlocked: false}},
 	}
-	if _, ok := buyAllowed(s, &Decision{BuyClass: "truck"}); ok {
+	if _, ok := buyAllowed(s, "truck"); ok {
 		t.Fatal("bought a locked class")
 	}
-	if _, ok := buyAllowed(s, &Decision{BuyClass: "spaceship"}); ok {
+	if _, ok := buyAllowed(s, "spaceship"); ok {
 		t.Fatal("bought an unknown class")
 	}
 }
@@ -85,60 +90,90 @@ func TestCommittedCarsAreNotIdleCapacity(t *testing.T) {
 	}
 }
 
-// TestSellQuestionOnlyAskedAboveTarget pins the gate: run 5 produced 170 sell
-// answers that execution dropped, because the question was asked while Jev's own
-// fleet target said "keep". A sale is now only offered when the last target put
-// the fleet above it.
-func TestSellQuestionOnlyAskedAboveTarget(t *testing.T) {
+// Fleet quantity is one count decision per class: no separate buy/sell
+// questions, and no cap on the count itself.
+func TestFleetTargetQuestionReplacesBuyAndSell(t *testing.T) {
 	s := corridor([]Car{scooter("car_a", 0), scooter("car_b", 6)}, nil)
-	for _, tc := range []struct {
-		target int
-		want   bool
-	}{
-		{0, false}, // no target answered yet
-		{2, false}, // target == fleet: holding
-		{3, false}, // target above fleet: buying, not selling
-		{1, true},  // target below fleet: one sale expected
-	} {
-		f := newFleetLedger()
-		f.setTarget(tc.target)
-		qs, _ := questions(s, analyze(s), 10, f)
-		if _, got := qs["sell_car"]; got != tc.want {
-			t.Fatalf("target %d, fleet %d: sell_car asked = %v, want %v",
-				tc.target, len(s.Cars), got, tc.want)
+	s.CarClasses = []Class{{ClassName: "scooter", Price: 250, Capacity: 4, MaxBattery: 48, Unlocked: true}}
+	qs, _ := questions(s, analyze(s), 10, newFleetLedger())
+	q, ok := qs["fleet_scooter"].(Choice)
+	if !ok {
+		t.Fatalf("fleet_scooter missing: %v", qs)
+	}
+	for _, want := range []string{"keep", "0", "3"} {
+		if _, ok := q.Criteria[want]; !ok {
+			t.Errorf("fleet_scooter option %q missing", want)
+		}
+	}
+	for _, gone := range []string{"buy_class", "sell_car"} {
+		if _, ok := qs[gone]; ok {
+			t.Errorf("%q still asked after the quantity decision replaced it", gone)
 		}
 	}
 }
 
-// TestFleetTargetStopsChurn pins the hysteresis: Jev's fleet target is read in
-// the same request as its buy and sell answers, and only a trade that moves the
-// fleet toward that size is executed. Run 4 bought 24 cars and sold 24 while
-// cash climbed to $107k — a buy on one cycle and the matching sale a few ticks
-// later, each pair losing 30% of the price.
-func TestFleetTargetStopsChurn(t *testing.T) {
-	// keep: neither direction trades.
-	if ok, why := tradeAgainstTarget("sell", 4, 4); ok || why == "" {
-		t.Fatalf("sale landed while holding the fleet size: ok=%v why=%q", ok, why)
+// The harness trades only the difference toward the target: an unchanged count
+// does nothing, a higher target buys, a lower target sells.
+func TestFleetTargetTradesOnlyTheDifference(t *testing.T) {
+	s := corridor([]Car{
+		scooter("car_1", 0), scooter("car_2", 1), scooter("car_3", 2), scooter("car_4", 3),
+	}, nil)
+	s.CarClasses = []Class{{ClassName: "scooter", Price: 250, Capacity: 4, MaxBattery: 48, Unlocked: true, Affordable: true}}
+	buys, sells := 0, 0
+	// The fake engine applies each trade to its snapshot; otherwise the harness
+	// would keep buying toward an unreachable target in one cycle.
+	cur := *s
+	cur.Cars = append([]Car(nil), s.Cars...)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var body struct {
+			Query     string         `json:"query"`
+			Variables map[string]any `json:"variables"`
+		}
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		switch {
+		case contains(body.Query, "deliveryBuyCar("):
+			buys++
+			cur.Cars = append(cur.Cars, Car{ID: fmt.Sprintf("car_buy_%d", buys), ClassName: "scooter", Capacity: 4, FreeBoxes: 4})
+			_, _ = w.Write([]byte(`{"data":{"deliveryBuyCar":{"tick":100}}}`))
+		case contains(body.Query, "deliverySellCar("):
+			sells++
+			id, _ := body.Variables["c"].(string)
+			kept := cur.Cars[:0]
+			for _, c := range cur.Cars {
+				if c.ID != id {
+					kept = append(kept, c)
+				}
+			}
+			cur.Cars = kept
+			_, _ = w.Write([]byte(`{"data":{"deliverySellCar":{"tick":100}}}`))
+		case contains(body.Query, "session(id:"):
+			snap, _ := json.Marshal(&cur)
+			_, _ = w.Write([]byte(`{"data":{"delivery":{"session":` + string(snap) + `}}}`))
+		default:
+			_, _ = w.Write([]byte(`{"data":{}}`))
+		}
+	}))
+	defer srv.Close()
+	client := NewClient(srv.URL, "session", "owner")
+
+	if _, err := Execute(context.Background(), client, s, &Decision{FleetTargets: map[string]int{"scooter": 4}}, newFleetLedger(), 10); err != nil {
+		t.Fatal(err)
 	}
-	if ok, why := tradeAgainstTarget("buy", 4, 4); ok || why == "" {
-		t.Fatalf("purchase landed while holding the fleet size: ok=%v why=%q", ok, why)
+	if buys != 0 || sells != 0 {
+		t.Fatalf("unchanged target traded: buys=%d sells=%d", buys, sells)
 	}
-	// Growing: a buy lands, the matching sale does not.
-	if ok, _ := tradeAgainstTarget("buy", 4, 5); !ok {
-		t.Fatal("buy refused while the target is above the fleet")
+	if _, err := Execute(context.Background(), client, s, &Decision{FleetTargets: map[string]int{"scooter": 5}}, newFleetLedger(), 10); err != nil {
+		t.Fatal(err)
 	}
-	if ok, _ := tradeAgainstTarget("sell", 4, 5); ok {
-		t.Fatal("sell landed while the target is above the fleet")
+	if buys != 1 || sells != 0 {
+		t.Fatalf("growth target: buys=%d sells=%d, want 1/0", buys, sells)
 	}
-	// Shrinking: the mirror.
-	if ok, _ := tradeAgainstTarget("sell", 5, 3); !ok {
-		t.Fatal("sell refused while the target is below the fleet")
+	if _, err := Execute(context.Background(), client, &cur, &Decision{FleetTargets: map[string]int{"scooter": 4}}, newFleetLedger(), 10); err != nil {
+		t.Fatal(err)
 	}
-	if ok, _ := tradeAgainstTarget("buy", 5, 3); ok {
-		t.Fatal("buy landed while the target is below the fleet")
-	}
-	// A failed Jev call leaves the target unset: no trades on stale answers.
-	if ok, _ := tradeAgainstTarget("buy", 4, 0); ok {
-		t.Fatal("buy landed without a fleet target")
+	if buys != 1 || sells != 1 {
+		t.Fatalf("shrink target: buys=%d sells=%d, want 1/1", buys, sells)
 	}
 }

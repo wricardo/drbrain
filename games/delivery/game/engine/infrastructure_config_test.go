@@ -9,13 +9,13 @@ import (
 func TestInfrastructureConfigRequiresEveryAuthoredKnob(t *testing.T) {
 	settings := InfrastructureConfig{
 		Prices: InfrastructurePrices{Charger: 150, RoadGround: 30, RoadDemolish: 150, Bridge: 250, Depot: 1200, ChargingHub: 400},
-		Limits: InfrastructureLimits{Chargers: 6, HubLevels: 3},
+		Limits: InfrastructureLimits{HubLevels: 3},
 	}
 	base, err := json.Marshal(settings)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{"enabled", "prices.charger", "prices.road_ground", "prices.road_demolish", "prices.bridge", "prices.depot", "prices.charging_hub", "limits.chargers", "limits.hub_levels"} {
+	for _, field := range []string{"enabled", "prices.charger", "prices.road_ground", "prices.road_demolish", "prices.bridge", "prices.depot", "prices.charging_hub", "limits.hub_levels"} {
 		for _, null := range []bool{false, true} {
 			var doc map[string]any
 			if err := json.Unmarshal(base, &doc); err != nil {
@@ -55,7 +55,7 @@ func TestInfrastructureConfigRejectsNegativeKnobsAndUnknownKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{"prices.charger", "prices.road_ground", "prices.road_demolish", "prices.bridge", "prices.depot", "prices.charging_hub", "limits.chargers", "limits.hub_levels"} {
+	for _, field := range []string{"prices.charger", "prices.road_ground", "prices.road_demolish", "prices.bridge", "prices.depot", "prices.charging_hub", "limits.hub_levels"} {
 		var doc map[string]any
 		if err := json.Unmarshal(base, &doc); err != nil {
 			t.Fatal(err)

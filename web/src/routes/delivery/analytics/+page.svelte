@@ -2,22 +2,25 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, ApiError, type SessionSummary, type ValueSeries } from '$lib/delivery/api';
+	import { api, ApiError, type FleetSeries, type SessionSummary, type ValueSeries } from '$lib/delivery/api';
 	import {
 		emptyMetrics,
+		fleetByClass,
+		fleetTotal,
 		formatMetric,
 		latestSeriesMax,
 		latestSeriesValue,
 		MAX_SESSIONS,
 		MONEY_CHARTS,
+		OPERATING_CHARTS,
 		ORDER_CHARTS,
 		selectionFromParam,
 		sessionLabel
 	} from '$lib/delivery/analytics';
 	import { formatCount, formatDuration, formatMoney, formatReputation } from '$lib/delivery/analytics-format';
-	import type { SeriesInput } from '$lib/delivery/series-chart';
+	import type { SeriesInput } from '@drbrain/ui/series';
 	import { pageTitle } from '$lib/delivery/brand';
-	import SeriesChart from '$lib/delivery/SeriesChart.svelte';
+	import SeriesChart from '@drbrain/ui/components/SeriesChart.svelte';
 	import Button from '@drbrain/ui/components/Button.svelte';
 	import EmptyState from '@drbrain/ui/components/EmptyState.svelte';
 	import Skeleton from '@drbrain/ui/components/Skeleton.svelte';
@@ -36,6 +39,7 @@
 	let tickCap = $state<number | null>(null);
 	let metrics = $state(emptyMetrics());
 	let durations = $state<ValueSeries[]>([]);
+	let fleet = $state<FleetSeries[]>([]);
 	let chartLoading = $state(false);
 	let chartError = $state<string | null>(null);
 	let requestSeq = 0;
@@ -61,6 +65,10 @@
 	const latestItems = $derived(
 		items.reduce((sum, h) => sum + (h.points[h.points.length - 1]?.value ?? 0), 0)
 	);
+	const fleetSize = $derived<SeriesInput[]>(fleetTotal(fleet));
+	const latestFleet = $derived(latestSeriesMax(fleetSize));
+	const fleetClasses = $derived(fleetByClass(fleet));
+	const latestFleetClasses = $derived(latestSeriesMax(fleetClasses.flatMap((c) => c.series)));
 
 	function message(e: unknown): string {
 		return e instanceof ApiError ? `${e.message} (${e.code})` : String(e);
@@ -71,6 +79,7 @@
 		if (ids.length === 0) {
 			metrics = emptyMetrics();
 			durations = [];
+			fleet = [];
 			chartError = null;
 			chartLoading = false;
 			return;
@@ -80,17 +89,20 @@
 		chartError = null;
 		const cap = tickCap === null ? undefined : Math.min(tickCap, selectedMaxTick(ids));
 		try {
-			const [rows, timings] = await Promise.all([
+			const [rows, timings, fleetRows] = await Promise.all([
 				api.metricsHistory(ids, { maxPoints: 500, toTick: cap }),
-				api.tickDurations(ids, { maxPoints: 500, toTick: cap })
+				api.tickDurations(ids, { maxPoints: 500, toTick: cap }),
+				api.fleetHistory(ids, { maxPoints: 500, toTick: cap })
 			]);
 			if (seq !== requestSeq) return;
 			metrics = rows;
 			durations = timings;
+			fleet = fleetRows;
 		} catch (e) {
 			if (seq !== requestSeq) return;
 			metrics = emptyMetrics();
 			durations = [];
+			fleet = [];
 			chartError = message(e);
 		} finally {
 			if (seq === requestSeq) chartLoading = false;
@@ -344,6 +356,62 @@
 						/>
 					</section>
 
+					<section class="db-panel min-w-0 p-4 sm:p-6" aria-labelledby="chart-fleet">
+						<div class="mb-3">
+							<h2 id="chart-fleet" class="text-sm font-bold">Fleet size by tick</h2>
+							<p class="mt-0.5 text-xs text-muted">
+								Vehicles owned at each tick, read from the per-tick census the clock records.
+								A purchase or a resale moves this line; the cash ledger alone cannot say how
+								many cars a city had. Largest fleet in view: {formatCount(latestFleet)}.
+							</p>
+						</div>
+						<SeriesChart
+							series={fleetSize}
+							{labels}
+							formatValue={formatCount}
+							ariaLabel="Fleet size by tick"
+						/>
+					</section>
+
+					<section aria-labelledby="charts-fleet-classes">
+						<h2 id="charts-fleet-classes" class="text-lg font-bold">Vehicles by type</h2>
+						<p class="mb-4 mt-1 text-sm text-muted">
+							One chart per vehicle class that a selected city ever owned. A class a city never
+							bought has no line for it; counts are per-tick levels, not running totals.
+							Largest count in view: {formatCount(latestFleetClasses)}.
+						</p>
+						{#if fleetClasses.length === 0}
+							<p class="py-6 text-center text-sm text-muted">
+								No vehicle-class census recorded for these sessions yet.
+							</p>
+						{:else}
+							<div class="grid gap-6 xl:grid-cols-2">
+								{#each fleetClasses as entry (entry.carClass)}
+									<section
+										class="db-panel min-w-0 p-4 sm:p-5"
+										aria-labelledby={`chart-fleet-${entry.carClass}`}
+									>
+										<div class="mb-3">
+											<h3 id={`chart-fleet-${entry.carClass}`} class="text-sm font-bold">
+												{entry.label} by tick
+											</h3>
+											<p class="mt-0.5 text-xs text-muted">
+												{entry.label} count at each tick. Latest in view:
+												{formatCount(latestSeriesMax(entry.series))}.
+											</p>
+										</div>
+										<SeriesChart
+											series={entry.series}
+											{labels}
+											formatValue={formatCount}
+											ariaLabel={`${entry.label} count by tick`}
+										/>
+									</section>
+								{/each}
+							</div>
+						{/if}
+					</section>
+
 					<section class="db-panel min-w-0 p-4 sm:p-6" aria-labelledby="chart-duration">
 						<div class="mb-3">
 							<h2 id="chart-duration" class="text-sm font-bold">Time to reach tick</h2>
@@ -407,6 +475,38 @@
 						</p>
 						<div class="grid gap-6 xl:grid-cols-2">
 							{#each MONEY_CHARTS as chart (chart.metric)}
+								{@const series = metrics[chart.metric] ?? []}
+								<section
+									class="db-panel min-w-0 p-4 sm:p-5"
+									aria-labelledby={`chart-${chart.id}`}
+								>
+									<div class="mb-3">
+										<h3 id={`chart-${chart.id}`} class="text-sm font-bold">{chart.title}</h3>
+										<p class="mt-0.5 text-xs text-muted">
+											{chart.description} Latest in view:
+											{formatMetric(chart, latestSeriesValue(chart, series))}.
+										</p>
+									</div>
+									<SeriesChart
+										{series}
+										{labels}
+										formatValue={(value) => formatMetric(chart, value)}
+										ariaLabel={chart.title}
+									/>
+								</section>
+							{/each}
+						</div>
+					</section>
+
+					<section aria-labelledby="charts-operating">
+						<h2 id="charts-operating" class="text-lg font-bold">Operating costs by tick</h2>
+						<p class="mb-4 mt-1 text-sm text-muted">
+							What running the fleet costs, split into its parts. These are slices of
+							operating spend, not extra money: wages and maintenance bill every day, rent
+							monthly. Spend is plotted as a positive magnitude.
+						</p>
+						<div class="grid gap-6 xl:grid-cols-2">
+							{#each OPERATING_CHARTS as chart (chart.metric)}
 								{@const series = metrics[chart.metric] ?? []}
 								<section
 									class="db-panel min-w-0 p-4 sm:p-5"

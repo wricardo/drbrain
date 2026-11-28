@@ -52,7 +52,10 @@ type Config struct {
 
 type ResolverRoot interface {
 	Delivery_Admin() Delivery_AdminResolver
+	Delivery_CarView() Delivery_CarViewResolver
 	Delivery_LedgerView() Delivery_LedgerViewResolver
+	Delivery_OrderView() Delivery_OrderViewResolver
+	Delivery_PointView() Delivery_PointViewResolver
 	Delivery_Query() Delivery_QueryResolver
 	Delivery_Snapshot() Delivery_SnapshotResolver
 	Global_Mutation() Global_MutationResolver
@@ -91,6 +94,20 @@ type ComplexityRoot struct {
 	Delivery_AdminDeleteResult struct {
 		Deleted func(childComplexity int) int
 		Missing func(childComplexity int) int
+	}
+
+	Delivery_AssignQuote struct {
+		BatteryAfter    func(childComplexity int) int
+		DeadheadTiles   func(childComplexity int) int
+		DeadlineTick    func(childComplexity int) int
+		Energy          func(childComplexity int) int
+		EnergyCost      func(childComplexity int) int
+		EnergyUnitPrice func(childComplexity int) int
+		Margin          func(childComplexity int) int
+		Pay             func(childComplexity int) int
+		Reason          func(childComplexity int) int
+		RouteTiles      func(childComplexity int) int
+		Valid           func(childComplexity int) int
 	}
 
 	Delivery_BatchView struct {
@@ -140,6 +157,7 @@ type ComplexityRoot struct {
 	Delivery_CarCostView struct {
 		CarID             func(childComplexity int) int
 		MaintenancePerDay func(childComplexity int) int
+		Name              func(childComplexity int) int
 		Odometer          func(childComplexity int) int
 		SaleValue         func(childComplexity int) int
 		WagePerDay        func(childComplexity int) int
@@ -160,6 +178,7 @@ type ComplexityRoot struct {
 		BatteryPct    func(childComplexity int) int
 		Capacity      func(childComplexity int) int
 		Cargo         func(childComplexity int) int
+		CargoOrders   func(childComplexity int) int
 		ChargeDue     func(childComplexity int) int
 		ClassName     func(childComplexity int) int
 		FreeBoxes     func(childComplexity int) int
@@ -173,6 +192,7 @@ type ComplexityRoot struct {
 		QueuedMoves   func(childComplexity int) int
 		ResaleValue   func(childComplexity int) int
 		State         func(childComplexity int) int
+		StepCost      func(childComplexity int) int
 		Stops         func(childComplexity int) int
 		X             func(childComplexity int) int
 		Y             func(childComplexity int) int
@@ -205,6 +225,7 @@ type ComplexityRoot struct {
 	Delivery_ChargingView struct {
 		ChargerPricePerTick func(childComplexity int) int
 		ChargerRate         func(childComplexity int) int
+		DepotPricePerTick   func(childComplexity int) int
 		DepotRate           func(childComplexity int) int
 	}
 
@@ -243,19 +264,6 @@ type ComplexityRoot struct {
 		Width       func(childComplexity int) int
 	}
 
-	Delivery_ClosureView struct {
-		EndTick   func(childComplexity int) int
-		ID        func(childComplexity int) int
-		MaxX      func(childComplexity int) int
-		MaxY      func(childComplexity int) int
-		MinX      func(childComplexity int) int
-		MinY      func(childComplexity int) int
-		Reason    func(childComplexity int) int
-		StartTick func(childComplexity int) int
-		TicksLeft func(childComplexity int) int
-		Tiles     func(childComplexity int) int
-	}
-
 	Delivery_Contract struct {
 		AcceptedTick   func(childComplexity int) int
 		Bonus          func(childComplexity int) int
@@ -265,6 +273,7 @@ type ComplexityRoot struct {
 		Failures       func(childComplexity int) int
 		ID             func(childComplexity int) int
 		Kind           func(childComplexity int) int
+		Kitchen        func(childComplexity int) int
 		KitchenID      func(childComplexity int) int
 		MinOnTimeRate  func(childComplexity int) int
 		Month          func(childComplexity int) int
@@ -286,6 +295,7 @@ type ComplexityRoot struct {
 		EndTick        func(childComplexity int) int
 		ID             func(childComplexity int) int
 		Kind           func(childComplexity int) int
+		Kitchen        func(childComplexity int) int
 		KitchenID      func(childComplexity int) int
 		MinOnTimeRate  func(childComplexity int) int
 		Month          func(childComplexity int) int
@@ -301,27 +311,13 @@ type ComplexityRoot struct {
 		Session    func(childComplexity int) int
 	}
 
-	Delivery_DispatchRule struct {
-		AssignedThisMonth func(childComplexity int) int
-		AutoDecline       func(childComplexity int) int
-		Classes           func(childComplexity int) int
-		DeclinedThisMonth func(childComplexity int) int
-		Districts         func(childComplexity int) int
-		Enabled           func(childComplexity int) int
-		ID                func(childComplexity int) int
-		Kinds             func(childComplexity int) int
-		MaxBoxes          func(childComplexity int) int
-		MinPay            func(childComplexity int) int
-		Pick              func(childComplexity int) int
-		Priority          func(childComplexity int) int
-	}
-
 	Delivery_Disruption struct {
 		AnnounceTick func(childComplexity int) int
 		District     func(childComplexity int) int
 		EndTick      func(childComplexity int) int
 		ID           func(childComplexity int) int
 		Kind         func(childComplexity int) int
+		Kitchen      func(childComplexity int) int
 		KitchenID    func(childComplexity int) int
 		StartTick    func(childComplexity int) int
 		Tiles        func(childComplexity int) int
@@ -364,12 +360,18 @@ type ComplexityRoot struct {
 		Y       func(childComplexity int) int
 	}
 
+	Delivery_FleetSeries struct {
+		CarClass  func(childComplexity int) int
+		CityID    func(childComplexity int) int
+		Points    func(childComplexity int) int
+		SessionID func(childComplexity int) int
+	}
+
 	Delivery_Health struct {
 		Status func(childComplexity int) int
 	}
 
 	Delivery_InfrastructureLimits struct {
-		Chargers  func(childComplexity int) int
 		HubLevels func(childComplexity int) int
 	}
 
@@ -428,6 +430,14 @@ type ComplexityRoot struct {
 		Tows             func(childComplexity int) int
 	}
 
+	Delivery_LicenseOffer struct {
+		License  func(childComplexity int) int
+		Owned    func(childComplexity int) int
+		PerDay   func(childComplexity int) int
+		Price    func(childComplexity int) int
+		Requires func(childComplexity int) int
+	}
+
 	Delivery_ModifierView struct {
 		Description func(childComplexity int) int
 		ID          func(childComplexity int) int
@@ -454,9 +464,9 @@ type ComplexityRoot struct {
 	Delivery_OrderView struct {
 		AssignedCar   func(childComplexity int) int
 		BatchID       func(childComplexity int) int
+		Car           func(childComplexity int) int
 		CreatedTick   func(childComplexity int) int
-		CustomerID    func(childComplexity int) int
-		CustomerName  func(childComplexity int) int
+		Customer      func(childComplexity int) int
 		DeadlineTick  func(childComplexity int) int
 		DeclinedTick  func(childComplexity int) int
 		District      func(childComplexity int) int
@@ -464,8 +474,7 @@ type ComplexityRoot struct {
 		Item          func(childComplexity int) int
 		ItemName      func(childComplexity int) int
 		Kind          func(childComplexity int) int
-		KitchenID     func(childComplexity int) int
-		KitchenName   func(childComplexity int) int
+		Kitchen       func(childComplexity int) int
 		Late          func(childComplexity int) int
 		Paid          func(childComplexity int) int
 		PayMultiplier func(childComplexity int) int
@@ -486,6 +495,7 @@ type ComplexityRoot struct {
 		ChargeSlots  func(childComplexity int) int
 		Churned      func(childComplexity int) int
 		ChurnedUntil func(childComplexity int) int
+		District     func(childComplexity int) int
 		ID           func(childComplexity int) int
 		Name         func(childComplexity int) int
 		QueueLength  func(childComplexity int) int
@@ -501,6 +511,7 @@ type ComplexityRoot struct {
 	}
 
 	Delivery_Query struct {
+		AssignQuote    func(childComplexity int, id string, orderID string, carID string) int
 		BuildQuote     func(childComplexity int, id string, kind model.BuildKind, x int, y int) int
 		CanPlaySession func(childComplexity int, id string, ownerToken *string) int
 		CarView        func(childComplexity int, id string, carID string, radius int) int
@@ -508,8 +519,9 @@ type ComplexityRoot struct {
 		City           func(childComplexity int, id *string) int
 		CityConfig     func(childComplexity int, id string) int
 		Events         func(childComplexity int, id string, sinceTick int, limit *int) int
+		FleetHistory   func(childComplexity int, ids []string, cityID *string, fromTick *int, toTick *int, maxPoints *int) int
 		Health         func(childComplexity int) int
-		Leaderboard    func(childComplexity int, cityID string, mode *model.Mode, seed *int, finishedOnly *bool, limit *int) int
+		Leaderboard    func(childComplexity int, cityID string, mode *model.Mode, seed *string, finishedOnly *bool, limit *int) int
 		MetricHistory  func(childComplexity int, metric model.AnalyticsMetric, ids []string, cityID *string, fromTick *int, toTick *int, maxPoints *int) int
 		Session        func(childComplexity int, id string) int
 		Sessions       func(childComplexity int, sort *model.SessionSort, limit *int, before *time.Time, cursor *string, mine *bool) int
@@ -523,6 +535,7 @@ type ComplexityRoot struct {
 	}
 
 	Delivery_SessionSummary struct {
+		CarCount         func(childComplexity int) int
 		CreatedAt        func(childComplexity int) int
 		Cursor           func(childComplexity int) int
 		Deliveries       func(childComplexity int) int
@@ -538,6 +551,7 @@ type ComplexityRoot struct {
 		RunOver          func(childComplexity int) int
 		Speed            func(childComplexity int) int
 		Tick             func(childComplexity int) int
+		Tier             func(childComplexity int) int
 	}
 
 	Delivery_Snapshot struct {
@@ -562,13 +576,14 @@ type ComplexityRoot struct {
 		EndReason           func(childComplexity int) int
 		EndTick             func(childComplexity int) int
 		EventCapacity       func(childComplexity int) int
-		Events              func(childComplexity int) int
+		Events              func(childComplexity int, sinceTick *int, limit *int) int
 		FinalScore          func(childComplexity int) int
 		Forecast            func(childComplexity int) int
 		ID                  func(childComplexity int) int
 		Infrastructure      func(childComplexity int) int
 		InterestDueEstimate func(childComplexity int) int
 		Ledger              func(childComplexity int) int
+		LicenseOffers       func(childComplexity int) int
 		Licenses            func(childComplexity int) int
 		Mode                func(childComplexity int) int
 		Modifiers           func(childComplexity int) int
@@ -576,10 +591,10 @@ type ComplexityRoot struct {
 		Orders              func(childComplexity int, state []model.OrderState, carID *string, sinceTick *int, includeFinished *bool, limit *int) int
 		Paused              func(childComplexity int) int
 		Pressure            func(childComplexity int) int
-		Rules               func(childComplexity int) int
 		RunOver             func(childComplexity int) int
 		Score               func(childComplexity int) int
 		Seed                func(childComplexity int) int
+		Seq                 func(childComplexity int) int
 		Speed               func(childComplexity int) int
 		StartingMoney       func(childComplexity int) int
 		Tick                func(childComplexity int) int
@@ -653,18 +668,15 @@ type ComplexityRoot struct {
 	}
 
 	Delivery_TierView struct {
-		Applied        func(childComplexity int) int
-		AppliedTick    func(childComplexity int) int
-		CouncilDueTick func(childComplexity int) int
-		Description    func(childComplexity int) int
-		Eligible       func(childComplexity int) int
-		Forced         func(childComplexity int) int
-		ID             func(childComplexity int) int
-		Index          func(childComplexity int) int
-		LicensePrice   func(childComplexity int) int
-		Title          func(childComplexity int) int
-		Unlocks        func(childComplexity int) int
-		Unmet          func(childComplexity int) int
+		Applied     func(childComplexity int) int
+		AppliedTick func(childComplexity int) int
+		Description func(childComplexity int) int
+		Eligible    func(childComplexity int) int
+		ID          func(childComplexity int) int
+		Index       func(childComplexity int) int
+		Title       func(childComplexity int) int
+		Unlocks     func(childComplexity int) int
+		Unmet       func(childComplexity int) int
 	}
 
 	Delivery_ValuePoint struct {
@@ -1144,22 +1156,19 @@ type ComplexityRoot struct {
 		DeliveryBuild           func(childComplexity int, id string, kind model.BuildKind, x int, y int, ownerToken *string) int
 		DeliveryBuyCar          func(childComplexity int, id string, className string, depotID string, ownerToken *string) int
 		DeliveryBuyLicense      func(childComplexity int, id string, license model.License, ownerToken *string) int
-		DeliveryBuyTier         func(childComplexity int, id string, ownerToken *string) int
 		DeliveryCancelDrive     func(childComplexity int, id string, carID string, ownerToken *string) int
 		DeliveryClaimSessions   func(childComplexity int, claims []*model.SessionClaimInput) int
 		DeliveryClearMoves      func(childComplexity int, id string, carID string, ownerToken *string) int
 		DeliveryCreateCity      func(childComplexity int, id string, config string) int
-		DeliveryCreateSession   func(childComplexity int, id *string, seed *int, cityID *string, mode *model.Mode, displayName *string) int
+		DeliveryCreateSession   func(childComplexity int, id *string, seed *string, cityID *string, mode *model.Mode, displayName *string) int
 		DeliveryDeclineOrder    func(childComplexity int, id string, orderID string, ownerToken *string) int
 		DeliveryDeleteCity      func(childComplexity int, id string) int
-		DeliveryDeleteRule      func(childComplexity int, id string, ruleID string, ownerToken *string) int
 		DeliveryDeleteSession   func(childComplexity int, id string, ownerToken *string) int
 		DeliveryDriveTo         func(childComplexity int, id string, carID string, x int, y int, ownerToken *string) int
 		DeliveryEvictSession    func(childComplexity int, id string, ownerToken *string) int
-		DeliveryMoveCar         func(childComplexity int, id string, carID string, direction model.Direction, ownerToken *string) int
+		DeliveryMoveCar         func(childComplexity int, id string, carID string, directions []model.Direction, ownerToken *string) int
 		DeliveryPublishCity     func(childComplexity int, id string) int
 		DeliveryRenameSession   func(childComplexity int, id string, displayName string, ownerToken *string) int
-		DeliveryReorderRules    func(childComplexity int, id string, ids []string, ownerToken *string) int
 		DeliveryRetire          func(childComplexity int, id string, ownerToken *string) int
 		DeliverySaveSession     func(childComplexity int, id string, ownerToken *string) int
 		DeliverySellCar         func(childComplexity int, id string, carID string, ownerToken *string) int
@@ -1169,7 +1178,6 @@ type ComplexityRoot struct {
 		DeliveryTransferOrder   func(childComplexity int, id string, orderID string, toCarID string, ownerToken *string) int
 		DeliveryUnassignOrder   func(childComplexity int, id string, orderID string, ownerToken *string) int
 		DeliveryUpdateCity      func(childComplexity int, id string, config string) int
-		DeliveryUpsertRule      func(childComplexity int, id string, rule model.RuleInput, ownerToken *string) int
 		DeliveryValidateCity    func(childComplexity int, config string) int
 		DeliveryWaitUntil       func(childComplexity int, id string, tick *int, ticks *int, ownerToken *string) int
 		DeliveryWinBackCustomer func(childComplexity int, id string, customerID string, ownerToken *string) int
@@ -1369,11 +1377,22 @@ type ComplexityRoot struct {
 		Y func(childComplexity int) int
 	}
 
+	Tesla_ProgressPoint struct {
+		Move  func(childComplexity int) int
+		Value func(childComplexity int) int
+	}
+
+	Tesla_ProgressSeries struct {
+		Points    func(childComplexity int) int
+		SessionID func(childComplexity int) int
+	}
+
 	Tesla_Query struct {
 		GameState       func(childComplexity int, sessionID string) int
 		History         func(childComplexity int, sessionID string, page *int, limit *int, order *model5.SortOrder) int
 		Map             func(childComplexity int, name string, password *string) int
 		Maps            func(childComplexity int) int
+		ProgressHistory func(childComplexity int, metric model5.ProgressMetric, ids []string, fromMove *int, toMove *int, maxPoints *int) int
 		Session         func(childComplexity int, id string) int
 		Sessions        func(childComplexity int, sort *model5.SessionSort, order *model5.SortOrder, limit *int) int
 		UnifiedSessions func(childComplexity int, mapName *string) int
@@ -1441,21 +1460,35 @@ type Delivery_AdminResolver interface {
 	SaveSession(ctx context.Context, obj *model.Admin, id string) (bool, error)
 	SaveAll(ctx context.Context, obj *model.Admin) (int, error)
 }
+type Delivery_CarViewResolver interface {
+	CargoOrders(ctx context.Context, obj *model.CarView) ([]*model.OrderView, error)
+}
 type Delivery_LedgerViewResolver interface {
 	CashEntries(ctx context.Context, obj *model.LedgerView, month *int, fromTick *int, toTick *int, category *model.CashCategory, carID *string, limit *int) ([]*model.CashEntryView, error)
 
 	Months(ctx context.Context, obj *model.LedgerView, month *int, fromTick *int, toTick *int, category *model.CashCategory, limit *int) ([]*model.MonthView, error)
 	Cars(ctx context.Context, obj *model.LedgerView, month *int, fromTick *int, toTick *int, limit *int) ([]*model.CarLedgerView, error)
 }
+type Delivery_OrderViewResolver interface {
+	Kitchen(ctx context.Context, obj *model.OrderView) (*model.PointView, error)
+	Customer(ctx context.Context, obj *model.OrderView) (*model.PointView, error)
+
+	Car(ctx context.Context, obj *model.OrderView) (*model.CarView, error)
+}
+type Delivery_PointViewResolver interface {
+	District(ctx context.Context, obj *model.PointView) (*string, error)
+}
 type Delivery_QueryResolver interface {
+	AssignQuote(ctx context.Context, obj *graph.Resolver, id string, orderID string, carID string) (*model.AssignQuote, error)
 	BuildQuote(ctx context.Context, obj *graph.Resolver, id string, kind model.BuildKind, x int, y int) (*model.BuildQuote, error)
 	Health(ctx context.Context, obj *graph.Resolver) (*model.Health, error)
 	Cities(ctx context.Context, obj *graph.Resolver) ([]*model.CityInfo, error)
 	City(ctx context.Context, obj *graph.Resolver, id *string) (*model.CityView, error)
 	CityConfig(ctx context.Context, obj *graph.Resolver, id string) (*string, error)
 	Sessions(ctx context.Context, obj *graph.Resolver, sort *model.SessionSort, limit *int, before *time.Time, cursor *string, mine *bool) ([]*model.SessionSummary, error)
-	Leaderboard(ctx context.Context, obj *graph.Resolver, cityID string, mode *model.Mode, seed *int, finishedOnly *bool, limit *int) ([]*model.LeaderboardRow, error)
+	Leaderboard(ctx context.Context, obj *graph.Resolver, cityID string, mode *model.Mode, seed *string, finishedOnly *bool, limit *int) ([]*model.LeaderboardRow, error)
 	MetricHistory(ctx context.Context, obj *graph.Resolver, metric model.AnalyticsMetric, ids []string, cityID *string, fromTick *int, toTick *int, maxPoints *int) ([]*model.ValueSeries, error)
+	FleetHistory(ctx context.Context, obj *graph.Resolver, ids []string, cityID *string, fromTick *int, toTick *int, maxPoints *int) ([]*model.FleetSeries, error)
 	TickDurations(ctx context.Context, obj *graph.Resolver, ids []string, cityID *string, fromTick *int, toTick *int, maxPoints *int) ([]*model.ValueSeries, error)
 	Session(ctx context.Context, obj *graph.Resolver, id string) (*model.Snapshot, error)
 	TickSnapshots(ctx context.Context, obj *graph.Resolver, sessionID string, fromTick *int, toTick *int, afterTick *int, limit *int) ([]*model.TickSnapshot, error)
@@ -1466,6 +1499,8 @@ type Delivery_QueryResolver interface {
 type Delivery_SnapshotResolver interface {
 	Orders(ctx context.Context, obj *model.Snapshot, state []model.OrderState, carID *string, sinceTick *int, includeFinished *bool, limit *int) ([]*model.OrderView, error)
 	OpenOrders(ctx context.Context, obj *model.Snapshot) ([]*model.OrderView, error)
+
+	Events(ctx context.Context, obj *model.Snapshot, sinceTick *int, limit *int) ([]*model.EventView, error)
 }
 type Global_MutationResolver interface {
 	Logout(ctx context.Context, obj *graph1.Resolver) (bool, error)
@@ -1558,8 +1593,8 @@ type Music_QueryResolver interface {
 }
 type MutationResolver interface {
 	Account(ctx context.Context) (*graph1.Resolver, error)
-	DeliveryCreateSession(ctx context.Context, id *string, seed *int, cityID *string, mode *model.Mode, displayName *string) (*model.CreateSessionResult, error)
-	DeliveryMoveCar(ctx context.Context, id string, carID string, direction model.Direction, ownerToken *string) (*model.CarView, error)
+	DeliveryCreateSession(ctx context.Context, id *string, seed *string, cityID *string, mode *model.Mode, displayName *string) (*model.CreateSessionResult, error)
+	DeliveryMoveCar(ctx context.Context, id string, carID string, directions []model.Direction, ownerToken *string) (*model.CarView, error)
 	DeliveryClearMoves(ctx context.Context, id string, carID string, ownerToken *string) (*model.CarView, error)
 	DeliveryWaitUntil(ctx context.Context, id string, tick *int, ticks *int, ownerToken *string) (*model.Snapshot, error)
 	DeliverySetSpeed(ctx context.Context, id string, speed int, ownerToken *string) (*model.Snapshot, error)
@@ -1572,11 +1607,7 @@ type MutationResolver interface {
 	DeliveryBuild(ctx context.Context, id string, kind model.BuildKind, x int, y int, ownerToken *string) (*model.Snapshot, error)
 	DeliveryAcceptContract(ctx context.Context, id string, offerID string, ownerToken *string) (*model.Snapshot, error)
 	DeliverySellCar(ctx context.Context, id string, carID string, ownerToken *string) (*model.Snapshot, error)
-	DeliveryBuyTier(ctx context.Context, id string, ownerToken *string) (*model.Snapshot, error)
 	DeliveryBuyLicense(ctx context.Context, id string, license model.License, ownerToken *string) (*model.Snapshot, error)
-	DeliveryUpsertRule(ctx context.Context, id string, rule model.RuleInput, ownerToken *string) (*model.Snapshot, error)
-	DeliveryDeleteRule(ctx context.Context, id string, ruleID string, ownerToken *string) (*model.Snapshot, error)
-	DeliveryReorderRules(ctx context.Context, id string, ids []string, ownerToken *string) (*model.Snapshot, error)
 	DeliveryDriveTo(ctx context.Context, id string, carID string, x int, y int, ownerToken *string) (*model.Snapshot, error)
 	DeliverySetAutoRun(ctx context.Context, id string, carID string, enabled bool, ownerToken *string) (*model.Snapshot, error)
 	DeliveryCancelDrive(ctx context.Context, id string, carID string, ownerToken *string) (*model.Snapshot, error)
@@ -1640,6 +1671,7 @@ type Tesla_QueryResolver interface {
 	UnifiedSessions(ctx context.Context, obj *graph5.Resolver, mapName *string) (*model5.UnifiedSessions, error)
 	GameState(ctx context.Context, obj *graph5.Resolver, sessionID string) (*model5.GameState, error)
 	History(ctx context.Context, obj *graph5.Resolver, sessionID string, page *int, limit *int, order *model5.SortOrder) (*model5.HistoryResponse, error)
+	ProgressHistory(ctx context.Context, obj *graph5.Resolver, metric model5.ProgressMetric, ids []string, fromMove *int, toMove *int, maxPoints *int) ([]*model5.ProgressSeries, error)
 	Maps(ctx context.Context, obj *graph5.Resolver) ([]*model5.MapInfo, error)
 	Map(ctx context.Context, obj *graph5.Resolver, name string, password *string) (*model5.GameMap, error)
 }
@@ -1743,6 +1775,83 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Delivery_AdminDeleteResult.Missing(childComplexity), true
+
+	case "Delivery_AssignQuote.batteryAfter":
+		if e.complexity.Delivery_AssignQuote.BatteryAfter == nil {
+			break
+		}
+
+		return e.complexity.Delivery_AssignQuote.BatteryAfter(childComplexity), true
+
+	case "Delivery_AssignQuote.deadheadTiles":
+		if e.complexity.Delivery_AssignQuote.DeadheadTiles == nil {
+			break
+		}
+
+		return e.complexity.Delivery_AssignQuote.DeadheadTiles(childComplexity), true
+
+	case "Delivery_AssignQuote.deadlineTick":
+		if e.complexity.Delivery_AssignQuote.DeadlineTick == nil {
+			break
+		}
+
+		return e.complexity.Delivery_AssignQuote.DeadlineTick(childComplexity), true
+
+	case "Delivery_AssignQuote.energy":
+		if e.complexity.Delivery_AssignQuote.Energy == nil {
+			break
+		}
+
+		return e.complexity.Delivery_AssignQuote.Energy(childComplexity), true
+
+	case "Delivery_AssignQuote.energyCost":
+		if e.complexity.Delivery_AssignQuote.EnergyCost == nil {
+			break
+		}
+
+		return e.complexity.Delivery_AssignQuote.EnergyCost(childComplexity), true
+
+	case "Delivery_AssignQuote.energyUnitPrice":
+		if e.complexity.Delivery_AssignQuote.EnergyUnitPrice == nil {
+			break
+		}
+
+		return e.complexity.Delivery_AssignQuote.EnergyUnitPrice(childComplexity), true
+
+	case "Delivery_AssignQuote.margin":
+		if e.complexity.Delivery_AssignQuote.Margin == nil {
+			break
+		}
+
+		return e.complexity.Delivery_AssignQuote.Margin(childComplexity), true
+
+	case "Delivery_AssignQuote.pay":
+		if e.complexity.Delivery_AssignQuote.Pay == nil {
+			break
+		}
+
+		return e.complexity.Delivery_AssignQuote.Pay(childComplexity), true
+
+	case "Delivery_AssignQuote.reason":
+		if e.complexity.Delivery_AssignQuote.Reason == nil {
+			break
+		}
+
+		return e.complexity.Delivery_AssignQuote.Reason(childComplexity), true
+
+	case "Delivery_AssignQuote.routeTiles":
+		if e.complexity.Delivery_AssignQuote.RouteTiles == nil {
+			break
+		}
+
+		return e.complexity.Delivery_AssignQuote.RouteTiles(childComplexity), true
+
+	case "Delivery_AssignQuote.valid":
+		if e.complexity.Delivery_AssignQuote.Valid == nil {
+			break
+		}
+
+		return e.complexity.Delivery_AssignQuote.Valid(childComplexity), true
 
 	case "Delivery_BatchView.bonus":
 		if e.complexity.Delivery_BatchView.Bonus == nil {
@@ -1961,6 +2070,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Delivery_CarCostView.MaintenancePerDay(childComplexity), true
 
+	case "Delivery_CarCostView.name":
+		if e.complexity.Delivery_CarCostView.Name == nil {
+			break
+		}
+
+		return e.complexity.Delivery_CarCostView.Name(childComplexity), true
+
 	case "Delivery_CarCostView.odometer":
 		if e.complexity.Delivery_CarCostView.Odometer == nil {
 			break
@@ -2059,6 +2175,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Delivery_CarView.Cargo(childComplexity), true
 
+	case "Delivery_CarView.cargoOrders":
+		if e.complexity.Delivery_CarView.CargoOrders == nil {
+			break
+		}
+
+		return e.complexity.Delivery_CarView.CargoOrders(childComplexity), true
+
 	case "Delivery_CarView.chargeDue":
 		if e.complexity.Delivery_CarView.ChargeDue == nil {
 			break
@@ -2149,6 +2272,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Delivery_CarView.State(childComplexity), true
+
+	case "Delivery_CarView.stepCost":
+		if e.complexity.Delivery_CarView.StepCost == nil {
+			break
+		}
+
+		return e.complexity.Delivery_CarView.StepCost(childComplexity), true
 
 	case "Delivery_CarView.stops":
 		if e.complexity.Delivery_CarView.Stops == nil {
@@ -2310,6 +2440,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Delivery_ChargingView.ChargerRate(childComplexity), true
+
+	case "Delivery_ChargingView.depotPricePerTick":
+		if e.complexity.Delivery_ChargingView.DepotPricePerTick == nil {
+			break
+		}
+
+		return e.complexity.Delivery_ChargingView.DepotPricePerTick(childComplexity), true
 
 	case "Delivery_ChargingView.depotRate":
 		if e.complexity.Delivery_ChargingView.DepotRate == nil {
@@ -2500,76 +2637,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Delivery_CityView.Width(childComplexity), true
 
-	case "Delivery_ClosureView.endTick":
-		if e.complexity.Delivery_ClosureView.EndTick == nil {
-			break
-		}
-
-		return e.complexity.Delivery_ClosureView.EndTick(childComplexity), true
-
-	case "Delivery_ClosureView.id":
-		if e.complexity.Delivery_ClosureView.ID == nil {
-			break
-		}
-
-		return e.complexity.Delivery_ClosureView.ID(childComplexity), true
-
-	case "Delivery_ClosureView.maxX":
-		if e.complexity.Delivery_ClosureView.MaxX == nil {
-			break
-		}
-
-		return e.complexity.Delivery_ClosureView.MaxX(childComplexity), true
-
-	case "Delivery_ClosureView.maxY":
-		if e.complexity.Delivery_ClosureView.MaxY == nil {
-			break
-		}
-
-		return e.complexity.Delivery_ClosureView.MaxY(childComplexity), true
-
-	case "Delivery_ClosureView.minX":
-		if e.complexity.Delivery_ClosureView.MinX == nil {
-			break
-		}
-
-		return e.complexity.Delivery_ClosureView.MinX(childComplexity), true
-
-	case "Delivery_ClosureView.minY":
-		if e.complexity.Delivery_ClosureView.MinY == nil {
-			break
-		}
-
-		return e.complexity.Delivery_ClosureView.MinY(childComplexity), true
-
-	case "Delivery_ClosureView.reason":
-		if e.complexity.Delivery_ClosureView.Reason == nil {
-			break
-		}
-
-		return e.complexity.Delivery_ClosureView.Reason(childComplexity), true
-
-	case "Delivery_ClosureView.startTick":
-		if e.complexity.Delivery_ClosureView.StartTick == nil {
-			break
-		}
-
-		return e.complexity.Delivery_ClosureView.StartTick(childComplexity), true
-
-	case "Delivery_ClosureView.ticksLeft":
-		if e.complexity.Delivery_ClosureView.TicksLeft == nil {
-			break
-		}
-
-		return e.complexity.Delivery_ClosureView.TicksLeft(childComplexity), true
-
-	case "Delivery_ClosureView.tiles":
-		if e.complexity.Delivery_ClosureView.Tiles == nil {
-			break
-		}
-
-		return e.complexity.Delivery_ClosureView.Tiles(childComplexity), true
-
 	case "Delivery_Contract.acceptedTick":
 		if e.complexity.Delivery_Contract.AcceptedTick == nil {
 			break
@@ -2625,6 +2692,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Delivery_Contract.Kind(childComplexity), true
+
+	case "Delivery_Contract.kitchen":
+		if e.complexity.Delivery_Contract.Kitchen == nil {
+			break
+		}
+
+		return e.complexity.Delivery_Contract.Kitchen(childComplexity), true
 
 	case "Delivery_Contract.kitchenID":
 		if e.complexity.Delivery_Contract.KitchenID == nil {
@@ -2752,6 +2826,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Delivery_ContractOffer.Kind(childComplexity), true
 
+	case "Delivery_ContractOffer.kitchen":
+		if e.complexity.Delivery_ContractOffer.Kitchen == nil {
+			break
+		}
+
+		return e.complexity.Delivery_ContractOffer.Kitchen(childComplexity), true
+
 	case "Delivery_ContractOffer.kitchenID":
 		if e.complexity.Delivery_ContractOffer.KitchenID == nil {
 			break
@@ -2822,90 +2903,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Delivery_CreateSessionResult.Session(childComplexity), true
 
-	case "Delivery_DispatchRule.assignedThisMonth":
-		if e.complexity.Delivery_DispatchRule.AssignedThisMonth == nil {
-			break
-		}
-
-		return e.complexity.Delivery_DispatchRule.AssignedThisMonth(childComplexity), true
-
-	case "Delivery_DispatchRule.autoDecline":
-		if e.complexity.Delivery_DispatchRule.AutoDecline == nil {
-			break
-		}
-
-		return e.complexity.Delivery_DispatchRule.AutoDecline(childComplexity), true
-
-	case "Delivery_DispatchRule.classes":
-		if e.complexity.Delivery_DispatchRule.Classes == nil {
-			break
-		}
-
-		return e.complexity.Delivery_DispatchRule.Classes(childComplexity), true
-
-	case "Delivery_DispatchRule.declinedThisMonth":
-		if e.complexity.Delivery_DispatchRule.DeclinedThisMonth == nil {
-			break
-		}
-
-		return e.complexity.Delivery_DispatchRule.DeclinedThisMonth(childComplexity), true
-
-	case "Delivery_DispatchRule.districts":
-		if e.complexity.Delivery_DispatchRule.Districts == nil {
-			break
-		}
-
-		return e.complexity.Delivery_DispatchRule.Districts(childComplexity), true
-
-	case "Delivery_DispatchRule.enabled":
-		if e.complexity.Delivery_DispatchRule.Enabled == nil {
-			break
-		}
-
-		return e.complexity.Delivery_DispatchRule.Enabled(childComplexity), true
-
-	case "Delivery_DispatchRule.id":
-		if e.complexity.Delivery_DispatchRule.ID == nil {
-			break
-		}
-
-		return e.complexity.Delivery_DispatchRule.ID(childComplexity), true
-
-	case "Delivery_DispatchRule.kinds":
-		if e.complexity.Delivery_DispatchRule.Kinds == nil {
-			break
-		}
-
-		return e.complexity.Delivery_DispatchRule.Kinds(childComplexity), true
-
-	case "Delivery_DispatchRule.maxBoxes":
-		if e.complexity.Delivery_DispatchRule.MaxBoxes == nil {
-			break
-		}
-
-		return e.complexity.Delivery_DispatchRule.MaxBoxes(childComplexity), true
-
-	case "Delivery_DispatchRule.minPay":
-		if e.complexity.Delivery_DispatchRule.MinPay == nil {
-			break
-		}
-
-		return e.complexity.Delivery_DispatchRule.MinPay(childComplexity), true
-
-	case "Delivery_DispatchRule.pick":
-		if e.complexity.Delivery_DispatchRule.Pick == nil {
-			break
-		}
-
-		return e.complexity.Delivery_DispatchRule.Pick(childComplexity), true
-
-	case "Delivery_DispatchRule.priority":
-		if e.complexity.Delivery_DispatchRule.Priority == nil {
-			break
-		}
-
-		return e.complexity.Delivery_DispatchRule.Priority(childComplexity), true
-
 	case "Delivery_Disruption.announceTick":
 		if e.complexity.Delivery_Disruption.AnnounceTick == nil {
 			break
@@ -2940,6 +2937,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Delivery_Disruption.Kind(childComplexity), true
+
+	case "Delivery_Disruption.kitchen":
+		if e.complexity.Delivery_Disruption.Kitchen == nil {
+			break
+		}
+
+		return e.complexity.Delivery_Disruption.Kitchen(childComplexity), true
 
 	case "Delivery_Disruption.kitchenID":
 		if e.complexity.Delivery_Disruption.KitchenID == nil {
@@ -3137,19 +3141,40 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Delivery_EventView.Y(childComplexity), true
 
+	case "Delivery_FleetSeries.carClass":
+		if e.complexity.Delivery_FleetSeries.CarClass == nil {
+			break
+		}
+
+		return e.complexity.Delivery_FleetSeries.CarClass(childComplexity), true
+
+	case "Delivery_FleetSeries.cityId":
+		if e.complexity.Delivery_FleetSeries.CityID == nil {
+			break
+		}
+
+		return e.complexity.Delivery_FleetSeries.CityID(childComplexity), true
+
+	case "Delivery_FleetSeries.points":
+		if e.complexity.Delivery_FleetSeries.Points == nil {
+			break
+		}
+
+		return e.complexity.Delivery_FleetSeries.Points(childComplexity), true
+
+	case "Delivery_FleetSeries.sessionId":
+		if e.complexity.Delivery_FleetSeries.SessionID == nil {
+			break
+		}
+
+		return e.complexity.Delivery_FleetSeries.SessionID(childComplexity), true
+
 	case "Delivery_Health.status":
 		if e.complexity.Delivery_Health.Status == nil {
 			break
 		}
 
 		return e.complexity.Delivery_Health.Status(childComplexity), true
-
-	case "Delivery_InfrastructureLimits.chargers":
-		if e.complexity.Delivery_InfrastructureLimits.Chargers == nil {
-			break
-		}
-
-		return e.complexity.Delivery_InfrastructureLimits.Chargers(childComplexity), true
 
 	case "Delivery_InfrastructureLimits.hubLevels":
 		if e.complexity.Delivery_InfrastructureLimits.HubLevels == nil {
@@ -3453,6 +3478,41 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Delivery_LedgerView.Tows(childComplexity), true
 
+	case "Delivery_LicenseOffer.license":
+		if e.complexity.Delivery_LicenseOffer.License == nil {
+			break
+		}
+
+		return e.complexity.Delivery_LicenseOffer.License(childComplexity), true
+
+	case "Delivery_LicenseOffer.owned":
+		if e.complexity.Delivery_LicenseOffer.Owned == nil {
+			break
+		}
+
+		return e.complexity.Delivery_LicenseOffer.Owned(childComplexity), true
+
+	case "Delivery_LicenseOffer.perDay":
+		if e.complexity.Delivery_LicenseOffer.PerDay == nil {
+			break
+		}
+
+		return e.complexity.Delivery_LicenseOffer.PerDay(childComplexity), true
+
+	case "Delivery_LicenseOffer.price":
+		if e.complexity.Delivery_LicenseOffer.Price == nil {
+			break
+		}
+
+		return e.complexity.Delivery_LicenseOffer.Price(childComplexity), true
+
+	case "Delivery_LicenseOffer.requires":
+		if e.complexity.Delivery_LicenseOffer.Requires == nil {
+			break
+		}
+
+		return e.complexity.Delivery_LicenseOffer.Requires(childComplexity), true
+
 	case "Delivery_ModifierView.description":
 		if e.complexity.Delivery_ModifierView.Description == nil {
 			break
@@ -3565,6 +3625,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Delivery_OrderView.BatchID(childComplexity), true
 
+	case "Delivery_OrderView.car":
+		if e.complexity.Delivery_OrderView.Car == nil {
+			break
+		}
+
+		return e.complexity.Delivery_OrderView.Car(childComplexity), true
+
 	case "Delivery_OrderView.createdTick":
 		if e.complexity.Delivery_OrderView.CreatedTick == nil {
 			break
@@ -3572,19 +3639,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Delivery_OrderView.CreatedTick(childComplexity), true
 
-	case "Delivery_OrderView.customerId":
-		if e.complexity.Delivery_OrderView.CustomerID == nil {
+	case "Delivery_OrderView.customer":
+		if e.complexity.Delivery_OrderView.Customer == nil {
 			break
 		}
 
-		return e.complexity.Delivery_OrderView.CustomerID(childComplexity), true
-
-	case "Delivery_OrderView.customerName":
-		if e.complexity.Delivery_OrderView.CustomerName == nil {
-			break
-		}
-
-		return e.complexity.Delivery_OrderView.CustomerName(childComplexity), true
+		return e.complexity.Delivery_OrderView.Customer(childComplexity), true
 
 	case "Delivery_OrderView.deadlineTick":
 		if e.complexity.Delivery_OrderView.DeadlineTick == nil {
@@ -3635,19 +3695,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Delivery_OrderView.Kind(childComplexity), true
 
-	case "Delivery_OrderView.kitchenId":
-		if e.complexity.Delivery_OrderView.KitchenID == nil {
+	case "Delivery_OrderView.kitchen":
+		if e.complexity.Delivery_OrderView.Kitchen == nil {
 			break
 		}
 
-		return e.complexity.Delivery_OrderView.KitchenID(childComplexity), true
-
-	case "Delivery_OrderView.kitchenName":
-		if e.complexity.Delivery_OrderView.KitchenName == nil {
-			break
-		}
-
-		return e.complexity.Delivery_OrderView.KitchenName(childComplexity), true
+		return e.complexity.Delivery_OrderView.Kitchen(childComplexity), true
 
 	case "Delivery_OrderView.late":
 		if e.complexity.Delivery_OrderView.Late == nil {
@@ -3747,6 +3800,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Delivery_PointView.ChurnedUntil(childComplexity), true
 
+	case "Delivery_PointView.district":
+		if e.complexity.Delivery_PointView.District == nil {
+			break
+		}
+
+		return e.complexity.Delivery_PointView.District(childComplexity), true
+
 	case "Delivery_PointView.id":
 		if e.complexity.Delivery_PointView.ID == nil {
 			break
@@ -3809,6 +3869,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Delivery_Position.Y(childComplexity), true
+
+	case "Delivery_Query.assignQuote":
+		if e.complexity.Delivery_Query.AssignQuote == nil {
+			break
+		}
+
+		args, err := ec.field_Delivery_Query_assignQuote_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Delivery_Query.AssignQuote(childComplexity, args["id"].(string), args["orderId"].(string), args["carId"].(string)), true
 
 	case "Delivery_Query.buildQuote":
 		if e.complexity.Delivery_Query.BuildQuote == nil {
@@ -3889,6 +3961,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Delivery_Query.Events(childComplexity, args["id"].(string), args["sinceTick"].(int), args["limit"].(*int)), true
 
+	case "Delivery_Query.fleetHistory":
+		if e.complexity.Delivery_Query.FleetHistory == nil {
+			break
+		}
+
+		args, err := ec.field_Delivery_Query_fleetHistory_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Delivery_Query.FleetHistory(childComplexity, args["ids"].([]string), args["cityId"].(*string), args["fromTick"].(*int), args["toTick"].(*int), args["maxPoints"].(*int)), true
+
 	case "Delivery_Query.health":
 		if e.complexity.Delivery_Query.Health == nil {
 			break
@@ -3906,7 +3990,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.complexity.Delivery_Query.Leaderboard(childComplexity, args["cityId"].(string), args["mode"].(*model.Mode), args["seed"].(*int), args["finishedOnly"].(*bool), args["limit"].(*int)), true
+		return e.complexity.Delivery_Query.Leaderboard(childComplexity, args["cityId"].(string), args["mode"].(*model.Mode), args["seed"].(*string), args["finishedOnly"].(*bool), args["limit"].(*int)), true
 
 	case "Delivery_Query.metricHistory":
 		if e.complexity.Delivery_Query.MetricHistory == nil {
@@ -3981,6 +4065,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Delivery_SessionClaimResult.Status(childComplexity), true
+
+	case "Delivery_SessionSummary.carCount":
+		if e.complexity.Delivery_SessionSummary.CarCount == nil {
+			break
+		}
+
+		return e.complexity.Delivery_SessionSummary.CarCount(childComplexity), true
 
 	case "Delivery_SessionSummary.createdAt":
 		if e.complexity.Delivery_SessionSummary.CreatedAt == nil {
@@ -4086,6 +4177,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Delivery_SessionSummary.Tick(childComplexity), true
+
+	case "Delivery_SessionSummary.tier":
+		if e.complexity.Delivery_SessionSummary.Tier == nil {
+			break
+		}
+
+		return e.complexity.Delivery_SessionSummary.Tier(childComplexity), true
 
 	case "Delivery_Snapshot.activeContracts":
 		if e.complexity.Delivery_Snapshot.ActiveContracts == nil {
@@ -4239,7 +4337,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			break
 		}
 
-		return e.complexity.Delivery_Snapshot.Events(childComplexity), true
+		args, err := ec.field_Delivery_Snapshot_events_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Delivery_Snapshot.Events(childComplexity, args["sinceTick"].(*int), args["limit"].(*int)), true
 
 	case "Delivery_Snapshot.finalScore":
 		if e.complexity.Delivery_Snapshot.FinalScore == nil {
@@ -4282,6 +4385,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Delivery_Snapshot.Ledger(childComplexity), true
+
+	case "Delivery_Snapshot.licenseOffers":
+		if e.complexity.Delivery_Snapshot.LicenseOffers == nil {
+			break
+		}
+
+		return e.complexity.Delivery_Snapshot.LicenseOffers(childComplexity), true
 
 	case "Delivery_Snapshot.licenses":
 		if e.complexity.Delivery_Snapshot.Licenses == nil {
@@ -4337,13 +4447,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Delivery_Snapshot.Pressure(childComplexity), true
 
-	case "Delivery_Snapshot.rules":
-		if e.complexity.Delivery_Snapshot.Rules == nil {
-			break
-		}
-
-		return e.complexity.Delivery_Snapshot.Rules(childComplexity), true
-
 	case "Delivery_Snapshot.runOver":
 		if e.complexity.Delivery_Snapshot.RunOver == nil {
 			break
@@ -4364,6 +4467,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Delivery_Snapshot.Seed(childComplexity), true
+
+	case "Delivery_Snapshot.seq":
+		if e.complexity.Delivery_Snapshot.Seq == nil {
+			break
+		}
+
+		return e.complexity.Delivery_Snapshot.Seq(childComplexity), true
 
 	case "Delivery_Snapshot.speed":
 		if e.complexity.Delivery_Snapshot.Speed == nil {
@@ -4806,13 +4916,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Delivery_TierView.AppliedTick(childComplexity), true
 
-	case "Delivery_TierView.councilDueTick":
-		if e.complexity.Delivery_TierView.CouncilDueTick == nil {
-			break
-		}
-
-		return e.complexity.Delivery_TierView.CouncilDueTick(childComplexity), true
-
 	case "Delivery_TierView.description":
 		if e.complexity.Delivery_TierView.Description == nil {
 			break
@@ -4827,13 +4930,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Delivery_TierView.Eligible(childComplexity), true
 
-	case "Delivery_TierView.forced":
-		if e.complexity.Delivery_TierView.Forced == nil {
-			break
-		}
-
-		return e.complexity.Delivery_TierView.Forced(childComplexity), true
-
 	case "Delivery_TierView.id":
 		if e.complexity.Delivery_TierView.ID == nil {
 			break
@@ -4847,13 +4943,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Delivery_TierView.Index(childComplexity), true
-
-	case "Delivery_TierView.licensePrice":
-		if e.complexity.Delivery_TierView.LicensePrice == nil {
-			break
-		}
-
-		return e.complexity.Delivery_TierView.LicensePrice(childComplexity), true
 
 	case "Delivery_TierView.title":
 		if e.complexity.Delivery_TierView.Title == nil {
@@ -7394,18 +7483,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Mutation.DeliveryBuyLicense(childComplexity, args["id"].(string), args["license"].(model.License), args["ownerToken"].(*string)), true
 
-	case "Mutation.deliveryBuyTier":
-		if e.complexity.Mutation.DeliveryBuyTier == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_deliveryBuyTier_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.complexity.Mutation.DeliveryBuyTier(childComplexity, args["id"].(string), args["ownerToken"].(*string)), true
-
 	case "Mutation.deliveryCancelDrive":
 		if e.complexity.Mutation.DeliveryCancelDrive == nil {
 			break
@@ -7464,7 +7541,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.complexity.Mutation.DeliveryCreateSession(childComplexity, args["id"].(*string), args["seed"].(*int), args["cityId"].(*string), args["mode"].(*model.Mode), args["displayName"].(*string)), true
+		return e.complexity.Mutation.DeliveryCreateSession(childComplexity, args["id"].(*string), args["seed"].(*string), args["cityId"].(*string), args["mode"].(*model.Mode), args["displayName"].(*string)), true
 
 	case "Mutation.deliveryDeclineOrder":
 		if e.complexity.Mutation.DeliveryDeclineOrder == nil {
@@ -7489,18 +7566,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Mutation.DeliveryDeleteCity(childComplexity, args["id"].(string)), true
-
-	case "Mutation.deliveryDeleteRule":
-		if e.complexity.Mutation.DeliveryDeleteRule == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_deliveryDeleteRule_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.complexity.Mutation.DeliveryDeleteRule(childComplexity, args["id"].(string), args["ruleId"].(string), args["ownerToken"].(*string)), true
 
 	case "Mutation.deliveryDeleteSession":
 		if e.complexity.Mutation.DeliveryDeleteSession == nil {
@@ -7548,7 +7613,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.complexity.Mutation.DeliveryMoveCar(childComplexity, args["id"].(string), args["carId"].(string), args["direction"].(model.Direction), args["ownerToken"].(*string)), true
+		return e.complexity.Mutation.DeliveryMoveCar(childComplexity, args["id"].(string), args["carId"].(string), args["directions"].([]model.Direction), args["ownerToken"].(*string)), true
 
 	case "Mutation.deliveryPublishCity":
 		if e.complexity.Mutation.DeliveryPublishCity == nil {
@@ -7573,18 +7638,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Mutation.DeliveryRenameSession(childComplexity, args["id"].(string), args["displayName"].(string), args["ownerToken"].(*string)), true
-
-	case "Mutation.deliveryReorderRules":
-		if e.complexity.Mutation.DeliveryReorderRules == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_deliveryReorderRules_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.complexity.Mutation.DeliveryReorderRules(childComplexity, args["id"].(string), args["ids"].([]string), args["ownerToken"].(*string)), true
 
 	case "Mutation.deliveryRetire":
 		if e.complexity.Mutation.DeliveryRetire == nil {
@@ -7693,18 +7746,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Mutation.DeliveryUpdateCity(childComplexity, args["id"].(string), args["config"].(string)), true
-
-	case "Mutation.deliveryUpsertRule":
-		if e.complexity.Mutation.DeliveryUpsertRule == nil {
-			break
-		}
-
-		args, err := ec.field_Mutation_deliveryUpsertRule_args(ctx, rawArgs)
-		if err != nil {
-			return 0, false
-		}
-
-		return e.complexity.Mutation.DeliveryUpsertRule(childComplexity, args["id"].(string), args["rule"].(model.RuleInput), args["ownerToken"].(*string)), true
 
 	case "Mutation.deliveryValidateCity":
 		if e.complexity.Mutation.DeliveryValidateCity == nil {
@@ -8817,6 +8858,34 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Tesla_Position.Y(childComplexity), true
 
+	case "Tesla_ProgressPoint.move":
+		if e.complexity.Tesla_ProgressPoint.Move == nil {
+			break
+		}
+
+		return e.complexity.Tesla_ProgressPoint.Move(childComplexity), true
+
+	case "Tesla_ProgressPoint.value":
+		if e.complexity.Tesla_ProgressPoint.Value == nil {
+			break
+		}
+
+		return e.complexity.Tesla_ProgressPoint.Value(childComplexity), true
+
+	case "Tesla_ProgressSeries.points":
+		if e.complexity.Tesla_ProgressSeries.Points == nil {
+			break
+		}
+
+		return e.complexity.Tesla_ProgressSeries.Points(childComplexity), true
+
+	case "Tesla_ProgressSeries.sessionId":
+		if e.complexity.Tesla_ProgressSeries.SessionID == nil {
+			break
+		}
+
+		return e.complexity.Tesla_ProgressSeries.SessionID(childComplexity), true
+
 	case "Tesla_Query.gameState":
 		if e.complexity.Tesla_Query.GameState == nil {
 			break
@@ -8859,6 +8928,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Tesla_Query.Maps(childComplexity), true
+
+	case "Tesla_Query.progressHistory":
+		if e.complexity.Tesla_Query.ProgressHistory == nil {
+			break
+		}
+
+		args, err := ec.field_Tesla_Query_progressHistory_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Tesla_Query.ProgressHistory(childComplexity, args["metric"].(model5.ProgressMetric), args["ids"].([]string), args["fromMove"].(*int), args["toMove"].(*int), args["maxPoints"].(*int)), true
 
 	case "Tesla_Query.session":
 		if e.complexity.Tesla_Query.Session == nil {
@@ -9149,7 +9230,6 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 	opCtx := graphql.GetOperationContext(ctx)
 	ec := executionContext{opCtx, e, 0, 0, make(chan graphql.DeferredResult)}
 	inputUnmarshalMap := graphql.BuildUnmarshalerMap(
-		ec.unmarshalInputDelivery_RuleInput,
 		ec.unmarshalInputDelivery_SessionClaimInput,
 		ec.unmarshalInputGlobal_AccountInput,
 		ec.unmarshalInputMazes_MapInput,
@@ -9471,13 +9551,41 @@ A purchased automation licence, separate from the city's tier licences.
 """
 enum Delivery_License {
 	"""
-	Closure-aware route planning and automatic driving of assigned work.
+	Closure-aware route planning for one explicit destination (deliveryDriveTo).
 	"""
 	ROUTE_PLANNER
 	"""
-	Automatic order assignment through dispatcher rules.
+	Automatic driving of assigned pickups, deliveries and charging (auto-run).
+	Sold separately from, and independent of, the route planner.
 	"""
-	DISPATCHER
+	AUTOPILOT
+}
+"""
+One automation licence this city sells: its terms and whether it is owned.
+"""
+type Delivery_LicenseOffer {
+	"""
+	Capability being sold. Pass it to deliveryBuyLicense.
+	"""
+	license: Delivery_License!
+	"""
+	Dollars deliveryBuyLicense charges today for it.
+	"""
+	price: Int!
+	"""
+	Dollars billed each billing day while it is owned, before the pressure
+	cost multiplier. The total charged is economy.automationPerDay.
+	"""
+	perDay: Int!
+	"""
+	True once this session owns it; deliveryBuyLicense then fails with CONFLICT.
+	"""
+	owned: Boolean!
+	"""
+	Licence that must be bought first, or null when there is no prerequisite.
+	AUTOPILOT requires ROUTE_PLANNER.
+	"""
+	requires: Delivery_License
 }
 """
 Order rule family. Kind selection and sizes are city-configured pressure curves.
@@ -9556,7 +9664,8 @@ type Delivery_LeaderboardRow {
 	"""
 	accountName: String
 	"""
-	Original uint64 seed as an exact unsigned decimal string.
+	Seed label the run was created with, exactly as supplied — see
+	` + "`" + `deliveryCreateSession(seed:)` + "`" + `. Pass it back to re-read this board.
 	"""
 	seed: String!
 	"""
@@ -9619,6 +9728,14 @@ type Delivery_SessionSummary {
 	On-time deliveries completed.
 	"""
 	deliveries: Int!
+	"""
+	Index of the last applied tier: the same number ` + "`" + `session.tier` + "`" + ` reports.
+	"""
+	tier: Int!
+	"""
+	Vehicles in the fleet, the number players compare when picking a save.
+	"""
+	carCount: Int!
 	"""
 	The run mode this session was created with.
 	"""
@@ -9712,127 +9829,65 @@ type Delivery_SessionClaimResult {
 	status: Delivery_ClaimStatus!
 }
 """
-Deterministic vehicle selection among eligible automatic cars.
-"""
-enum Delivery_DispatchPick {
-	"""
-	Shortest current route to the pickup; ties use car ID.
-	"""
-	NEAREST
-	"""
-	Fewest carried and reserved boxes; ties use car ID.
-	"""
-	LEAST_LOADED
-	"""
-	Most current battery units; ties use car ID.
-	"""
-	MOST_BATTERY
-}
-"""
-Create or replace a dispatcher policy. Empty filters match everything.
-"""
-input Delivery_RuleInput {
-	"""
-	Existing rule ID to edit; omit to create a new rule.
-	"""
-	id: ID
-	"""
-	Non-negative evaluation priority; lower comes first, then rule ID.
-	"""
-	priority: Int!
-	"""
-	Whether this rule participates in dispatch.
-	"""
-	enabled: Boolean!
-	"""
-	Allowed kinds; empty means every kind.
-	"""
-	kinds: [Delivery_OrderKind!]!
-	"""
-	Allowed customer districts; empty means every district.
-	"""
-	districts: [String!]!
-	"""
-	Maximum order boxes; zero means unlimited.
-	"""
-	maxBoxes: Int!
-	"""
-	Minimum full on-time payment in dollars.
-	"""
-	minPay: Int!
-	"""
-	Allowed vehicle class names; empty means every class.
-	"""
-	classes: [String!]!
-	"""
-	Vehicle selection policy.
-	"""
-	pick: Delivery_DispatchPick!
-	"""
-	Decline only when no allowed automatic car can feasibly serve the job.
-	"""
-	autoDecline: Boolean!
-}
-"""
-Saved dispatcher policy with counters for the current world month.
-"""
-type Delivery_DispatchRule {
-	"""
-	Stable generated rule ID.
-	"""
-	id: ID!
-	"""
-	Evaluation priority; lower comes first, then rule ID.
-	"""
-	priority: Int!
-	"""
-	Whether this rule participates in dispatch.
-	"""
-	enabled: Boolean!
-	"""
-	Allowed kinds; empty means every kind.
-	"""
-	kinds: [Delivery_OrderKind!]!
-	"""
-	Allowed districts; empty means every district.
-	"""
-	districts: [String!]!
-	"""
-	Maximum boxes; zero means unlimited.
-	"""
-	maxBoxes: Int!
-	"""
-	Minimum full on-time payment in dollars.
-	"""
-	minPay: Int!
-	"""
-	Allowed vehicle classes; empty means every class.
-	"""
-	classes: [String!]!
-	"""
-	Vehicle selection policy.
-	"""
-	pick: Delivery_DispatchPick!
-	"""
-	Whether infeasible matching work is declined.
-	"""
-	autoDecline: Boolean!
-	"""
-	Successful assignments by this rule in the current month.
-	"""
-	assignedThisMonth: Int!
-	"""
-	Successful declines by this rule in the current month.
-	"""
-	declinedThisMonth: Int!
-}
-"""
 The full client view of a session at one tick.
 """
 type Delivery_BuildQuote {
 	price: Int!
 	valid: Boolean!
 	reason: String!
+}
+"""
+What assigning one order to one car would earn and burn, without changing the game.
+Energy is the battery both legs (car to kitchen, kitchen to customer) burn for the car's
+class, priced at energyUnitPrice: the cheapest unit price any working depot or charger
+charges, because battery already in the car still has to be bought back.
+"""
+type Delivery_AssignQuote {
+	"""
+	Whether assignOrder would accept it and this car's class can drive both legs.
+	"""
+	valid: Boolean!
+	"""
+	Why not, when valid is false; empty otherwise.
+	"""
+	reason: String!
+	"""
+	On-time settlement at the current district rate and kitchen contract, before tips.
+	A batch member is quoted alone.
+	"""
+	pay: Int!
+	"""
+	Tiles from the car to the kitchen.
+	"""
+	deadheadTiles: Int!
+	"""
+	Tiles from the kitchen to the customer.
+	"""
+	routeTiles: Int!
+	"""
+	Battery units both legs burn for this car's class (step cost, ground, storms).
+	"""
+	energy: Int!
+	"""
+	Cheapest dollars per battery unit at a working depot or charger.
+	"""
+	energyUnitPrice: Float!
+	"""
+	ceil(energy × energyUnitPrice).
+	"""
+	energyCost: Int!
+	"""
+	pay − energyCost. Wages and maintenance are billed daily and are not included.
+	"""
+	margin: Int!
+	"""
+	The car's battery after both legs if it does not charge; negative means it must.
+	"""
+	batteryAfter: Int!
+	"""
+	The deadline this assignment would set (the first assignment re-quotes it).
+	"""
+	deadlineTick: Int!
 }
 type Delivery_Position {
 	x: Int!
@@ -9864,6 +9919,12 @@ type Delivery_Disruption {
 	tiles: [Delivery_Position!]!
 	district: String!
 	kitchenID: String!
+	"""
+	The struck kitchen as an object: label it with ` + "`" + `kitchen.name` + "`" + ` instead of
+	printing the id, and read ` + "`" + `kitchen.x` + "`" + `/` + "`" + `kitchen.y` + "`" + ` to draw the strike on the
+	map. Null for every kind that does not target a kitchen.
+	"""
+	kitchen: Delivery_PointView
 }
 type Delivery_ContractOffer {
 	id: String!
@@ -9874,6 +9935,11 @@ type Delivery_ContractOffer {
 	offerUntilTick: Int!
 	district: String!
 	kitchenID: String!
+	"""
+	The exclusive kitchen this offer names, or null. Label a
+	` + "`" + `kitchen_exclusive` + "`" + ` offer with ` + "`" + `kitchen.name` + "`" + ` rather than its id.
+	"""
+	kitchen: Delivery_PointView
 	target: Int!
 	minOnTimeRate: Float!
 	bonus: Int!
@@ -9889,6 +9955,10 @@ type Delivery_Contract {
 	offerUntilTick: Int!
 	district: String!
 	kitchenID: String!
+	"""
+	The exclusive kitchen this contract names, or null.
+	"""
+	kitchen: Delivery_PointView
 	target: Int!
 	minOnTimeRate: Float!
 	bonus: Int!
@@ -9918,7 +9988,6 @@ type Delivery_InfrastructurePrices {
 	chargingHub: Int!
 }
 type Delivery_InfrastructureLimits {
-	chargers: Int!
 	hubLevels: Int!
 }
 type Delivery_Snapshot {
@@ -9943,7 +10012,9 @@ type Delivery_Snapshot {
 	"""
 	displayName: String!
 	"""
-	Exact unsigned 64-bit world seed as a decimal string.
+	Seed label this session was created with, returned verbatim so the run can
+	be replayed with ` + "`" + `deliveryCreateSession(seed:)` + "`" + `. Numeric for a numeric seed;
+	any text otherwise. Always non-empty.
 	"""
 	seed: String!
 	"""
@@ -9954,6 +10025,16 @@ type Delivery_Snapshot {
 	World tick, monotonically increasing.
 	"""
 	tick: Int!
+	"""
+	State-change counter, independent of ` + "`" + `tick` + "`" + `. It increments on every change to
+	the session, including the ones that leave the clock alone — a queued move, a
+	purchase, a rename — so several distinct snapshots can share one tick. A
+	client keeps the highest ` + "`" + `seq` + "`" + ` it has rendered and drops any frame with
+	` + "`" + `seq <= last seen` + "`" + `: that orders same-tick frames on one stream and rejects a
+	stale frame after a reconnect. It is persisted, so reloading a save with
+	` + "`" + `evictSession` + "`" + ` continues the numbering instead of restarting it.
+	"""
+	seq: Int!
 	"""
 	Clock multiplier: 0 paused, 1/2/4 running.
 	"""
@@ -10006,9 +10087,11 @@ type Delivery_Snapshot {
 	"""
 	licenses: [Delivery_License!]!
 	"""
-	Saved dispatcher policies in evaluation order with current-month counters.
+	Every automation licence this city sells, in purchase order (route planner
+	first), with its price, daily fee, prerequisite and owned flag. Empty when
+	the city prices no automation, so a price can be checked before spending.
 	"""
-	rules: [Delivery_DispatchRule!]!
+	licenseOffers: [Delivery_LicenseOffer!]!
 	"""
 	Wall-clock length of one tick at 1x, from the city config.
 	"""
@@ -10089,15 +10172,21 @@ type Delivery_Snapshot {
 	pressure: Float!
 	"""
 	The progression ladder in order, including the next generated tier when
-	procedural growth is enabled. The player pulls the next tier by buying its
-	licence (deliveryBuyTier); the council applies it for a fee if the player stalls.
+	procedural growth is enabled. Each tier applies itself for free the first
+	tick its requirements are met.
 	"""
 	tiers: [Delivery_TierView!]!
 	"""
 	The retained event feed, oldest first. Bounded by the city's max_events; see
 	eventCapacity and the events query for the truncation flag.
+	
+	With no arguments this is the whole retained ring, which is what a replay or
+	an audit wants. A live client should narrow it: ` + "`" + `sinceTick` + "`" + ` keeps events at
+	or after that tick (inclusive, matching the events query) and ` + "`" + `limit` + "`" + ` keeps
+	the newest N. Selecting the whole ring on every frame is what a stream
+	cannot afford — the ring never shrinks, so the payload grows with the run.
 	"""
-	events: [Delivery_EventView!]!
+	events(sinceTick: Int, limit: Int): [Delivery_EventView!]!
 	"""
 	How many events the retained feed can hold. A poller that asks for events
 	older than the oldest retained row has lost those events, and only the
@@ -10383,6 +10472,10 @@ type Delivery_ChargingView {
 	Default dollars for one full tick at a standalone charger. Zero is free.
 	"""
 	chargerPricePerTick: Int!
+	"""
+	Dollars for one full tick at a depot, billed by energy delivered. Zero is free.
+	"""
+	depotPricePerTick: Int!
 }
 """
 The outcome of validateCity: valid means the JSON parses into a city; publishable means the
@@ -10454,6 +10547,10 @@ type Delivery_CarCostView {
 	"""
 	carId: ID!
 	"""
+	Display name of that car, so a cost table does not have to join the fleet.
+	"""
+	name: String!
+	"""
 	Daily wage quote, including the parked share and pressure multiplier.
 	"""
 	wagePerDay: Int!
@@ -10521,6 +10618,13 @@ type Delivery_PointView {
 	Automatic return tick while churned; null otherwise. Reads never advance returns.
 	"""
 	churnedUntil: Int
+	"""
+	Customer's district name, or "core" outside authored rectangles. Null for
+	places that are not customers (kitchens, depots, chargers), which belong to
+	no district and must not claim "core" — the same rule that keeps kitchen
+	` + "`" + `queueLength` + "`" + ` null rather than 0.
+	"""
+	district: String
 }
 """
 One vehicle in the fleet: position, charge, hold and what it is doing.
@@ -10575,6 +10679,13 @@ type Delivery_CarView {
 	"""
 	cargo: [ID!]!
 	"""
+	The orders those ids name, resolved against the same snapshot: state, pay,
+	deadline and both endpoints. Empty on a ` + "`" + `carView` + "`" + ` window, which carries
+	` + "`" + `nearbyOrders` + "`" + ` instead of each car's cargo, so a client that needs the full
+	detail of what a car holds should read the session snapshot.
+	"""
+	cargoOrders: [Delivery_OrderView!]!
+	"""
 	Coarse status shown by the UI.
 	"""
 	state: Delivery_CarState!
@@ -10617,6 +10728,12 @@ type Delivery_CarView {
 	a car that cost nothing.
 	"""
 	resaleValue: Int!
+	"""
+	Battery spent per road step by this class, before the city's ground surcharge.
+	Read it here rather than joining ` + "`" + `carClasses` + "`" + ` by ` + "`" + `className` + "`" + `: it is a property
+	of the car, and an assignment quote needs it for every candidate.
+	"""
+	stepCost: Int!
 }
 """
 What a car is doing right now.
@@ -10631,8 +10748,8 @@ enum Delivery_CarState {
 	"""
 	CARRYING
 	"""
-	On a depot or charger with battery below full. Depot charging is free;
-	standalone chargers bill per tick.
+	On a depot or charger with battery below full. Charging bills by the energy
+	delivered at the depot or charger price (zero is free).
 	"""
 	CHARGING
 	"""
@@ -10737,21 +10854,19 @@ type Delivery_OrderView {
 	"""
 	quantity: Int!
 	"""
-	Kitchen that supplies it.
+	Pickup site: the kitchen that supplies it, with its position and menu
+	pressure. Read ` + "`" + `kitchen.x` + "`" + `/` + "`" + `kitchen.y` + "`" + ` to route; unlike ` + "`" + `city.kitchens` + "`" + ` it is
+	always populated, so an order never needs a second lookup to find where it
+	starts.
 	"""
-	kitchenId: ID!
+	kitchen: Delivery_PointView!
 	"""
-	Kitchen display name.
+	Dropoff site: the customer that placed it, with its position and
+	relationship. Read ` + "`" + `customer.x` + "`" + `/` + "`" + `customer.y` + "`" + ` to route and ` + "`" + `customer.name` + "`" + `
+	to label; unlike ` + "`" + `city.customers` + "`" + ` it is always populated, so an order never
+	needs a second lookup to find where it goes.
 	"""
-	kitchenName: String!
-	"""
-	Customer that placed it.
-	"""
-	customerId: ID!
-	"""
-	Customer display name.
-	"""
-	customerName: String!
+	customer: Delivery_PointView!
 	"""
 	Customer's district name, or "core" outside authored rectangles.
 	"""
@@ -10770,6 +10885,12 @@ type Delivery_OrderView {
 	The car holding or holding-to-be. Kept after DONE, so read it as history once state is terminal.
 	"""
 	assignedCar: ID
+	"""
+	The assigned car as an object: name, hold and position, without a second
+	lookup into ` + "`" + `cars` + "`" + `. Null while no car is assigned, and null once a finished
+	order's car has left the fleet — ` + "`" + `assignedCar` + "`" + ` remains the id that outlives it.
+	"""
+	car: Delivery_CarView
 	"""
 	Tick the customer raised the order.
 	"""
@@ -11515,6 +11636,29 @@ type Delivery_ValueSeries {
 	points: [Delivery_ValuePoint!]!
 }
 """
+One session's per-tick fleet census for one car class.
+"""
+type Delivery_FleetSeries {
+	"""
+	Session the series belongs to.
+	"""
+	sessionId: ID!
+	"""
+	City the session was created from.
+	"""
+	cityId: ID!
+	"""
+	Catalogue class key ("scooter", "van", …), or the empty string for the
+	whole-fleet total.
+	"""
+	carClass: String!
+	"""
+	Car count at each sampled tick, oldest first. A class that did not exist at
+	a tick has no point there rather than a zero: it was never owned.
+	"""
+	points: [Delivery_ValuePoint!]!
+}
+"""
 Operational series available from metricHistory: cumulative counters, balances,
 and per-tick order-state levels.
 """
@@ -11566,6 +11710,22 @@ enum Delivery_AnalyticsMetric {
 	"""
 	OPERATIONS_SPEND
 	"""
+	Driver wages paid alone, as a positive spend magnitude. A breakdown of
+	OPERATIONS_SPEND, which also carries maintenance, rent, automation,
+	interest and legacy upkeep.
+	"""
+	WAGE_SPEND
+	"""
+	Vehicle maintenance paid alone, as a positive spend magnitude. A breakdown
+	of OPERATIONS_SPEND.
+	"""
+	MAINTENANCE_SPEND
+	"""
+	Property rent paid alone, as a positive spend magnitude. A breakdown of
+	OPERATIONS_SPEND.
+	"""
+	RENT_SPEND
+	"""
 	Charging fees paid, as a positive spend magnitude.
 	"""
 	CHARGING_SPEND
@@ -11616,10 +11776,6 @@ type Delivery_TierView {
 	"""
 	description: String!
 	"""
-	Dollars deliveryBuyTier charges.
-	"""
-	licensePrice: Int!
-	"""
 	True once the tier has applied.
 	"""
 	applied: Boolean!
@@ -11628,23 +11784,15 @@ type Delivery_TierView {
 	"""
 	appliedTick: Int!
 	"""
-	True when the council applied the tier rather than the player.
-	"""
-	forced: Boolean!
-	"""
 	True when this is the next authored or procedural tier and its requirements
-	are met. Affordability is separate: include available credit when enabled.
+	are met. A tier applies itself for free on the next tick, so this is a
+	preview of what is about to happen rather than something to buy.
 	"""
 	eligible: Boolean!
 	"""
-	Plain-words reasons the tier cannot be bought yet; empty when it can.
+	Plain-words requirements still outstanding; empty when they are met.
 	"""
 	unmet: [String!]!
-	"""
-	Tick at which the council applies the tier anyway; null when its clock is
-	not running (not the next tier, not eligible, or the tier is never forced).
-	"""
-	councilDueTick: Int
 	"""
 	Mechanics the tier unlocks.
 	"""
@@ -11678,51 +11826,6 @@ type Delivery_EventView {
 	Row of the event, 0 when it has no position.
 	"""
 	y: Int!
-}
-"""
-A stretch of street closed for works.
-"""
-type Delivery_ClosureView {
-	"""
-	Closure id, used by events and the UI.
-	"""
-	id: ID!
-	"""
-	Why the street is closed, e.g. "street works".
-	"""
-	reason: String!
-	"""
-	Tick the closure begins.
-	"""
-	startTick: Int!
-	"""
-	Tick the closure ends (reopens at this tick).
-	"""
-	endTick: Int!
-	"""
-	Ticks until it reopens; negative when it has already ended.
-	"""
-	ticksLeft: Int!
-	"""
-	The closed tiles, so a client can draw them without guessing.
-	"""
-	tiles: [Delivery_PointView!]!
-	"""
-	Bounding box of the closed tiles, for camera moves.
-	"""
-	minX: Int!
-	"""
-	Top row of the closure.
-	"""
-	minY: Int!
-	"""
-	Rightmost column of the closure.
-	"""
-	maxX: Int!
-	"""
-	Bottom row of the closure.
-	"""
-	maxY: Int!
 }
 """
 Administrative operations that bypass ownership checks. This object can only be
@@ -11785,6 +11888,12 @@ Delivery reads: cities, saves, live snapshots, event deltas and money history.
 Reads are public; mutations are creator-only.
 """
 type Delivery_Query {
+	"""
+	Price assigning orderId to carId: on-time pay, the energy both legs burn and its cost,
+	the margin and the deadline it would set. Read-only; refusals are valid=false with the
+	reason, unknown ids are NOT_FOUND.
+	"""
+	assignQuote(id: ID!, orderId: ID!, carId: ID!): Delivery_AssignQuote!
 	buildQuote(id: ID!, kind: Delivery_BuildKind!, x: Int!, y: Int!): Delivery_BuildQuote!
 	"""
 	Liveness probe.
@@ -11857,9 +11966,10 @@ type Delivery_Query {
 		mode: Delivery_Mode = STANDARD
 
 		"""
-		Optional exact seed, transported as a signed 64-bit bit pattern.
+		Optional exact-seed filter: the same label a row's ` + "`" + `seed` + "`" + ` reports, so
+		` + "`" + `seed: row.seed` + "`" + ` re-reads that board. Omitted matches every seed.
 		"""
-		seed: Int
+		seed: String
 
 		"""
 		Include only retired or bankrupt runs; defaults to true.
@@ -11879,6 +11989,15 @@ type Delivery_Query {
 	the same window and downsampling contract.
 	"""
 	metricHistory(metric: Delivery_AnalyticsMetric!, ids: [ID!], cityId: ID, fromTick: Int, toTick: Int, maxPoints: Int = 500): [Delivery_ValueSeries!]!
+	"""
+	Per-tick fleet census: one series for the whole fleet (carClass "") and one
+	per car class that existed, read from the per-tick log the tick hook writes.
+	Counts are levels, so the same window and downsampling contract applies, but
+	they are never summed across sessions and a class with no cars at a tick has
+	no point there. There is no backfill: a session recorded before the census
+	existed starts at its first recorded tick after it.
+	"""
+	fleetHistory(ids: [ID!], cityId: ID, fromTick: Int, toTick: Int, maxPoints: Int = 500): [Delivery_FleetSeries!]!
 	"""
 	Wall-clock seconds from each selected session's first recorded tick to the
 	sampled tick, for the timing chart. Points come from the per-tick log: a
@@ -13600,6 +13719,57 @@ type Tesla_UnifiedSessions {
 	sessions: [Tesla_UnifiedSession!]!
 }
 """
+One value at a move number in a Tesla progress series.
+"""
+type Tesla_ProgressPoint {
+	"""
+	Total moves taken when the sample was recorded. Every attempt counts
+	(successful or rejected), exactly like ` + "`" + `Tesla_GameState.totalMoves` + "`" + `.
+	"""
+	move: Int!
+	"""
+	Metric value at that move: the reset count, the parks collected since the
+	last reset, or the attempts since it.
+	"""
+	value: Float!
+}
+"""
+One session's downsampled progress series over its move axis.
+"""
+type Tesla_ProgressSeries {
+	"""
+	Session the series belongs to.
+	"""
+	sessionId: ID!
+	"""
+	Sampled values, oldest first.
+	"""
+	points: [Tesla_ProgressPoint!]!
+}
+"""
+Progress series available from progressHistory. The axis is always the run's
+total move count; each metric adds one stored counter over it.
+"""
+enum Tesla_ProgressMetric {
+	"""
+	Cumulative attempts at each move: the run's total move count, which never
+	drops. A reset restarts the attempt, not the run's numbering.
+	"""
+	TOTAL_MOVES
+	"""
+	Cumulative resets at each move. Climbing means the run was restarted.
+	"""
+	RESETS
+	"""
+	Parks collected in the current attempt. A reset drops it back to zero.
+	"""
+	PARKS_SINCE_RESET
+	"""
+	Attempts spent in the current attempt. A reset drops it back to zero.
+	"""
+	MOVES_SINCE_RESET
+}
+"""
 One lobby row: session metadata plus its full state and map.
 """
 type Tesla_UnifiedSession {
@@ -14369,6 +14539,16 @@ type Tesla_Query {
 	"""
 	history(sessionID: ID!, page: Int = 1, limit: Int = 50, order: Tesla_SortOrder = DESC): Tesla_HistoryResponse!
 	"""
+	One progress series per selected session over the run's move axis, read from
+	the per-move log recorded as the run happened. Every metric is a level
+	(sampled at the last row of each bucket), so a reset shows as a drop in
+	parks-since-reset and moves-since-reset and a step up in resets. Sessions
+	with no recorded rows are omitted; a missing session id is ignored rather
+	than an error. ` + "`" + `fromMove` + "`" + `/` + "`" + `toMove` + "`" + ` are inclusive bounds and ` + "`" + `maxPoints` + "`" + `
+	controls the downsampling resolution (default 500, capped at 2000).
+	"""
+	progressHistory(metric: Tesla_ProgressMetric!, ids: [ID!], fromMove: Int, toMove: Int, maxPoints: Int = 500): [Tesla_ProgressSeries!]!
+	"""
 	Published maps plus the signed-in caller's own drafts. Another player's draft is never listed.
 	"""
 	maps: [Tesla_MapInfo!]!
@@ -14731,23 +14911,32 @@ type Mutation {
 	change later. displayName names the save up front, exactly as deliveryRenameSession would, so
 	one mutation is enough; blank or omitted leaves it unnamed (views fall back to the city name).
 	The response carries the secret ownerToken, needed to change the session later, so keep it.
+	
+	` + "`" + `seed` + "`" + ` is the seed label — any text, e.g. "7" or "euaeuaeu" — and it is
+	returned verbatim by ` + "`" + `session.seed` + "`" + `, so "create, read the seed, replay it"
+	round-trips exactly. Numeric labels keep their numeric meaning, so an existing
+	numeric seed reproduces the same world it always did. Blank is INVALID_ARGUMENT.
 	"""
-	deliveryCreateSession(id: ID, seed: Int, cityId: ID, mode: Delivery_Mode = STANDARD, displayName: String): Delivery_CreateSessionResult!
+	deliveryCreateSession(id: ID, seed: String, cityId: ID, mode: Delivery_Mode = STANDARD, displayName: String): Delivery_CreateSessionResult!
 	"""
-	Queue one step for one car by appending it to that car's movement queue.
+	Queue a route for one car: append ` + "`" + `directions` + "`" + ` to that car's movement queue,
+	in order.
 	Does NOT advance the clock: queued steps run one per tick, in order, so a
-	client can preload a route for the running clock. A rejected step (wall,
-	battery, closure, traffic) is spent, not retried. At most 64 steps may be
-	queued per car; the overflow is LIMIT_REACHED. Only the session's
+	client can preload a route for the running clock. Pass one direction for a
+	single step, or a whole path in one call instead of one mutation per tile. A
+	rejected step (wall, battery, closure, traffic) is spent, not retried. At most
+	64 steps may be queued per car, counting the route and any steps already
+	queued; the overflow is LIMIT_REACHED and queues nothing, so a route is
+	all-or-nothing. Only the session's
 	creator may change it: pass the ownerToken from createSession, or be signed in
 	to the account that owns the session (FORBIDDEN otherwise). Sessions created
 	before owner tokens stay open.
 	
-	Returns that car only, with the step appended to ` + "`" + `queuedMoves` + "`" + `. Position and
+	Returns that car only, with the steps appended to ` + "`" + `queuedMoves` + "`" + `. Position and
 	battery are unchanged until the clock ticks, and ` + "`" + `lastReject` + "`" + ` still reports
 	the previous tick's move, not this call. Read the world with ` + "`" + `session` + "`" + `.
 	"""
-	deliveryMoveCar(id: ID!, carId: ID!, direction: Delivery_Direction!, ownerToken: String): Delivery_CarView!
+	deliveryMoveCar(id: ID!, carId: ID!, directions: [Delivery_Direction!]!, ownerToken: String): Delivery_CarView!
 	"""
 	Drop a car's entire movement queue, including the step for the next tick.
 	Use it to replan: a preloaded route must not keep steering after traffic or
@@ -14761,7 +14950,12 @@ type Mutation {
 	count from the tick when the call starts, at most 1000). The clock must be
 	running: a paused session never advances, so the call fails with
 	INVALID_ARGUMENT instead of hanging, and pausing while it waits ends it the
-	same way. Creator-only, as moveCar.
+	same way. The whole wait must fit in one minute of wall clock at the clock's
+	current speed (about 100 ticks at 1x on a 600 ms tick, 400 at 4x), so a long
+	stretch is several calls rather than one. Creator-only, as moveCar. ` + "`" + `events` + "`" + `
+	covers the window the call waited through — from the tick it started on to
+	the one it reached — so a polling loop pays only for what changed. The events
+	query carries older history.
 	"""
 	deliveryWaitUntil(id: ID!, tick: Int, ticks: Int, ownerToken: String): Delivery_Snapshot!
 	"""
@@ -14771,7 +14965,11 @@ type Mutation {
 	"""
 	Point an order at a car. Only the first assignment re-quotes its deadline from
 	that car's position; later assignments keep the deadline, so re-assigning
-	cannot outrun expiry. Creator-only, as moveCar.
+	cannot outrun expiry. With the autopilot licence owned, the first
+	assignment to a car that is not already in auto-run enables auto-run and plans
+	the pickup, so assigning is the whole instruction; a car already driving its
+	assigned work is not interrupted. Without the licence the car stays manual.
+	Creator-only, as moveCar.
 	"""
 	deliveryAssignOrder(id: ID!, orderId: ID!, carId: ID!, ownerToken: String): Delivery_Snapshot!
 	"""
@@ -14850,7 +15048,7 @@ type Mutation {
 	"""
 	Buy a vehicle at a depot. Creator-only, as moveCar.
 	"""
-	deliveryBuyCar(id: ID!, className: String!, depotId: String! = "d_main", ownerToken: String): Delivery_Snapshot!
+	deliveryBuyCar(id: ID!, className: String!, depotId: ID! = "d_main", ownerToken: String): Delivery_Snapshot!
 	deliveryBuild(id: ID!, kind: Delivery_BuildKind!, x: Int!, y: Int!, ownerToken: String): Delivery_Snapshot!
 	deliveryAcceptContract(id: ID!, offerID: ID!, ownerToken: String): Delivery_Snapshot!
 	"""
@@ -14859,12 +15057,6 @@ type Mutation {
 	assigned, so an order can never be orphaned. Creator-only, as moveCar.
 	"""
 	deliverySellCar(id: ID!, carId: ID!, ownerToken: String): Delivery_Snapshot!
-	"""
-	Buy the next tier's licence and apply the tier. Refused unless the tier is
-	eligible (see Delivery_TierView.unmet) and affordable. Creator-only, as
-	moveCar.
-	"""
-	deliveryBuyTier(id: ID!, ownerToken: String): Delivery_Snapshot!
 	"""
 	Buy an unlocked automation licence. A one-time licence price is charged now;
 	daily automation fees are billed while owned. Creator-only; CONFLICT when
@@ -14887,66 +15079,8 @@ type Mutation {
 		ownerToken: String
 	): Delivery_Snapshot!
 	"""
-	Create or edit a first-match dispatcher rule. Requires the dispatcher licence;
-	bad filters or values return INVALID_ARGUMENT, a full rule list LIMIT_REACHED.
-	"""
-	deliveryUpsertRule(
-		"""
-		Session to change.
-		"""
-		id: ID!
-
-		"""
-		Complete policy; omit its ID when creating.
-		"""
-		rule: Delivery_RuleInput!
-
-		"""
-		Creator credential; omitted only for the signed-in session owner.
-		"""
-		ownerToken: String
-	): Delivery_Snapshot!
-	"""
-	Remove an existing dispatcher policy. Requires the dispatcher licence.
-	"""
-	deliveryDeleteRule(
-		"""
-		Session to change.
-		"""
-		id: ID!
-
-		"""
-		Existing policy to delete.
-		"""
-		ruleId: ID!
-
-		"""
-		Creator credential; omitted only for the signed-in session owner.
-		"""
-		ownerToken: String
-	): Delivery_Snapshot!
-	"""
-	Replace evaluation priorities with this complete permutation of rule IDs.
-	"""
-	deliveryReorderRules(
-		"""
-		Session to change.
-		"""
-		id: ID!
-
-		"""
-		Every existing rule ID exactly once, in the desired order.
-		"""
-		ids: [ID!]!
-
-		"""
-		Creator credential; omitted only for the signed-in session owner.
-		"""
-		ownerToken: String
-	): Delivery_Snapshot!
-	"""
 	Replace a car's destinations with one target and plan immediately. Requires
-	the route-planner licence. Planning respects current closures, not traffic
+	the route-planner licence (not the autopilot). Planning respects current closures, not traffic
 	or forecast disruptions; movement still happens only on ticks.
 	"""
 	deliveryDriveTo(
@@ -14977,7 +15111,7 @@ type Mutation {
 	): Delivery_Snapshot!
 	"""
 	Enable or disable automatic driving for assigned pickups, deliveries and
-	charging. Requires the route-planner licence. It does not assign orders.
+	charging. Requires the autopilot licence. It does not assign orders.
 	"""
 	deliverySetAutoRun(
 		"""
@@ -15644,6 +15778,80 @@ func (ec *executionContext) field_Delivery_LedgerView_months_argsLimit(
 	return zeroVal, nil
 }
 
+func (ec *executionContext) field_Delivery_Query_assignQuote_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := ec.field_Delivery_Query_assignQuote_argsID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := ec.field_Delivery_Query_assignQuote_argsOrderID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["orderId"] = arg1
+	arg2, err := ec.field_Delivery_Query_assignQuote_argsCarID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["carId"] = arg2
+	return args, nil
+}
+func (ec *executionContext) field_Delivery_Query_assignQuote_argsID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["id"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
+	if tmp, ok := rawArgs["id"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Delivery_Query_assignQuote_argsOrderID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["orderId"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("orderId"))
+	if tmp, ok := rawArgs["orderId"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Delivery_Query_assignQuote_argsCarID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["carId"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("carId"))
+	if tmp, ok := rawArgs["carId"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
 func (ec *executionContext) field_Delivery_Query_buildQuote_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -15996,6 +16204,126 @@ func (ec *executionContext) field_Delivery_Query_events_argsLimit(
 	return zeroVal, nil
 }
 
+func (ec *executionContext) field_Delivery_Query_fleetHistory_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := ec.field_Delivery_Query_fleetHistory_argsIds(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["ids"] = arg0
+	arg1, err := ec.field_Delivery_Query_fleetHistory_argsCityID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["cityId"] = arg1
+	arg2, err := ec.field_Delivery_Query_fleetHistory_argsFromTick(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["fromTick"] = arg2
+	arg3, err := ec.field_Delivery_Query_fleetHistory_argsToTick(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["toTick"] = arg3
+	arg4, err := ec.field_Delivery_Query_fleetHistory_argsMaxPoints(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["maxPoints"] = arg4
+	return args, nil
+}
+func (ec *executionContext) field_Delivery_Query_fleetHistory_argsIds(
+	ctx context.Context,
+	rawArgs map[string]any,
+) ([]string, error) {
+	if _, ok := rawArgs["ids"]; !ok {
+		var zeroVal []string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ids"))
+	if tmp, ok := rawArgs["ids"]; ok {
+		return ec.unmarshalOID2ᚕstringᚄ(ctx, tmp)
+	}
+
+	var zeroVal []string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Delivery_Query_fleetHistory_argsCityID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*string, error) {
+	if _, ok := rawArgs["cityId"]; !ok {
+		var zeroVal *string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("cityId"))
+	if tmp, ok := rawArgs["cityId"]; ok {
+		return ec.unmarshalOID2ᚖstring(ctx, tmp)
+	}
+
+	var zeroVal *string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Delivery_Query_fleetHistory_argsFromTick(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*int, error) {
+	if _, ok := rawArgs["fromTick"]; !ok {
+		var zeroVal *int
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("fromTick"))
+	if tmp, ok := rawArgs["fromTick"]; ok {
+		return ec.unmarshalOInt2ᚖint(ctx, tmp)
+	}
+
+	var zeroVal *int
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Delivery_Query_fleetHistory_argsToTick(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*int, error) {
+	if _, ok := rawArgs["toTick"]; !ok {
+		var zeroVal *int
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("toTick"))
+	if tmp, ok := rawArgs["toTick"]; ok {
+		return ec.unmarshalOInt2ᚖint(ctx, tmp)
+	}
+
+	var zeroVal *int
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Delivery_Query_fleetHistory_argsMaxPoints(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*int, error) {
+	if _, ok := rawArgs["maxPoints"]; !ok {
+		var zeroVal *int
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("maxPoints"))
+	if tmp, ok := rawArgs["maxPoints"]; ok {
+		return ec.unmarshalOInt2ᚖint(ctx, tmp)
+	}
+
+	var zeroVal *int
+	return zeroVal, nil
+}
+
 func (ec *executionContext) field_Delivery_Query_leaderboard_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -16065,18 +16393,18 @@ func (ec *executionContext) field_Delivery_Query_leaderboard_argsMode(
 func (ec *executionContext) field_Delivery_Query_leaderboard_argsSeed(
 	ctx context.Context,
 	rawArgs map[string]any,
-) (*int, error) {
+) (*string, error) {
 	if _, ok := rawArgs["seed"]; !ok {
-		var zeroVal *int
+		var zeroVal *string
 		return zeroVal, nil
 	}
 
 	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("seed"))
 	if tmp, ok := rawArgs["seed"]; ok {
-		return ec.unmarshalOInt2ᚖint(ctx, tmp)
+		return ec.unmarshalOString2ᚖstring(ctx, tmp)
 	}
 
-	var zeroVal *int
+	var zeroVal *string
 	return zeroVal, nil
 }
 
@@ -16630,6 +16958,57 @@ func (ec *executionContext) field_Delivery_Query_tickSnapshots_argsAfterTick(
 }
 
 func (ec *executionContext) field_Delivery_Query_tickSnapshots_argsLimit(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*int, error) {
+	if _, ok := rawArgs["limit"]; !ok {
+		var zeroVal *int
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("limit"))
+	if tmp, ok := rawArgs["limit"]; ok {
+		return ec.unmarshalOInt2ᚖint(ctx, tmp)
+	}
+
+	var zeroVal *int
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Delivery_Snapshot_events_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := ec.field_Delivery_Snapshot_events_argsSinceTick(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["sinceTick"] = arg0
+	arg1, err := ec.field_Delivery_Snapshot_events_argsLimit(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["limit"] = arg1
+	return args, nil
+}
+func (ec *executionContext) field_Delivery_Snapshot_events_argsSinceTick(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*int, error) {
+	if _, ok := rawArgs["sinceTick"]; !ok {
+		var zeroVal *int
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("sinceTick"))
+	if tmp, ok := rawArgs["sinceTick"]; ok {
+		return ec.unmarshalOInt2ᚖint(ctx, tmp)
+	}
+
+	var zeroVal *int
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Delivery_Snapshot_events_argsLimit(
 	ctx context.Context,
 	rawArgs map[string]any,
 ) (*int, error) {
@@ -19748,7 +20127,7 @@ func (ec *executionContext) field_Mutation_deliveryBuyCar_argsDepotID(
 
 	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("depotId"))
 	if tmp, ok := rawArgs["depotId"]; ok {
-		return ec.unmarshalNString2string(ctx, tmp)
+		return ec.unmarshalNID2string(ctx, tmp)
 	}
 
 	var zeroVal string
@@ -19830,57 +20209,6 @@ func (ec *executionContext) field_Mutation_deliveryBuyLicense_argsLicense(
 }
 
 func (ec *executionContext) field_Mutation_deliveryBuyLicense_argsOwnerToken(
-	ctx context.Context,
-	rawArgs map[string]any,
-) (*string, error) {
-	if _, ok := rawArgs["ownerToken"]; !ok {
-		var zeroVal *string
-		return zeroVal, nil
-	}
-
-	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ownerToken"))
-	if tmp, ok := rawArgs["ownerToken"]; ok {
-		return ec.unmarshalOString2ᚖstring(ctx, tmp)
-	}
-
-	var zeroVal *string
-	return zeroVal, nil
-}
-
-func (ec *executionContext) field_Mutation_deliveryBuyTier_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := ec.field_Mutation_deliveryBuyTier_argsID(ctx, rawArgs)
-	if err != nil {
-		return nil, err
-	}
-	args["id"] = arg0
-	arg1, err := ec.field_Mutation_deliveryBuyTier_argsOwnerToken(ctx, rawArgs)
-	if err != nil {
-		return nil, err
-	}
-	args["ownerToken"] = arg1
-	return args, nil
-}
-func (ec *executionContext) field_Mutation_deliveryBuyTier_argsID(
-	ctx context.Context,
-	rawArgs map[string]any,
-) (string, error) {
-	if _, ok := rawArgs["id"]; !ok {
-		var zeroVal string
-		return zeroVal, nil
-	}
-
-	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
-	if tmp, ok := rawArgs["id"]; ok {
-		return ec.unmarshalNID2string(ctx, tmp)
-	}
-
-	var zeroVal string
-	return zeroVal, nil
-}
-
-func (ec *executionContext) field_Mutation_deliveryBuyTier_argsOwnerToken(
 	ctx context.Context,
 	rawArgs map[string]any,
 ) (*string, error) {
@@ -20176,18 +20504,18 @@ func (ec *executionContext) field_Mutation_deliveryCreateSession_argsID(
 func (ec *executionContext) field_Mutation_deliveryCreateSession_argsSeed(
 	ctx context.Context,
 	rawArgs map[string]any,
-) (*int, error) {
+) (*string, error) {
 	if _, ok := rawArgs["seed"]; !ok {
-		var zeroVal *int
+		var zeroVal *string
 		return zeroVal, nil
 	}
 
 	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("seed"))
 	if tmp, ok := rawArgs["seed"]; ok {
-		return ec.unmarshalOInt2ᚖint(ctx, tmp)
+		return ec.unmarshalOString2ᚖstring(ctx, tmp)
 	}
 
-	var zeroVal *int
+	var zeroVal *string
 	return zeroVal, nil
 }
 
@@ -20344,80 +20672,6 @@ func (ec *executionContext) field_Mutation_deliveryDeleteCity_argsID(
 	}
 
 	var zeroVal string
-	return zeroVal, nil
-}
-
-func (ec *executionContext) field_Mutation_deliveryDeleteRule_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := ec.field_Mutation_deliveryDeleteRule_argsID(ctx, rawArgs)
-	if err != nil {
-		return nil, err
-	}
-	args["id"] = arg0
-	arg1, err := ec.field_Mutation_deliveryDeleteRule_argsRuleID(ctx, rawArgs)
-	if err != nil {
-		return nil, err
-	}
-	args["ruleId"] = arg1
-	arg2, err := ec.field_Mutation_deliveryDeleteRule_argsOwnerToken(ctx, rawArgs)
-	if err != nil {
-		return nil, err
-	}
-	args["ownerToken"] = arg2
-	return args, nil
-}
-func (ec *executionContext) field_Mutation_deliveryDeleteRule_argsID(
-	ctx context.Context,
-	rawArgs map[string]any,
-) (string, error) {
-	if _, ok := rawArgs["id"]; !ok {
-		var zeroVal string
-		return zeroVal, nil
-	}
-
-	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
-	if tmp, ok := rawArgs["id"]; ok {
-		return ec.unmarshalNID2string(ctx, tmp)
-	}
-
-	var zeroVal string
-	return zeroVal, nil
-}
-
-func (ec *executionContext) field_Mutation_deliveryDeleteRule_argsRuleID(
-	ctx context.Context,
-	rawArgs map[string]any,
-) (string, error) {
-	if _, ok := rawArgs["ruleId"]; !ok {
-		var zeroVal string
-		return zeroVal, nil
-	}
-
-	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ruleId"))
-	if tmp, ok := rawArgs["ruleId"]; ok {
-		return ec.unmarshalNID2string(ctx, tmp)
-	}
-
-	var zeroVal string
-	return zeroVal, nil
-}
-
-func (ec *executionContext) field_Mutation_deliveryDeleteRule_argsOwnerToken(
-	ctx context.Context,
-	rawArgs map[string]any,
-) (*string, error) {
-	if _, ok := rawArgs["ownerToken"]; !ok {
-		var zeroVal *string
-		return zeroVal, nil
-	}
-
-	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ownerToken"))
-	if tmp, ok := rawArgs["ownerToken"]; ok {
-		return ec.unmarshalOString2ᚖstring(ctx, tmp)
-	}
-
-	var zeroVal *string
 	return zeroVal, nil
 }
 
@@ -20656,11 +20910,11 @@ func (ec *executionContext) field_Mutation_deliveryMoveCar_args(ctx context.Cont
 		return nil, err
 	}
 	args["carId"] = arg1
-	arg2, err := ec.field_Mutation_deliveryMoveCar_argsDirection(ctx, rawArgs)
+	arg2, err := ec.field_Mutation_deliveryMoveCar_argsDirections(ctx, rawArgs)
 	if err != nil {
 		return nil, err
 	}
-	args["direction"] = arg2
+	args["directions"] = arg2
 	arg3, err := ec.field_Mutation_deliveryMoveCar_argsOwnerToken(ctx, rawArgs)
 	if err != nil {
 		return nil, err
@@ -20704,21 +20958,21 @@ func (ec *executionContext) field_Mutation_deliveryMoveCar_argsCarID(
 	return zeroVal, nil
 }
 
-func (ec *executionContext) field_Mutation_deliveryMoveCar_argsDirection(
+func (ec *executionContext) field_Mutation_deliveryMoveCar_argsDirections(
 	ctx context.Context,
 	rawArgs map[string]any,
-) (model.Direction, error) {
-	if _, ok := rawArgs["direction"]; !ok {
-		var zeroVal model.Direction
+) ([]model.Direction, error) {
+	if _, ok := rawArgs["directions"]; !ok {
+		var zeroVal []model.Direction
 		return zeroVal, nil
 	}
 
-	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("direction"))
-	if tmp, ok := rawArgs["direction"]; ok {
-		return ec.unmarshalNDelivery_Direction2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐDirection(ctx, tmp)
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("directions"))
+	if tmp, ok := rawArgs["directions"]; ok {
+		return ec.unmarshalNDelivery_Direction2ᚕgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐDirectionᚄ(ctx, tmp)
 	}
 
-	var zeroVal model.Direction
+	var zeroVal []model.Direction
 	return zeroVal, nil
 }
 
@@ -20825,80 +21079,6 @@ func (ec *executionContext) field_Mutation_deliveryRenameSession_argsDisplayName
 }
 
 func (ec *executionContext) field_Mutation_deliveryRenameSession_argsOwnerToken(
-	ctx context.Context,
-	rawArgs map[string]any,
-) (*string, error) {
-	if _, ok := rawArgs["ownerToken"]; !ok {
-		var zeroVal *string
-		return zeroVal, nil
-	}
-
-	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ownerToken"))
-	if tmp, ok := rawArgs["ownerToken"]; ok {
-		return ec.unmarshalOString2ᚖstring(ctx, tmp)
-	}
-
-	var zeroVal *string
-	return zeroVal, nil
-}
-
-func (ec *executionContext) field_Mutation_deliveryReorderRules_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := ec.field_Mutation_deliveryReorderRules_argsID(ctx, rawArgs)
-	if err != nil {
-		return nil, err
-	}
-	args["id"] = arg0
-	arg1, err := ec.field_Mutation_deliveryReorderRules_argsIds(ctx, rawArgs)
-	if err != nil {
-		return nil, err
-	}
-	args["ids"] = arg1
-	arg2, err := ec.field_Mutation_deliveryReorderRules_argsOwnerToken(ctx, rawArgs)
-	if err != nil {
-		return nil, err
-	}
-	args["ownerToken"] = arg2
-	return args, nil
-}
-func (ec *executionContext) field_Mutation_deliveryReorderRules_argsID(
-	ctx context.Context,
-	rawArgs map[string]any,
-) (string, error) {
-	if _, ok := rawArgs["id"]; !ok {
-		var zeroVal string
-		return zeroVal, nil
-	}
-
-	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
-	if tmp, ok := rawArgs["id"]; ok {
-		return ec.unmarshalNID2string(ctx, tmp)
-	}
-
-	var zeroVal string
-	return zeroVal, nil
-}
-
-func (ec *executionContext) field_Mutation_deliveryReorderRules_argsIds(
-	ctx context.Context,
-	rawArgs map[string]any,
-) ([]string, error) {
-	if _, ok := rawArgs["ids"]; !ok {
-		var zeroVal []string
-		return zeroVal, nil
-	}
-
-	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ids"))
-	if tmp, ok := rawArgs["ids"]; ok {
-		return ec.unmarshalNID2ᚕstringᚄ(ctx, tmp)
-	}
-
-	var zeroVal []string
-	return zeroVal, nil
-}
-
-func (ec *executionContext) field_Mutation_deliveryReorderRules_argsOwnerToken(
 	ctx context.Context,
 	rawArgs map[string]any,
 ) (*string, error) {
@@ -21556,80 +21736,6 @@ func (ec *executionContext) field_Mutation_deliveryUpdateCity_argsConfig(
 	}
 
 	var zeroVal string
-	return zeroVal, nil
-}
-
-func (ec *executionContext) field_Mutation_deliveryUpsertRule_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
-	var err error
-	args := map[string]any{}
-	arg0, err := ec.field_Mutation_deliveryUpsertRule_argsID(ctx, rawArgs)
-	if err != nil {
-		return nil, err
-	}
-	args["id"] = arg0
-	arg1, err := ec.field_Mutation_deliveryUpsertRule_argsRule(ctx, rawArgs)
-	if err != nil {
-		return nil, err
-	}
-	args["rule"] = arg1
-	arg2, err := ec.field_Mutation_deliveryUpsertRule_argsOwnerToken(ctx, rawArgs)
-	if err != nil {
-		return nil, err
-	}
-	args["ownerToken"] = arg2
-	return args, nil
-}
-func (ec *executionContext) field_Mutation_deliveryUpsertRule_argsID(
-	ctx context.Context,
-	rawArgs map[string]any,
-) (string, error) {
-	if _, ok := rawArgs["id"]; !ok {
-		var zeroVal string
-		return zeroVal, nil
-	}
-
-	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
-	if tmp, ok := rawArgs["id"]; ok {
-		return ec.unmarshalNID2string(ctx, tmp)
-	}
-
-	var zeroVal string
-	return zeroVal, nil
-}
-
-func (ec *executionContext) field_Mutation_deliveryUpsertRule_argsRule(
-	ctx context.Context,
-	rawArgs map[string]any,
-) (model.RuleInput, error) {
-	if _, ok := rawArgs["rule"]; !ok {
-		var zeroVal model.RuleInput
-		return zeroVal, nil
-	}
-
-	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("rule"))
-	if tmp, ok := rawArgs["rule"]; ok {
-		return ec.unmarshalNDelivery_RuleInput2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐRuleInput(ctx, tmp)
-	}
-
-	var zeroVal model.RuleInput
-	return zeroVal, nil
-}
-
-func (ec *executionContext) field_Mutation_deliveryUpsertRule_argsOwnerToken(
-	ctx context.Context,
-	rawArgs map[string]any,
-) (*string, error) {
-	if _, ok := rawArgs["ownerToken"]; !ok {
-		var zeroVal *string
-		return zeroVal, nil
-	}
-
-	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ownerToken"))
-	if tmp, ok := rawArgs["ownerToken"]; ok {
-		return ec.unmarshalOString2ᚖstring(ctx, tmp)
-	}
-
-	var zeroVal *string
 	return zeroVal, nil
 }
 
@@ -22936,6 +23042,126 @@ func (ec *executionContext) field_Tesla_Query_map_argsPassword(
 	return zeroVal, nil
 }
 
+func (ec *executionContext) field_Tesla_Query_progressHistory_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := ec.field_Tesla_Query_progressHistory_argsMetric(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["metric"] = arg0
+	arg1, err := ec.field_Tesla_Query_progressHistory_argsIds(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["ids"] = arg1
+	arg2, err := ec.field_Tesla_Query_progressHistory_argsFromMove(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["fromMove"] = arg2
+	arg3, err := ec.field_Tesla_Query_progressHistory_argsToMove(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["toMove"] = arg3
+	arg4, err := ec.field_Tesla_Query_progressHistory_argsMaxPoints(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["maxPoints"] = arg4
+	return args, nil
+}
+func (ec *executionContext) field_Tesla_Query_progressHistory_argsMetric(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (model5.ProgressMetric, error) {
+	if _, ok := rawArgs["metric"]; !ok {
+		var zeroVal model5.ProgressMetric
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("metric"))
+	if tmp, ok := rawArgs["metric"]; ok {
+		return ec.unmarshalNTesla_ProgressMetric2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressMetric(ctx, tmp)
+	}
+
+	var zeroVal model5.ProgressMetric
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Tesla_Query_progressHistory_argsIds(
+	ctx context.Context,
+	rawArgs map[string]any,
+) ([]string, error) {
+	if _, ok := rawArgs["ids"]; !ok {
+		var zeroVal []string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ids"))
+	if tmp, ok := rawArgs["ids"]; ok {
+		return ec.unmarshalOID2ᚕstringᚄ(ctx, tmp)
+	}
+
+	var zeroVal []string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Tesla_Query_progressHistory_argsFromMove(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*int, error) {
+	if _, ok := rawArgs["fromMove"]; !ok {
+		var zeroVal *int
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("fromMove"))
+	if tmp, ok := rawArgs["fromMove"]; ok {
+		return ec.unmarshalOInt2ᚖint(ctx, tmp)
+	}
+
+	var zeroVal *int
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Tesla_Query_progressHistory_argsToMove(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*int, error) {
+	if _, ok := rawArgs["toMove"]; !ok {
+		var zeroVal *int
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("toMove"))
+	if tmp, ok := rawArgs["toMove"]; ok {
+		return ec.unmarshalOInt2ᚖint(ctx, tmp)
+	}
+
+	var zeroVal *int
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Tesla_Query_progressHistory_argsMaxPoints(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*int, error) {
+	if _, ok := rawArgs["maxPoints"]; !ok {
+		var zeroVal *int
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("maxPoints"))
+	if tmp, ok := rawArgs["maxPoints"]; ok {
+		return ec.unmarshalOInt2ᚖint(ctx, tmp)
+	}
+
+	var zeroVal *int
+	return zeroVal, nil
+}
+
 func (ec *executionContext) field_Tesla_Query_session_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -23367,6 +23593,8 @@ func (ec *executionContext) fieldContext_Delivery_Admin_pauseSession(ctx context
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -23391,8 +23619,8 @@ func (ec *executionContext) fieldContext_Delivery_Admin_pauseSession(ctx context
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -23686,6 +23914,490 @@ func (ec *executionContext) fieldContext_Delivery_AdminDeleteResult_missing(_ co
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return nil, errors.New("field of type ID does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_AssignQuote_valid(ctx context.Context, field graphql.CollectedField, obj *model.AssignQuote) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_AssignQuote_valid(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Valid, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(bool)
+	fc.Result = res
+	return ec.marshalNBoolean2bool(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_AssignQuote_valid(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_AssignQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_AssignQuote_reason(ctx context.Context, field graphql.CollectedField, obj *model.AssignQuote) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_AssignQuote_reason(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Reason, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_AssignQuote_reason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_AssignQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_AssignQuote_pay(ctx context.Context, field graphql.CollectedField, obj *model.AssignQuote) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_AssignQuote_pay(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Pay, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_AssignQuote_pay(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_AssignQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_AssignQuote_deadheadTiles(ctx context.Context, field graphql.CollectedField, obj *model.AssignQuote) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_AssignQuote_deadheadTiles(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.DeadheadTiles, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_AssignQuote_deadheadTiles(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_AssignQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_AssignQuote_routeTiles(ctx context.Context, field graphql.CollectedField, obj *model.AssignQuote) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_AssignQuote_routeTiles(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.RouteTiles, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_AssignQuote_routeTiles(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_AssignQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_AssignQuote_energy(ctx context.Context, field graphql.CollectedField, obj *model.AssignQuote) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_AssignQuote_energy(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Energy, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_AssignQuote_energy(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_AssignQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_AssignQuote_energyUnitPrice(ctx context.Context, field graphql.CollectedField, obj *model.AssignQuote) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_AssignQuote_energyUnitPrice(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.EnergyUnitPrice, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(float64)
+	fc.Result = res
+	return ec.marshalNFloat2float64(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_AssignQuote_energyUnitPrice(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_AssignQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_AssignQuote_energyCost(ctx context.Context, field graphql.CollectedField, obj *model.AssignQuote) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_AssignQuote_energyCost(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.EnergyCost, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_AssignQuote_energyCost(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_AssignQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_AssignQuote_margin(ctx context.Context, field graphql.CollectedField, obj *model.AssignQuote) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_AssignQuote_margin(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Margin, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_AssignQuote_margin(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_AssignQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_AssignQuote_batteryAfter(ctx context.Context, field graphql.CollectedField, obj *model.AssignQuote) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_AssignQuote_batteryAfter(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.BatteryAfter, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_AssignQuote_batteryAfter(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_AssignQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_AssignQuote_deadlineTick(ctx context.Context, field graphql.CollectedField, obj *model.AssignQuote) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_AssignQuote_deadlineTick(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.DeadlineTick, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_AssignQuote_deadlineTick(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_AssignQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
 		},
 	}
 	return fc, nil
@@ -25008,6 +25720,50 @@ func (ec *executionContext) fieldContext_Delivery_CarCostView_carId(_ context.Co
 	return fc, nil
 }
 
+func (ec *executionContext) _Delivery_CarCostView_name(ctx context.Context, field graphql.CollectedField, obj *model.CarCostView) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_CarCostView_name(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Name, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_CarCostView_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_CarCostView",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Delivery_CarCostView_wagePerDay(ctx context.Context, field graphql.CollectedField, obj *model.CarCostView) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Delivery_CarCostView_wagePerDay(ctx, field)
 	if err != nil {
@@ -25976,6 +26732,96 @@ func (ec *executionContext) fieldContext_Delivery_CarView_cargo(_ context.Contex
 	return fc, nil
 }
 
+func (ec *executionContext) _Delivery_CarView_cargoOrders(ctx context.Context, field graphql.CollectedField, obj *model.CarView) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_CarView_cargoOrders(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Delivery_CarView().CargoOrders(rctx, obj)
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]*model.OrderView)
+	fc.Result = res
+	return ec.marshalNDelivery_OrderView2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐOrderViewᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_CarView_cargoOrders(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_CarView",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_Delivery_OrderView_id(ctx, field)
+			case "kind":
+				return ec.fieldContext_Delivery_OrderView_kind(ctx, field)
+			case "item":
+				return ec.fieldContext_Delivery_OrderView_item(ctx, field)
+			case "itemName":
+				return ec.fieldContext_Delivery_OrderView_itemName(ctx, field)
+			case "quantity":
+				return ec.fieldContext_Delivery_OrderView_quantity(ctx, field)
+			case "kitchen":
+				return ec.fieldContext_Delivery_OrderView_kitchen(ctx, field)
+			case "customer":
+				return ec.fieldContext_Delivery_OrderView_customer(ctx, field)
+			case "district":
+				return ec.fieldContext_Delivery_OrderView_district(ctx, field)
+			case "payMultiplier":
+				return ec.fieldContext_Delivery_OrderView_payMultiplier(ctx, field)
+			case "state":
+				return ec.fieldContext_Delivery_OrderView_state(ctx, field)
+			case "assignedCar":
+				return ec.fieldContext_Delivery_OrderView_assignedCar(ctx, field)
+			case "car":
+				return ec.fieldContext_Delivery_OrderView_car(ctx, field)
+			case "createdTick":
+				return ec.fieldContext_Delivery_OrderView_createdTick(ctx, field)
+			case "readyTick":
+				return ec.fieldContext_Delivery_OrderView_readyTick(ctx, field)
+			case "spoilTick":
+				return ec.fieldContext_Delivery_OrderView_spoilTick(ctx, field)
+			case "batchId":
+				return ec.fieldContext_Delivery_OrderView_batchId(ctx, field)
+			case "deadlineTick":
+				return ec.fieldContext_Delivery_OrderView_deadlineTick(ctx, field)
+			case "declinedTick":
+				return ec.fieldContext_Delivery_OrderView_declinedTick(ctx, field)
+			case "ticksLeft":
+				return ec.fieldContext_Delivery_OrderView_ticksLeft(ctx, field)
+			case "reward":
+				return ec.fieldContext_Delivery_OrderView_reward(ctx, field)
+			case "paid":
+				return ec.fieldContext_Delivery_OrderView_paid(ctx, field)
+			case "late":
+				return ec.fieldContext_Delivery_OrderView_late(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Delivery_OrderView", field.Name)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Delivery_CarView_state(ctx context.Context, field graphql.CollectedField, obj *model.CarView) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Delivery_CarView_state(ctx, field)
 	if err != nil {
@@ -26372,6 +27218,50 @@ func (ec *executionContext) fieldContext_Delivery_CarView_resaleValue(_ context.
 	return fc, nil
 }
 
+func (ec *executionContext) _Delivery_CarView_stepCost(ctx context.Context, field graphql.CollectedField, obj *model.CarView) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_CarView_stepCost(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.StepCost, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_CarView_stepCost(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_CarView",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Delivery_CarWindow_car(ctx context.Context, field graphql.CollectedField, obj *model.CarWindow) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Delivery_CarWindow_car(ctx, field)
 	if err != nil {
@@ -26435,6 +27325,8 @@ func (ec *executionContext) fieldContext_Delivery_CarWindow_car(_ context.Contex
 				return ec.fieldContext_Delivery_CarView_freeBoxes(ctx, field)
 			case "cargo":
 				return ec.fieldContext_Delivery_CarView_cargo(ctx, field)
+			case "cargoOrders":
+				return ec.fieldContext_Delivery_CarView_cargoOrders(ctx, field)
 			case "state":
 				return ec.fieldContext_Delivery_CarView_state(ctx, field)
 			case "queuedMove":
@@ -26453,6 +27345,8 @@ func (ec *executionContext) fieldContext_Delivery_CarWindow_car(_ context.Contex
 				return ec.fieldContext_Delivery_CarView_purchasePrice(ctx, field)
 			case "resaleValue":
 				return ec.fieldContext_Delivery_CarView_resaleValue(ctx, field)
+			case "stepCost":
+				return ec.fieldContext_Delivery_CarView_stepCost(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Delivery_CarView", field.Name)
 		},
@@ -26743,6 +27637,8 @@ func (ec *executionContext) fieldContext_Delivery_CarWindow_visibleCars(_ contex
 				return ec.fieldContext_Delivery_CarView_freeBoxes(ctx, field)
 			case "cargo":
 				return ec.fieldContext_Delivery_CarView_cargo(ctx, field)
+			case "cargoOrders":
+				return ec.fieldContext_Delivery_CarView_cargoOrders(ctx, field)
 			case "state":
 				return ec.fieldContext_Delivery_CarView_state(ctx, field)
 			case "queuedMove":
@@ -26761,6 +27657,8 @@ func (ec *executionContext) fieldContext_Delivery_CarWindow_visibleCars(_ contex
 				return ec.fieldContext_Delivery_CarView_purchasePrice(ctx, field)
 			case "resaleValue":
 				return ec.fieldContext_Delivery_CarView_resaleValue(ctx, field)
+			case "stepCost":
+				return ec.fieldContext_Delivery_CarView_stepCost(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Delivery_CarView", field.Name)
 		},
@@ -26817,14 +27715,10 @@ func (ec *executionContext) fieldContext_Delivery_CarWindow_nearbyOrders(_ conte
 				return ec.fieldContext_Delivery_OrderView_itemName(ctx, field)
 			case "quantity":
 				return ec.fieldContext_Delivery_OrderView_quantity(ctx, field)
-			case "kitchenId":
-				return ec.fieldContext_Delivery_OrderView_kitchenId(ctx, field)
-			case "kitchenName":
-				return ec.fieldContext_Delivery_OrderView_kitchenName(ctx, field)
-			case "customerId":
-				return ec.fieldContext_Delivery_OrderView_customerId(ctx, field)
-			case "customerName":
-				return ec.fieldContext_Delivery_OrderView_customerName(ctx, field)
+			case "kitchen":
+				return ec.fieldContext_Delivery_OrderView_kitchen(ctx, field)
+			case "customer":
+				return ec.fieldContext_Delivery_OrderView_customer(ctx, field)
 			case "district":
 				return ec.fieldContext_Delivery_OrderView_district(ctx, field)
 			case "payMultiplier":
@@ -26833,6 +27727,8 @@ func (ec *executionContext) fieldContext_Delivery_CarWindow_nearbyOrders(_ conte
 				return ec.fieldContext_Delivery_OrderView_state(ctx, field)
 			case "assignedCar":
 				return ec.fieldContext_Delivery_OrderView_assignedCar(ctx, field)
+			case "car":
+				return ec.fieldContext_Delivery_OrderView_car(ctx, field)
 			case "createdTick":
 				return ec.fieldContext_Delivery_OrderView_createdTick(ctx, field)
 			case "readyTick":
@@ -27411,6 +28307,50 @@ func (ec *executionContext) _Delivery_ChargingView_chargerPricePerTick(ctx conte
 }
 
 func (ec *executionContext) fieldContext_Delivery_ChargingView_chargerPricePerTick(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_ChargingView",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_ChargingView_depotPricePerTick(ctx context.Context, field graphql.CollectedField, obj *model.ChargingView) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_ChargingView_depotPricePerTick(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.DepotPricePerTick, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_ChargingView_depotPricePerTick(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Delivery_ChargingView",
 		Field:      field,
@@ -28406,6 +29346,8 @@ func (ec *executionContext) fieldContext_Delivery_CityView_kitchens(_ context.Co
 				return ec.fieldContext_Delivery_PointView_churned(ctx, field)
 			case "churnedUntil":
 				return ec.fieldContext_Delivery_PointView_churnedUntil(ctx, field)
+			case "district":
+				return ec.fieldContext_Delivery_PointView_district(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Delivery_PointView", field.Name)
 		},
@@ -28472,6 +29414,8 @@ func (ec *executionContext) fieldContext_Delivery_CityView_customers(_ context.C
 				return ec.fieldContext_Delivery_PointView_churned(ctx, field)
 			case "churnedUntil":
 				return ec.fieldContext_Delivery_PointView_churnedUntil(ctx, field)
+			case "district":
+				return ec.fieldContext_Delivery_PointView_district(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Delivery_PointView", field.Name)
 		},
@@ -28538,6 +29482,8 @@ func (ec *executionContext) fieldContext_Delivery_CityView_depots(_ context.Cont
 				return ec.fieldContext_Delivery_PointView_churned(ctx, field)
 			case "churnedUntil":
 				return ec.fieldContext_Delivery_PointView_churnedUntil(ctx, field)
+			case "district":
+				return ec.fieldContext_Delivery_PointView_district(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Delivery_PointView", field.Name)
 		},
@@ -28604,6 +29550,8 @@ func (ec *executionContext) fieldContext_Delivery_CityView_chargers(_ context.Co
 				return ec.fieldContext_Delivery_PointView_churned(ctx, field)
 			case "churnedUntil":
 				return ec.fieldContext_Delivery_PointView_churnedUntil(ctx, field)
+			case "district":
+				return ec.fieldContext_Delivery_PointView_district(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Delivery_PointView", field.Name)
 		},
@@ -28656,470 +29604,10 @@ func (ec *executionContext) fieldContext_Delivery_CityView_charging(_ context.Co
 				return ec.fieldContext_Delivery_ChargingView_chargerRate(ctx, field)
 			case "chargerPricePerTick":
 				return ec.fieldContext_Delivery_ChargingView_chargerPricePerTick(ctx, field)
+			case "depotPricePerTick":
+				return ec.fieldContext_Delivery_ChargingView_depotPricePerTick(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Delivery_ChargingView", field.Name)
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_ClosureView_id(ctx context.Context, field graphql.CollectedField, obj *model.ClosureView) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_ClosureView_id(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.ID, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(string)
-	fc.Result = res
-	return ec.marshalNID2string(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_ClosureView_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_ClosureView",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type ID does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_ClosureView_reason(ctx context.Context, field graphql.CollectedField, obj *model.ClosureView) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_ClosureView_reason(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.Reason, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(string)
-	fc.Result = res
-	return ec.marshalNString2string(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_ClosureView_reason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_ClosureView",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type String does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_ClosureView_startTick(ctx context.Context, field graphql.CollectedField, obj *model.ClosureView) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_ClosureView_startTick(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.StartTick, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(int)
-	fc.Result = res
-	return ec.marshalNInt2int(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_ClosureView_startTick(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_ClosureView",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type Int does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_ClosureView_endTick(ctx context.Context, field graphql.CollectedField, obj *model.ClosureView) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_ClosureView_endTick(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.EndTick, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(int)
-	fc.Result = res
-	return ec.marshalNInt2int(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_ClosureView_endTick(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_ClosureView",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type Int does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_ClosureView_ticksLeft(ctx context.Context, field graphql.CollectedField, obj *model.ClosureView) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_ClosureView_ticksLeft(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.TicksLeft, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(int)
-	fc.Result = res
-	return ec.marshalNInt2int(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_ClosureView_ticksLeft(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_ClosureView",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type Int does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_ClosureView_tiles(ctx context.Context, field graphql.CollectedField, obj *model.ClosureView) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_ClosureView_tiles(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.Tiles, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.([]*model.PointView)
-	fc.Result = res
-	return ec.marshalNDelivery_PointView2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐPointViewᚄ(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_ClosureView_tiles(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_ClosureView",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			switch field.Name {
-			case "id":
-				return ec.fieldContext_Delivery_PointView_id(ctx, field)
-			case "name":
-				return ec.fieldContext_Delivery_PointView_name(ctx, field)
-			case "x":
-				return ec.fieldContext_Delivery_PointView_x(ctx, field)
-			case "y":
-				return ec.fieldContext_Delivery_PointView_y(ctx, field)
-			case "chargeSlots":
-				return ec.fieldContext_Delivery_PointView_chargeSlots(ctx, field)
-			case "queueLength":
-				return ec.fieldContext_Delivery_PointView_queueLength(ctx, field)
-			case "slots":
-				return ec.fieldContext_Delivery_PointView_slots(ctx, field)
-			case "satisfaction":
-				return ec.fieldContext_Delivery_PointView_satisfaction(ctx, field)
-			case "churned":
-				return ec.fieldContext_Delivery_PointView_churned(ctx, field)
-			case "churnedUntil":
-				return ec.fieldContext_Delivery_PointView_churnedUntil(ctx, field)
-			}
-			return nil, fmt.Errorf("no field named %q was found under type Delivery_PointView", field.Name)
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_ClosureView_minX(ctx context.Context, field graphql.CollectedField, obj *model.ClosureView) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_ClosureView_minX(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.MinX, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(int)
-	fc.Result = res
-	return ec.marshalNInt2int(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_ClosureView_minX(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_ClosureView",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type Int does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_ClosureView_minY(ctx context.Context, field graphql.CollectedField, obj *model.ClosureView) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_ClosureView_minY(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.MinY, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(int)
-	fc.Result = res
-	return ec.marshalNInt2int(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_ClosureView_minY(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_ClosureView",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type Int does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_ClosureView_maxX(ctx context.Context, field graphql.CollectedField, obj *model.ClosureView) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_ClosureView_maxX(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.MaxX, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(int)
-	fc.Result = res
-	return ec.marshalNInt2int(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_ClosureView_maxX(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_ClosureView",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type Int does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_ClosureView_maxY(ctx context.Context, field graphql.CollectedField, obj *model.ClosureView) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_ClosureView_maxY(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.MaxY, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(int)
-	fc.Result = res
-	return ec.marshalNInt2int(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_ClosureView_maxY(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_ClosureView",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type Int does not have child fields")
 		},
 	}
 	return fc, nil
@@ -29472,6 +29960,71 @@ func (ec *executionContext) fieldContext_Delivery_Contract_kitchenID(_ context.C
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_Contract_kitchen(ctx context.Context, field graphql.CollectedField, obj *model.Contract) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_Contract_kitchen(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Kitchen, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*model.PointView)
+	fc.Result = res
+	return ec.marshalODelivery_PointView2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐPointView(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_Contract_kitchen(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_Contract",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_Delivery_PointView_id(ctx, field)
+			case "name":
+				return ec.fieldContext_Delivery_PointView_name(ctx, field)
+			case "x":
+				return ec.fieldContext_Delivery_PointView_x(ctx, field)
+			case "y":
+				return ec.fieldContext_Delivery_PointView_y(ctx, field)
+			case "chargeSlots":
+				return ec.fieldContext_Delivery_PointView_chargeSlots(ctx, field)
+			case "queueLength":
+				return ec.fieldContext_Delivery_PointView_queueLength(ctx, field)
+			case "slots":
+				return ec.fieldContext_Delivery_PointView_slots(ctx, field)
+			case "satisfaction":
+				return ec.fieldContext_Delivery_PointView_satisfaction(ctx, field)
+			case "churned":
+				return ec.fieldContext_Delivery_PointView_churned(ctx, field)
+			case "churnedUntil":
+				return ec.fieldContext_Delivery_PointView_churnedUntil(ctx, field)
+			case "district":
+				return ec.fieldContext_Delivery_PointView_district(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Delivery_PointView", field.Name)
 		},
 	}
 	return fc, nil
@@ -30401,6 +30954,71 @@ func (ec *executionContext) fieldContext_Delivery_ContractOffer_kitchenID(_ cont
 	return fc, nil
 }
 
+func (ec *executionContext) _Delivery_ContractOffer_kitchen(ctx context.Context, field graphql.CollectedField, obj *model.ContractOffer) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_ContractOffer_kitchen(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Kitchen, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*model.PointView)
+	fc.Result = res
+	return ec.marshalODelivery_PointView2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐPointView(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_ContractOffer_kitchen(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_ContractOffer",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_Delivery_PointView_id(ctx, field)
+			case "name":
+				return ec.fieldContext_Delivery_PointView_name(ctx, field)
+			case "x":
+				return ec.fieldContext_Delivery_PointView_x(ctx, field)
+			case "y":
+				return ec.fieldContext_Delivery_PointView_y(ctx, field)
+			case "chargeSlots":
+				return ec.fieldContext_Delivery_PointView_chargeSlots(ctx, field)
+			case "queueLength":
+				return ec.fieldContext_Delivery_PointView_queueLength(ctx, field)
+			case "slots":
+				return ec.fieldContext_Delivery_PointView_slots(ctx, field)
+			case "satisfaction":
+				return ec.fieldContext_Delivery_PointView_satisfaction(ctx, field)
+			case "churned":
+				return ec.fieldContext_Delivery_PointView_churned(ctx, field)
+			case "churnedUntil":
+				return ec.fieldContext_Delivery_PointView_churnedUntil(ctx, field)
+			case "district":
+				return ec.fieldContext_Delivery_PointView_district(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Delivery_PointView", field.Name)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Delivery_ContractOffer_target(ctx context.Context, field graphql.CollectedField, obj *model.ContractOffer) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Delivery_ContractOffer_target(ctx, field)
 	if err != nil {
@@ -30686,6 +31304,8 @@ func (ec *executionContext) fieldContext_Delivery_CreateSessionResult_session(_ 
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -30710,8 +31330,8 @@ func (ec *executionContext) fieldContext_Delivery_CreateSessionResult_session(_ 
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -30796,534 +31416,6 @@ func (ec *executionContext) fieldContext_Delivery_CreateSessionResult_ownerToken
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return nil, errors.New("field of type String does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_DispatchRule_id(ctx context.Context, field graphql.CollectedField, obj *model.DispatchRule) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_DispatchRule_id(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.ID, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(string)
-	fc.Result = res
-	return ec.marshalNID2string(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_DispatchRule_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_DispatchRule",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type ID does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_DispatchRule_priority(ctx context.Context, field graphql.CollectedField, obj *model.DispatchRule) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_DispatchRule_priority(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.Priority, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(int)
-	fc.Result = res
-	return ec.marshalNInt2int(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_DispatchRule_priority(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_DispatchRule",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type Int does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_DispatchRule_enabled(ctx context.Context, field graphql.CollectedField, obj *model.DispatchRule) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_DispatchRule_enabled(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.Enabled, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(bool)
-	fc.Result = res
-	return ec.marshalNBoolean2bool(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_DispatchRule_enabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_DispatchRule",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type Boolean does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_DispatchRule_kinds(ctx context.Context, field graphql.CollectedField, obj *model.DispatchRule) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_DispatchRule_kinds(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.Kinds, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.([]model.OrderKind)
-	fc.Result = res
-	return ec.marshalNDelivery_OrderKind2ᚕgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐOrderKindᚄ(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_DispatchRule_kinds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_DispatchRule",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type Delivery_OrderKind does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_DispatchRule_districts(ctx context.Context, field graphql.CollectedField, obj *model.DispatchRule) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_DispatchRule_districts(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.Districts, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.([]string)
-	fc.Result = res
-	return ec.marshalNString2ᚕstringᚄ(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_DispatchRule_districts(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_DispatchRule",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type String does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_DispatchRule_maxBoxes(ctx context.Context, field graphql.CollectedField, obj *model.DispatchRule) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_DispatchRule_maxBoxes(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.MaxBoxes, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(int)
-	fc.Result = res
-	return ec.marshalNInt2int(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_DispatchRule_maxBoxes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_DispatchRule",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type Int does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_DispatchRule_minPay(ctx context.Context, field graphql.CollectedField, obj *model.DispatchRule) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_DispatchRule_minPay(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.MinPay, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(int)
-	fc.Result = res
-	return ec.marshalNInt2int(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_DispatchRule_minPay(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_DispatchRule",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type Int does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_DispatchRule_classes(ctx context.Context, field graphql.CollectedField, obj *model.DispatchRule) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_DispatchRule_classes(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.Classes, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.([]string)
-	fc.Result = res
-	return ec.marshalNString2ᚕstringᚄ(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_DispatchRule_classes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_DispatchRule",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type String does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_DispatchRule_pick(ctx context.Context, field graphql.CollectedField, obj *model.DispatchRule) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_DispatchRule_pick(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.Pick, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(model.DispatchPick)
-	fc.Result = res
-	return ec.marshalNDelivery_DispatchPick2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐDispatchPick(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_DispatchRule_pick(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_DispatchRule",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type Delivery_DispatchPick does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_DispatchRule_autoDecline(ctx context.Context, field graphql.CollectedField, obj *model.DispatchRule) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_DispatchRule_autoDecline(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.AutoDecline, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(bool)
-	fc.Result = res
-	return ec.marshalNBoolean2bool(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_DispatchRule_autoDecline(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_DispatchRule",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type Boolean does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_DispatchRule_assignedThisMonth(ctx context.Context, field graphql.CollectedField, obj *model.DispatchRule) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_DispatchRule_assignedThisMonth(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.AssignedThisMonth, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(int)
-	fc.Result = res
-	return ec.marshalNInt2int(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_DispatchRule_assignedThisMonth(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_DispatchRule",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type Int does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_DispatchRule_declinedThisMonth(ctx context.Context, field graphql.CollectedField, obj *model.DispatchRule) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_DispatchRule_declinedThisMonth(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.DeclinedThisMonth, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(int)
-	fc.Result = res
-	return ec.marshalNInt2int(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_DispatchRule_declinedThisMonth(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_DispatchRule",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type Int does not have child fields")
 		},
 	}
 	return fc, nil
@@ -31682,6 +31774,71 @@ func (ec *executionContext) fieldContext_Delivery_Disruption_kitchenID(_ context
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_Disruption_kitchen(ctx context.Context, field graphql.CollectedField, obj *model.Disruption) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_Disruption_kitchen(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Kitchen, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*model.PointView)
+	fc.Result = res
+	return ec.marshalODelivery_PointView2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐPointView(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_Disruption_kitchen(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_Disruption",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_Delivery_PointView_id(ctx, field)
+			case "name":
+				return ec.fieldContext_Delivery_PointView_name(ctx, field)
+			case "x":
+				return ec.fieldContext_Delivery_PointView_x(ctx, field)
+			case "y":
+				return ec.fieldContext_Delivery_PointView_y(ctx, field)
+			case "chargeSlots":
+				return ec.fieldContext_Delivery_PointView_chargeSlots(ctx, field)
+			case "queueLength":
+				return ec.fieldContext_Delivery_PointView_queueLength(ctx, field)
+			case "slots":
+				return ec.fieldContext_Delivery_PointView_slots(ctx, field)
+			case "satisfaction":
+				return ec.fieldContext_Delivery_PointView_satisfaction(ctx, field)
+			case "churned":
+				return ec.fieldContext_Delivery_PointView_churned(ctx, field)
+			case "churnedUntil":
+				return ec.fieldContext_Delivery_PointView_churnedUntil(ctx, field)
+			case "district":
+				return ec.fieldContext_Delivery_PointView_district(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Delivery_PointView", field.Name)
 		},
 	}
 	return fc, nil
@@ -32344,6 +32501,8 @@ func (ec *executionContext) fieldContext_Delivery_EconomyView_carCosts(_ context
 			switch field.Name {
 			case "carId":
 				return ec.fieldContext_Delivery_CarCostView_carId(ctx, field)
+			case "name":
+				return ec.fieldContext_Delivery_CarCostView_name(ctx, field)
 			case "wagePerDay":
 				return ec.fieldContext_Delivery_CarCostView_wagePerDay(ctx, field)
 			case "maintenancePerDay":
@@ -32810,6 +32969,188 @@ func (ec *executionContext) fieldContext_Delivery_EventView_y(_ context.Context,
 	return fc, nil
 }
 
+func (ec *executionContext) _Delivery_FleetSeries_sessionId(ctx context.Context, field graphql.CollectedField, obj *model.FleetSeries) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_FleetSeries_sessionId(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.SessionID, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNID2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_FleetSeries_sessionId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_FleetSeries",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type ID does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_FleetSeries_cityId(ctx context.Context, field graphql.CollectedField, obj *model.FleetSeries) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_FleetSeries_cityId(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.CityID, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNID2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_FleetSeries_cityId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_FleetSeries",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type ID does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_FleetSeries_carClass(ctx context.Context, field graphql.CollectedField, obj *model.FleetSeries) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_FleetSeries_carClass(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.CarClass, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_FleetSeries_carClass(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_FleetSeries",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_FleetSeries_points(ctx context.Context, field graphql.CollectedField, obj *model.FleetSeries) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_FleetSeries_points(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Points, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]*model.ValuePoint)
+	fc.Result = res
+	return ec.marshalNDelivery_ValuePoint2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐValuePointᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_FleetSeries_points(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_FleetSeries",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "tick":
+				return ec.fieldContext_Delivery_ValuePoint_tick(ctx, field)
+			case "value":
+				return ec.fieldContext_Delivery_ValuePoint_value(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Delivery_ValuePoint", field.Name)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Delivery_Health_status(ctx context.Context, field graphql.CollectedField, obj *model.Health) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Delivery_Health_status(ctx, field)
 	if err != nil {
@@ -32849,50 +33190,6 @@ func (ec *executionContext) fieldContext_Delivery_Health_status(_ context.Contex
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return nil, errors.New("field of type String does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_InfrastructureLimits_chargers(ctx context.Context, field graphql.CollectedField, obj *model.InfrastructureLimits) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_InfrastructureLimits_chargers(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.Chargers, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(int)
-	fc.Result = res
-	return ec.marshalNInt2int(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_InfrastructureLimits_chargers(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_InfrastructureLimits",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type Int does not have child fields")
 		},
 	}
 	return fc, nil
@@ -33347,8 +33644,6 @@ func (ec *executionContext) fieldContext_Delivery_InfrastructureView_limits(_ co
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			switch field.Name {
-			case "chargers":
-				return ec.fieldContext_Delivery_InfrastructureLimits_chargers(ctx, field)
 			case "hubLevels":
 				return ec.fieldContext_Delivery_InfrastructureLimits_hubLevels(ctx, field)
 			}
@@ -34807,6 +35102,223 @@ func (ec *executionContext) fieldContext_Delivery_LedgerView_cars(ctx context.Co
 	return fc, nil
 }
 
+func (ec *executionContext) _Delivery_LicenseOffer_license(ctx context.Context, field graphql.CollectedField, obj *model.LicenseOffer) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_LicenseOffer_license(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.License, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(model.License)
+	fc.Result = res
+	return ec.marshalNDelivery_License2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐLicense(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_LicenseOffer_license(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_LicenseOffer",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Delivery_License does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_LicenseOffer_price(ctx context.Context, field graphql.CollectedField, obj *model.LicenseOffer) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_LicenseOffer_price(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Price, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_LicenseOffer_price(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_LicenseOffer",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_LicenseOffer_perDay(ctx context.Context, field graphql.CollectedField, obj *model.LicenseOffer) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_LicenseOffer_perDay(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.PerDay, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_LicenseOffer_perDay(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_LicenseOffer",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_LicenseOffer_owned(ctx context.Context, field graphql.CollectedField, obj *model.LicenseOffer) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_LicenseOffer_owned(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Owned, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(bool)
+	fc.Result = res
+	return ec.marshalNBoolean2bool(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_LicenseOffer_owned(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_LicenseOffer",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_LicenseOffer_requires(ctx context.Context, field graphql.CollectedField, obj *model.LicenseOffer) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_LicenseOffer_requires(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Requires, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*model.License)
+	fc.Result = res
+	return ec.marshalODelivery_License2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐLicense(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_LicenseOffer_requires(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_LicenseOffer",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Delivery_License does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Delivery_ModifierView_id(ctx context.Context, field graphql.CollectedField, obj *model.ModifierView) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Delivery_ModifierView_id(ctx, field)
 	if err != nil {
@@ -35651,8 +36163,8 @@ func (ec *executionContext) fieldContext_Delivery_OrderView_quantity(_ context.C
 	return fc, nil
 }
 
-func (ec *executionContext) _Delivery_OrderView_kitchenId(ctx context.Context, field graphql.CollectedField, obj *model.OrderView) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_OrderView_kitchenId(ctx, field)
+func (ec *executionContext) _Delivery_OrderView_kitchen(ctx context.Context, field graphql.CollectedField, obj *model.OrderView) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_OrderView_kitchen(ctx, field)
 	if err != nil {
 		return graphql.Null
 	}
@@ -35665,7 +36177,7 @@ func (ec *executionContext) _Delivery_OrderView_kitchenId(ctx context.Context, f
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return obj.KitchenID, nil
+		return ec.resolvers.Delivery_OrderView().Kitchen(rctx, obj)
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -35677,26 +36189,50 @@ func (ec *executionContext) _Delivery_OrderView_kitchenId(ctx context.Context, f
 		}
 		return graphql.Null
 	}
-	res := resTmp.(string)
+	res := resTmp.(*model.PointView)
 	fc.Result = res
-	return ec.marshalNID2string(ctx, field.Selections, res)
+	return ec.marshalNDelivery_PointView2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐPointView(ctx, field.Selections, res)
 }
 
-func (ec *executionContext) fieldContext_Delivery_OrderView_kitchenId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Delivery_OrderView_kitchen(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Delivery_OrderView",
 		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
+		IsMethod:   true,
+		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type ID does not have child fields")
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_Delivery_PointView_id(ctx, field)
+			case "name":
+				return ec.fieldContext_Delivery_PointView_name(ctx, field)
+			case "x":
+				return ec.fieldContext_Delivery_PointView_x(ctx, field)
+			case "y":
+				return ec.fieldContext_Delivery_PointView_y(ctx, field)
+			case "chargeSlots":
+				return ec.fieldContext_Delivery_PointView_chargeSlots(ctx, field)
+			case "queueLength":
+				return ec.fieldContext_Delivery_PointView_queueLength(ctx, field)
+			case "slots":
+				return ec.fieldContext_Delivery_PointView_slots(ctx, field)
+			case "satisfaction":
+				return ec.fieldContext_Delivery_PointView_satisfaction(ctx, field)
+			case "churned":
+				return ec.fieldContext_Delivery_PointView_churned(ctx, field)
+			case "churnedUntil":
+				return ec.fieldContext_Delivery_PointView_churnedUntil(ctx, field)
+			case "district":
+				return ec.fieldContext_Delivery_PointView_district(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Delivery_PointView", field.Name)
 		},
 	}
 	return fc, nil
 }
 
-func (ec *executionContext) _Delivery_OrderView_kitchenName(ctx context.Context, field graphql.CollectedField, obj *model.OrderView) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_OrderView_kitchenName(ctx, field)
+func (ec *executionContext) _Delivery_OrderView_customer(ctx context.Context, field graphql.CollectedField, obj *model.OrderView) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_OrderView_customer(ctx, field)
 	if err != nil {
 		return graphql.Null
 	}
@@ -35709,7 +36245,7 @@ func (ec *executionContext) _Delivery_OrderView_kitchenName(ctx context.Context,
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return obj.KitchenName, nil
+		return ec.resolvers.Delivery_OrderView().Customer(rctx, obj)
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -35721,107 +36257,43 @@ func (ec *executionContext) _Delivery_OrderView_kitchenName(ctx context.Context,
 		}
 		return graphql.Null
 	}
-	res := resTmp.(string)
+	res := resTmp.(*model.PointView)
 	fc.Result = res
-	return ec.marshalNString2string(ctx, field.Selections, res)
+	return ec.marshalNDelivery_PointView2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐPointView(ctx, field.Selections, res)
 }
 
-func (ec *executionContext) fieldContext_Delivery_OrderView_kitchenName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Delivery_OrderView_customer(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Delivery_OrderView",
 		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
+		IsMethod:   true,
+		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type String does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_OrderView_customerId(ctx context.Context, field graphql.CollectedField, obj *model.OrderView) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_OrderView_customerId(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.CustomerID, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(string)
-	fc.Result = res
-	return ec.marshalNID2string(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_OrderView_customerId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_OrderView",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type ID does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_OrderView_customerName(ctx context.Context, field graphql.CollectedField, obj *model.OrderView) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_OrderView_customerName(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.CustomerName, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(string)
-	fc.Result = res
-	return ec.marshalNString2string(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_OrderView_customerName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_OrderView",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type String does not have child fields")
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_Delivery_PointView_id(ctx, field)
+			case "name":
+				return ec.fieldContext_Delivery_PointView_name(ctx, field)
+			case "x":
+				return ec.fieldContext_Delivery_PointView_x(ctx, field)
+			case "y":
+				return ec.fieldContext_Delivery_PointView_y(ctx, field)
+			case "chargeSlots":
+				return ec.fieldContext_Delivery_PointView_chargeSlots(ctx, field)
+			case "queueLength":
+				return ec.fieldContext_Delivery_PointView_queueLength(ctx, field)
+			case "slots":
+				return ec.fieldContext_Delivery_PointView_slots(ctx, field)
+			case "satisfaction":
+				return ec.fieldContext_Delivery_PointView_satisfaction(ctx, field)
+			case "churned":
+				return ec.fieldContext_Delivery_PointView_churned(ctx, field)
+			case "churnedUntil":
+				return ec.fieldContext_Delivery_PointView_churnedUntil(ctx, field)
+			case "district":
+				return ec.fieldContext_Delivery_PointView_district(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Delivery_PointView", field.Name)
 		},
 	}
 	return fc, nil
@@ -35995,6 +36467,95 @@ func (ec *executionContext) fieldContext_Delivery_OrderView_assignedCar(_ contex
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return nil, errors.New("field of type ID does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_OrderView_car(ctx context.Context, field graphql.CollectedField, obj *model.OrderView) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_OrderView_car(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Delivery_OrderView().Car(rctx, obj)
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*model.CarView)
+	fc.Result = res
+	return ec.marshalODelivery_CarView2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐCarView(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_OrderView_car(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_OrderView",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_Delivery_CarView_id(ctx, field)
+			case "name":
+				return ec.fieldContext_Delivery_CarView_name(ctx, field)
+			case "className":
+				return ec.fieldContext_Delivery_CarView_className(ctx, field)
+			case "x":
+				return ec.fieldContext_Delivery_CarView_x(ctx, field)
+			case "y":
+				return ec.fieldContext_Delivery_CarView_y(ctx, field)
+			case "battery":
+				return ec.fieldContext_Delivery_CarView_battery(ctx, field)
+			case "maxBattery":
+				return ec.fieldContext_Delivery_CarView_maxBattery(ctx, field)
+			case "batteryPct":
+				return ec.fieldContext_Delivery_CarView_batteryPct(ctx, field)
+			case "capacity":
+				return ec.fieldContext_Delivery_CarView_capacity(ctx, field)
+			case "load":
+				return ec.fieldContext_Delivery_CarView_load(ctx, field)
+			case "freeBoxes":
+				return ec.fieldContext_Delivery_CarView_freeBoxes(ctx, field)
+			case "cargo":
+				return ec.fieldContext_Delivery_CarView_cargo(ctx, field)
+			case "cargoOrders":
+				return ec.fieldContext_Delivery_CarView_cargoOrders(ctx, field)
+			case "state":
+				return ec.fieldContext_Delivery_CarView_state(ctx, field)
+			case "queuedMove":
+				return ec.fieldContext_Delivery_CarView_queuedMove(ctx, field)
+			case "queuedMoves":
+				return ec.fieldContext_Delivery_CarView_queuedMoves(ctx, field)
+			case "stops":
+				return ec.fieldContext_Delivery_CarView_stops(ctx, field)
+			case "autoRun":
+				return ec.fieldContext_Delivery_CarView_autoRun(ctx, field)
+			case "lastReject":
+				return ec.fieldContext_Delivery_CarView_lastReject(ctx, field)
+			case "chargeDue":
+				return ec.fieldContext_Delivery_CarView_chargeDue(ctx, field)
+			case "purchasePrice":
+				return ec.fieldContext_Delivery_CarView_purchasePrice(ctx, field)
+			case "resaleValue":
+				return ec.fieldContext_Delivery_CarView_resaleValue(ctx, field)
+			case "stepCost":
+				return ec.fieldContext_Delivery_CarView_stepCost(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Delivery_CarView", field.Name)
 		},
 	}
 	return fc, nil
@@ -36950,6 +37511,47 @@ func (ec *executionContext) fieldContext_Delivery_PointView_churnedUntil(_ conte
 	return fc, nil
 }
 
+func (ec *executionContext) _Delivery_PointView_district(ctx context.Context, field graphql.CollectedField, obj *model.PointView) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_PointView_district(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Delivery_PointView().District(rctx, obj)
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*string)
+	fc.Result = res
+	return ec.marshalOString2ᚖstring(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_PointView_district(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_PointView",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Delivery_Position_x(ctx context.Context, field graphql.CollectedField, obj *model.Position) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Delivery_Position_x(ctx, field)
 	if err != nil {
@@ -37034,6 +37636,85 @@ func (ec *executionContext) fieldContext_Delivery_Position_y(_ context.Context, 
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return nil, errors.New("field of type Int does not have child fields")
 		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_Query_assignQuote(ctx context.Context, field graphql.CollectedField, obj *graph.Resolver) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_Query_assignQuote(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Delivery_Query().AssignQuote(rctx, obj, fc.Args["id"].(string), fc.Args["orderId"].(string), fc.Args["carId"].(string))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(*model.AssignQuote)
+	fc.Result = res
+	return ec.marshalNDelivery_AssignQuote2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐAssignQuote(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_Query_assignQuote(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "valid":
+				return ec.fieldContext_Delivery_AssignQuote_valid(ctx, field)
+			case "reason":
+				return ec.fieldContext_Delivery_AssignQuote_reason(ctx, field)
+			case "pay":
+				return ec.fieldContext_Delivery_AssignQuote_pay(ctx, field)
+			case "deadheadTiles":
+				return ec.fieldContext_Delivery_AssignQuote_deadheadTiles(ctx, field)
+			case "routeTiles":
+				return ec.fieldContext_Delivery_AssignQuote_routeTiles(ctx, field)
+			case "energy":
+				return ec.fieldContext_Delivery_AssignQuote_energy(ctx, field)
+			case "energyUnitPrice":
+				return ec.fieldContext_Delivery_AssignQuote_energyUnitPrice(ctx, field)
+			case "energyCost":
+				return ec.fieldContext_Delivery_AssignQuote_energyCost(ctx, field)
+			case "margin":
+				return ec.fieldContext_Delivery_AssignQuote_margin(ctx, field)
+			case "batteryAfter":
+				return ec.fieldContext_Delivery_AssignQuote_batteryAfter(ctx, field)
+			case "deadlineTick":
+				return ec.fieldContext_Delivery_AssignQuote_deadlineTick(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Delivery_AssignQuote", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Delivery_Query_assignQuote_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -37402,6 +38083,10 @@ func (ec *executionContext) fieldContext_Delivery_Query_sessions(ctx context.Con
 				return ec.fieldContext_Delivery_SessionSummary_reputation(ctx, field)
 			case "deliveries":
 				return ec.fieldContext_Delivery_SessionSummary_deliveries(ctx, field)
+			case "tier":
+				return ec.fieldContext_Delivery_SessionSummary_tier(ctx, field)
+			case "carCount":
+				return ec.fieldContext_Delivery_SessionSummary_carCount(ctx, field)
 			case "mode":
 				return ec.fieldContext_Delivery_SessionSummary_mode(ctx, field)
 			case "runOver":
@@ -37448,7 +38133,7 @@ func (ec *executionContext) _Delivery_Query_leaderboard(ctx context.Context, fie
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Delivery_Query().Leaderboard(rctx, obj, fc.Args["cityId"].(string), fc.Args["mode"].(*model.Mode), fc.Args["seed"].(*int), fc.Args["finishedOnly"].(*bool), fc.Args["limit"].(*int))
+		return ec.resolvers.Delivery_Query().Leaderboard(rctx, obj, fc.Args["cityId"].(string), fc.Args["mode"].(*model.Mode), fc.Args["seed"].(*string), fc.Args["finishedOnly"].(*bool), fc.Args["limit"].(*int))
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -37568,6 +38253,71 @@ func (ec *executionContext) fieldContext_Delivery_Query_metricHistory(ctx contex
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Delivery_Query_metricHistory_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_Query_fleetHistory(ctx context.Context, field graphql.CollectedField, obj *graph.Resolver) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_Query_fleetHistory(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Delivery_Query().FleetHistory(rctx, obj, fc.Args["ids"].([]string), fc.Args["cityId"].(*string), fc.Args["fromTick"].(*int), fc.Args["toTick"].(*int), fc.Args["maxPoints"].(*int))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]*model.FleetSeries)
+	fc.Result = res
+	return ec.marshalNDelivery_FleetSeries2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐFleetSeriesᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_Query_fleetHistory(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "sessionId":
+				return ec.fieldContext_Delivery_FleetSeries_sessionId(ctx, field)
+			case "cityId":
+				return ec.fieldContext_Delivery_FleetSeries_cityId(ctx, field)
+			case "carClass":
+				return ec.fieldContext_Delivery_FleetSeries_carClass(ctx, field)
+			case "points":
+				return ec.fieldContext_Delivery_FleetSeries_points(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Delivery_FleetSeries", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Delivery_Query_fleetHistory_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -37702,6 +38452,8 @@ func (ec *executionContext) fieldContext_Delivery_Query_session(ctx context.Cont
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -37726,8 +38478,8 @@ func (ec *executionContext) fieldContext_Delivery_Query_session(ctx context.Cont
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -38522,6 +39274,94 @@ func (ec *executionContext) fieldContext_Delivery_SessionSummary_deliveries(_ co
 	return fc, nil
 }
 
+func (ec *executionContext) _Delivery_SessionSummary_tier(ctx context.Context, field graphql.CollectedField, obj *model.SessionSummary) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_SessionSummary_tier(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Tier, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_SessionSummary_tier(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_SessionSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_SessionSummary_carCount(ctx context.Context, field graphql.CollectedField, obj *model.SessionSummary) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_SessionSummary_carCount(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.CarCount, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_SessionSummary_carCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_SessionSummary",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Delivery_SessionSummary_mode(ctx context.Context, field graphql.CollectedField, obj *model.SessionSummary) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Delivery_SessionSummary_mode(ctx, field)
 	if err != nil {
@@ -38936,6 +39776,8 @@ func (ec *executionContext) fieldContext_Delivery_Snapshot_forecast(_ context.Co
 				return ec.fieldContext_Delivery_Disruption_district(ctx, field)
 			case "kitchenID":
 				return ec.fieldContext_Delivery_Disruption_kitchenID(ctx, field)
+			case "kitchen":
+				return ec.fieldContext_Delivery_Disruption_kitchen(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Delivery_Disruption", field.Name)
 		},
@@ -38998,6 +39840,8 @@ func (ec *executionContext) fieldContext_Delivery_Snapshot_activeDisruptions(_ c
 				return ec.fieldContext_Delivery_Disruption_district(ctx, field)
 			case "kitchenID":
 				return ec.fieldContext_Delivery_Disruption_kitchenID(ctx, field)
+			case "kitchen":
+				return ec.fieldContext_Delivery_Disruption_kitchen(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Delivery_Disruption", field.Name)
 		},
@@ -39060,6 +39904,8 @@ func (ec *executionContext) fieldContext_Delivery_Snapshot_contractOffers(_ cont
 				return ec.fieldContext_Delivery_ContractOffer_district(ctx, field)
 			case "kitchenID":
 				return ec.fieldContext_Delivery_ContractOffer_kitchenID(ctx, field)
+			case "kitchen":
+				return ec.fieldContext_Delivery_ContractOffer_kitchen(ctx, field)
 			case "target":
 				return ec.fieldContext_Delivery_ContractOffer_target(ctx, field)
 			case "minOnTimeRate":
@@ -39132,6 +39978,8 @@ func (ec *executionContext) fieldContext_Delivery_Snapshot_activeContracts(_ con
 				return ec.fieldContext_Delivery_Contract_district(ctx, field)
 			case "kitchenID":
 				return ec.fieldContext_Delivery_Contract_kitchenID(ctx, field)
+			case "kitchen":
+				return ec.fieldContext_Delivery_Contract_kitchen(ctx, field)
 			case "target":
 				return ec.fieldContext_Delivery_Contract_target(ctx, field)
 			case "minOnTimeRate":
@@ -39220,6 +40068,8 @@ func (ec *executionContext) fieldContext_Delivery_Snapshot_contractHistory(_ con
 				return ec.fieldContext_Delivery_Contract_district(ctx, field)
 			case "kitchenID":
 				return ec.fieldContext_Delivery_Contract_kitchenID(ctx, field)
+			case "kitchen":
+				return ec.fieldContext_Delivery_Contract_kitchen(ctx, field)
 			case "target":
 				return ec.fieldContext_Delivery_Contract_target(ctx, field)
 			case "minOnTimeRate":
@@ -39567,6 +40417,50 @@ func (ec *executionContext) _Delivery_Snapshot_tick(ctx context.Context, field g
 }
 
 func (ec *executionContext) fieldContext_Delivery_Snapshot_tick(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Delivery_Snapshot",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Delivery_Snapshot_seq(ctx context.Context, field graphql.CollectedField, obj *model.Snapshot) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Seq, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Delivery_Snapshot_seq(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Delivery_Snapshot",
 		Field:      field,
@@ -40098,8 +40992,8 @@ func (ec *executionContext) fieldContext_Delivery_Snapshot_licenses(_ context.Co
 	return fc, nil
 }
 
-func (ec *executionContext) _Delivery_Snapshot_rules(ctx context.Context, field graphql.CollectedField, obj *model.Snapshot) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+func (ec *executionContext) _Delivery_Snapshot_licenseOffers(ctx context.Context, field graphql.CollectedField, obj *model.Snapshot) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 	if err != nil {
 		return graphql.Null
 	}
@@ -40112,7 +41006,7 @@ func (ec *executionContext) _Delivery_Snapshot_rules(ctx context.Context, field 
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return obj.Rules, nil
+		return obj.LicenseOffers, nil
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -40124,12 +41018,12 @@ func (ec *executionContext) _Delivery_Snapshot_rules(ctx context.Context, field 
 		}
 		return graphql.Null
 	}
-	res := resTmp.([]*model.DispatchRule)
+	res := resTmp.([]*model.LicenseOffer)
 	fc.Result = res
-	return ec.marshalNDelivery_DispatchRule2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐDispatchRuleᚄ(ctx, field.Selections, res)
+	return ec.marshalNDelivery_LicenseOffer2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐLicenseOfferᚄ(ctx, field.Selections, res)
 }
 
-func (ec *executionContext) fieldContext_Delivery_Snapshot_rules(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Delivery_Snapshot_licenseOffers(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Delivery_Snapshot",
 		Field:      field,
@@ -40137,32 +41031,18 @@ func (ec *executionContext) fieldContext_Delivery_Snapshot_rules(_ context.Conte
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			switch field.Name {
-			case "id":
-				return ec.fieldContext_Delivery_DispatchRule_id(ctx, field)
-			case "priority":
-				return ec.fieldContext_Delivery_DispatchRule_priority(ctx, field)
-			case "enabled":
-				return ec.fieldContext_Delivery_DispatchRule_enabled(ctx, field)
-			case "kinds":
-				return ec.fieldContext_Delivery_DispatchRule_kinds(ctx, field)
-			case "districts":
-				return ec.fieldContext_Delivery_DispatchRule_districts(ctx, field)
-			case "maxBoxes":
-				return ec.fieldContext_Delivery_DispatchRule_maxBoxes(ctx, field)
-			case "minPay":
-				return ec.fieldContext_Delivery_DispatchRule_minPay(ctx, field)
-			case "classes":
-				return ec.fieldContext_Delivery_DispatchRule_classes(ctx, field)
-			case "pick":
-				return ec.fieldContext_Delivery_DispatchRule_pick(ctx, field)
-			case "autoDecline":
-				return ec.fieldContext_Delivery_DispatchRule_autoDecline(ctx, field)
-			case "assignedThisMonth":
-				return ec.fieldContext_Delivery_DispatchRule_assignedThisMonth(ctx, field)
-			case "declinedThisMonth":
-				return ec.fieldContext_Delivery_DispatchRule_declinedThisMonth(ctx, field)
+			case "license":
+				return ec.fieldContext_Delivery_LicenseOffer_license(ctx, field)
+			case "price":
+				return ec.fieldContext_Delivery_LicenseOffer_price(ctx, field)
+			case "perDay":
+				return ec.fieldContext_Delivery_LicenseOffer_perDay(ctx, field)
+			case "owned":
+				return ec.fieldContext_Delivery_LicenseOffer_owned(ctx, field)
+			case "requires":
+				return ec.fieldContext_Delivery_LicenseOffer_requires(ctx, field)
 			}
-			return nil, fmt.Errorf("no field named %q was found under type Delivery_DispatchRule", field.Name)
+			return nil, fmt.Errorf("no field named %q was found under type Delivery_LicenseOffer", field.Name)
 		},
 	}
 	return fc, nil
@@ -40391,6 +41271,8 @@ func (ec *executionContext) fieldContext_Delivery_Snapshot_customers(_ context.C
 				return ec.fieldContext_Delivery_PointView_churned(ctx, field)
 			case "churnedUntil":
 				return ec.fieldContext_Delivery_PointView_churnedUntil(ctx, field)
+			case "district":
+				return ec.fieldContext_Delivery_PointView_district(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Delivery_PointView", field.Name)
 		},
@@ -40635,6 +41517,8 @@ func (ec *executionContext) fieldContext_Delivery_Snapshot_cars(_ context.Contex
 				return ec.fieldContext_Delivery_CarView_freeBoxes(ctx, field)
 			case "cargo":
 				return ec.fieldContext_Delivery_CarView_cargo(ctx, field)
+			case "cargoOrders":
+				return ec.fieldContext_Delivery_CarView_cargoOrders(ctx, field)
 			case "state":
 				return ec.fieldContext_Delivery_CarView_state(ctx, field)
 			case "queuedMove":
@@ -40653,6 +41537,8 @@ func (ec *executionContext) fieldContext_Delivery_Snapshot_cars(_ context.Contex
 				return ec.fieldContext_Delivery_CarView_purchasePrice(ctx, field)
 			case "resaleValue":
 				return ec.fieldContext_Delivery_CarView_resaleValue(ctx, field)
+			case "stepCost":
+				return ec.fieldContext_Delivery_CarView_stepCost(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Delivery_CarView", field.Name)
 		},
@@ -40709,14 +41595,10 @@ func (ec *executionContext) fieldContext_Delivery_Snapshot_orders(ctx context.Co
 				return ec.fieldContext_Delivery_OrderView_itemName(ctx, field)
 			case "quantity":
 				return ec.fieldContext_Delivery_OrderView_quantity(ctx, field)
-			case "kitchenId":
-				return ec.fieldContext_Delivery_OrderView_kitchenId(ctx, field)
-			case "kitchenName":
-				return ec.fieldContext_Delivery_OrderView_kitchenName(ctx, field)
-			case "customerId":
-				return ec.fieldContext_Delivery_OrderView_customerId(ctx, field)
-			case "customerName":
-				return ec.fieldContext_Delivery_OrderView_customerName(ctx, field)
+			case "kitchen":
+				return ec.fieldContext_Delivery_OrderView_kitchen(ctx, field)
+			case "customer":
+				return ec.fieldContext_Delivery_OrderView_customer(ctx, field)
 			case "district":
 				return ec.fieldContext_Delivery_OrderView_district(ctx, field)
 			case "payMultiplier":
@@ -40725,6 +41607,8 @@ func (ec *executionContext) fieldContext_Delivery_Snapshot_orders(ctx context.Co
 				return ec.fieldContext_Delivery_OrderView_state(ctx, field)
 			case "assignedCar":
 				return ec.fieldContext_Delivery_OrderView_assignedCar(ctx, field)
+			case "car":
+				return ec.fieldContext_Delivery_OrderView_car(ctx, field)
 			case "createdTick":
 				return ec.fieldContext_Delivery_OrderView_createdTick(ctx, field)
 			case "readyTick":
@@ -40812,14 +41696,10 @@ func (ec *executionContext) fieldContext_Delivery_Snapshot_openOrders(_ context.
 				return ec.fieldContext_Delivery_OrderView_itemName(ctx, field)
 			case "quantity":
 				return ec.fieldContext_Delivery_OrderView_quantity(ctx, field)
-			case "kitchenId":
-				return ec.fieldContext_Delivery_OrderView_kitchenId(ctx, field)
-			case "kitchenName":
-				return ec.fieldContext_Delivery_OrderView_kitchenName(ctx, field)
-			case "customerId":
-				return ec.fieldContext_Delivery_OrderView_customerId(ctx, field)
-			case "customerName":
-				return ec.fieldContext_Delivery_OrderView_customerName(ctx, field)
+			case "kitchen":
+				return ec.fieldContext_Delivery_OrderView_kitchen(ctx, field)
+			case "customer":
+				return ec.fieldContext_Delivery_OrderView_customer(ctx, field)
 			case "district":
 				return ec.fieldContext_Delivery_OrderView_district(ctx, field)
 			case "payMultiplier":
@@ -40828,6 +41708,8 @@ func (ec *executionContext) fieldContext_Delivery_Snapshot_openOrders(_ context.
 				return ec.fieldContext_Delivery_OrderView_state(ctx, field)
 			case "assignedCar":
 				return ec.fieldContext_Delivery_OrderView_assignedCar(ctx, field)
+			case "car":
+				return ec.fieldContext_Delivery_OrderView_car(ctx, field)
 			case "createdTick":
 				return ec.fieldContext_Delivery_OrderView_createdTick(ctx, field)
 			case "readyTick":
@@ -41242,20 +42124,14 @@ func (ec *executionContext) fieldContext_Delivery_Snapshot_tiers(_ context.Conte
 				return ec.fieldContext_Delivery_TierView_title(ctx, field)
 			case "description":
 				return ec.fieldContext_Delivery_TierView_description(ctx, field)
-			case "licensePrice":
-				return ec.fieldContext_Delivery_TierView_licensePrice(ctx, field)
 			case "applied":
 				return ec.fieldContext_Delivery_TierView_applied(ctx, field)
 			case "appliedTick":
 				return ec.fieldContext_Delivery_TierView_appliedTick(ctx, field)
-			case "forced":
-				return ec.fieldContext_Delivery_TierView_forced(ctx, field)
 			case "eligible":
 				return ec.fieldContext_Delivery_TierView_eligible(ctx, field)
 			case "unmet":
 				return ec.fieldContext_Delivery_TierView_unmet(ctx, field)
-			case "councilDueTick":
-				return ec.fieldContext_Delivery_TierView_councilDueTick(ctx, field)
 			case "unlocks":
 				return ec.fieldContext_Delivery_TierView_unlocks(ctx, field)
 			}
@@ -41279,7 +42155,7 @@ func (ec *executionContext) _Delivery_Snapshot_events(ctx context.Context, field
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return obj.Events, nil
+		return ec.resolvers.Delivery_Snapshot().Events(rctx, obj, fc.Args["sinceTick"].(*int), fc.Args["limit"].(*int))
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -41296,12 +42172,12 @@ func (ec *executionContext) _Delivery_Snapshot_events(ctx context.Context, field
 	return ec.marshalNDelivery_EventView2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐEventViewᚄ(ctx, field.Selections, res)
 }
 
-func (ec *executionContext) fieldContext_Delivery_Snapshot_events(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Delivery_Snapshot_events(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Delivery_Snapshot",
 		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
+		IsMethod:   true,
+		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			switch field.Name {
 			case "tick":
@@ -41319,6 +42195,17 @@ func (ec *executionContext) fieldContext_Delivery_Snapshot_events(_ context.Cont
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Delivery_EventView", field.Name)
 		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Delivery_Snapshot_events_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -43877,6 +44764,8 @@ func (ec *executionContext) fieldContext_Delivery_TickSnapshot_forecast(_ contex
 				return ec.fieldContext_Delivery_Disruption_district(ctx, field)
 			case "kitchenID":
 				return ec.fieldContext_Delivery_Disruption_kitchenID(ctx, field)
+			case "kitchen":
+				return ec.fieldContext_Delivery_Disruption_kitchen(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Delivery_Disruption", field.Name)
 		},
@@ -43939,6 +44828,8 @@ func (ec *executionContext) fieldContext_Delivery_TickSnapshot_activeDisruptions
 				return ec.fieldContext_Delivery_Disruption_district(ctx, field)
 			case "kitchenID":
 				return ec.fieldContext_Delivery_Disruption_kitchenID(ctx, field)
+			case "kitchen":
+				return ec.fieldContext_Delivery_Disruption_kitchen(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Delivery_Disruption", field.Name)
 		},
@@ -44122,50 +45013,6 @@ func (ec *executionContext) fieldContext_Delivery_TierView_description(_ context
 	return fc, nil
 }
 
-func (ec *executionContext) _Delivery_TierView_licensePrice(ctx context.Context, field graphql.CollectedField, obj *model.TierView) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_TierView_licensePrice(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.LicensePrice, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(int)
-	fc.Result = res
-	return ec.marshalNInt2int(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_TierView_licensePrice(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_TierView",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type Int does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
 func (ec *executionContext) _Delivery_TierView_applied(ctx context.Context, field graphql.CollectedField, obj *model.TierView) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Delivery_TierView_applied(ctx, field)
 	if err != nil {
@@ -44254,50 +45101,6 @@ func (ec *executionContext) fieldContext_Delivery_TierView_appliedTick(_ context
 	return fc, nil
 }
 
-func (ec *executionContext) _Delivery_TierView_forced(ctx context.Context, field graphql.CollectedField, obj *model.TierView) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_TierView_forced(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.Forced, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(bool)
-	fc.Result = res
-	return ec.marshalNBoolean2bool(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_TierView_forced(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_TierView",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type Boolean does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
 func (ec *executionContext) _Delivery_TierView_eligible(ctx context.Context, field graphql.CollectedField, obj *model.TierView) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Delivery_TierView_eligible(ctx, field)
 	if err != nil {
@@ -44381,47 +45184,6 @@ func (ec *executionContext) fieldContext_Delivery_TierView_unmet(_ context.Conte
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return nil, errors.New("field of type String does not have child fields")
-		},
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Delivery_TierView_councilDueTick(ctx context.Context, field graphql.CollectedField, obj *model.TierView) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Delivery_TierView_councilDueTick(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return obj.CouncilDueTick, nil
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		return graphql.Null
-	}
-	res := resTmp.(*int)
-	fc.Result = res
-	return ec.marshalOInt2ᚖint(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Delivery_TierView_councilDueTick(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Delivery_TierView",
-		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return nil, errors.New("field of type Int does not have child fields")
 		},
 	}
 	return fc, nil
@@ -60594,7 +61356,7 @@ func (ec *executionContext) _Mutation_deliveryCreateSession(ctx context.Context,
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Mutation().DeliveryCreateSession(rctx, fc.Args["id"].(*string), fc.Args["seed"].(*int), fc.Args["cityId"].(*string), fc.Args["mode"].(*model.Mode), fc.Args["displayName"].(*string))
+		return ec.resolvers.Mutation().DeliveryCreateSession(rctx, fc.Args["id"].(*string), fc.Args["seed"].(*string), fc.Args["cityId"].(*string), fc.Args["mode"].(*model.Mode), fc.Args["displayName"].(*string))
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -60655,7 +61417,7 @@ func (ec *executionContext) _Mutation_deliveryMoveCar(ctx context.Context, field
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Mutation().DeliveryMoveCar(rctx, fc.Args["id"].(string), fc.Args["carId"].(string), fc.Args["direction"].(model.Direction), fc.Args["ownerToken"].(*string))
+		return ec.resolvers.Mutation().DeliveryMoveCar(rctx, fc.Args["id"].(string), fc.Args["carId"].(string), fc.Args["directions"].([]model.Direction), fc.Args["ownerToken"].(*string))
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -60704,6 +61466,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryMoveCar(ctx context.Co
 				return ec.fieldContext_Delivery_CarView_freeBoxes(ctx, field)
 			case "cargo":
 				return ec.fieldContext_Delivery_CarView_cargo(ctx, field)
+			case "cargoOrders":
+				return ec.fieldContext_Delivery_CarView_cargoOrders(ctx, field)
 			case "state":
 				return ec.fieldContext_Delivery_CarView_state(ctx, field)
 			case "queuedMove":
@@ -60722,6 +61486,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryMoveCar(ctx context.Co
 				return ec.fieldContext_Delivery_CarView_purchasePrice(ctx, field)
 			case "resaleValue":
 				return ec.fieldContext_Delivery_CarView_resaleValue(ctx, field)
+			case "stepCost":
+				return ec.fieldContext_Delivery_CarView_stepCost(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Delivery_CarView", field.Name)
 		},
@@ -60803,6 +61569,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryClearMoves(ctx context
 				return ec.fieldContext_Delivery_CarView_freeBoxes(ctx, field)
 			case "cargo":
 				return ec.fieldContext_Delivery_CarView_cargo(ctx, field)
+			case "cargoOrders":
+				return ec.fieldContext_Delivery_CarView_cargoOrders(ctx, field)
 			case "state":
 				return ec.fieldContext_Delivery_CarView_state(ctx, field)
 			case "queuedMove":
@@ -60821,6 +61589,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryClearMoves(ctx context
 				return ec.fieldContext_Delivery_CarView_purchasePrice(ctx, field)
 			case "resaleValue":
 				return ec.fieldContext_Delivery_CarView_resaleValue(ctx, field)
+			case "stepCost":
+				return ec.fieldContext_Delivery_CarView_stepCost(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Delivery_CarView", field.Name)
 		},
@@ -60904,6 +61674,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryWaitUntil(ctx context.
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -60928,8 +61700,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryWaitUntil(ctx context.
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -61051,6 +61823,8 @@ func (ec *executionContext) fieldContext_Mutation_deliverySetSpeed(ctx context.C
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -61075,8 +61849,8 @@ func (ec *executionContext) fieldContext_Mutation_deliverySetSpeed(ctx context.C
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -61198,6 +61972,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryAssignOrder(ctx contex
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -61222,8 +61998,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryAssignOrder(ctx contex
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -61345,6 +62121,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryUnassignOrder(ctx cont
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -61369,8 +62147,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryUnassignOrder(ctx cont
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -61492,6 +62270,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryTransferOrder(ctx cont
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -61516,8 +62296,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryTransferOrder(ctx cont
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -61639,6 +62419,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryDeclineOrder(ctx conte
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -61663,8 +62445,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryDeclineOrder(ctx conte
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -61786,6 +62568,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryWinBackCustomer(ctx co
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -61810,8 +62594,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryWinBackCustomer(ctx co
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -61933,6 +62717,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryBuyCar(ctx context.Con
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -61957,8 +62743,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryBuyCar(ctx context.Con
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -62080,6 +62866,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryBuild(ctx context.Cont
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -62104,8 +62892,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryBuild(ctx context.Cont
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -62227,6 +63015,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryAcceptContract(ctx con
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -62251,8 +63041,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryAcceptContract(ctx con
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -62374,6 +63164,8 @@ func (ec *executionContext) fieldContext_Mutation_deliverySellCar(ctx context.Co
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -62398,8 +63190,8 @@ func (ec *executionContext) fieldContext_Mutation_deliverySellCar(ctx context.Co
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -62450,153 +63242,6 @@ func (ec *executionContext) fieldContext_Mutation_deliverySellCar(ctx context.Co
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_deliverySellCar_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Mutation_deliveryBuyTier(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Mutation_deliveryBuyTier(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Mutation().DeliveryBuyTier(rctx, fc.Args["id"].(string), fc.Args["ownerToken"].(*string))
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(*model.Snapshot)
-	fc.Result = res
-	return ec.marshalNDelivery_Snapshot2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐSnapshot(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Mutation_deliveryBuyTier(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			switch field.Name {
-			case "infrastructure":
-				return ec.fieldContext_Delivery_Snapshot_infrastructure(ctx, field)
-			case "forecast":
-				return ec.fieldContext_Delivery_Snapshot_forecast(ctx, field)
-			case "activeDisruptions":
-				return ec.fieldContext_Delivery_Snapshot_activeDisruptions(ctx, field)
-			case "contractOffers":
-				return ec.fieldContext_Delivery_Snapshot_contractOffers(ctx, field)
-			case "activeContracts":
-				return ec.fieldContext_Delivery_Snapshot_activeContracts(ctx, field)
-			case "contractHistory":
-				return ec.fieldContext_Delivery_Snapshot_contractHistory(ctx, field)
-			case "builds":
-				return ec.fieldContext_Delivery_Snapshot_builds(ctx, field)
-			case "id":
-				return ec.fieldContext_Delivery_Snapshot_id(ctx, field)
-			case "createdAt":
-				return ec.fieldContext_Delivery_Snapshot_createdAt(ctx, field)
-			case "displayName":
-				return ec.fieldContext_Delivery_Snapshot_displayName(ctx, field)
-			case "seed":
-				return ec.fieldContext_Delivery_Snapshot_seed(ctx, field)
-			case "startingMoney":
-				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
-			case "tick":
-				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
-			case "speed":
-				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
-			case "paused":
-				return ec.fieldContext_Delivery_Snapshot_paused(ctx, field)
-			case "mode":
-				return ec.fieldContext_Delivery_Snapshot_mode(ctx, field)
-			case "runOver":
-				return ec.fieldContext_Delivery_Snapshot_runOver(ctx, field)
-			case "endReason":
-				return ec.fieldContext_Delivery_Snapshot_endReason(ctx, field)
-			case "endTick":
-				return ec.fieldContext_Delivery_Snapshot_endTick(ctx, field)
-			case "score":
-				return ec.fieldContext_Delivery_Snapshot_score(ctx, field)
-			case "finalScore":
-				return ec.fieldContext_Delivery_Snapshot_finalScore(ctx, field)
-			case "creditLimit":
-				return ec.fieldContext_Delivery_Snapshot_creditLimit(ctx, field)
-			case "interestDueEstimate":
-				return ec.fieldContext_Delivery_Snapshot_interestDueEstimate(ctx, field)
-			case "bankruptcyRisk":
-				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
-			case "licenses":
-				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
-			case "tickMs":
-				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
-			case "durationSeconds":
-				return ec.fieldContext_Delivery_Snapshot_durationSeconds(ctx, field)
-			case "city":
-				return ec.fieldContext_Delivery_Snapshot_city(ctx, field)
-			case "customers":
-				return ec.fieldContext_Delivery_Snapshot_customers(ctx, field)
-			case "districts":
-				return ec.fieldContext_Delivery_Snapshot_districts(ctx, field)
-			case "calendar":
-				return ec.fieldContext_Delivery_Snapshot_calendar(ctx, field)
-			case "economy":
-				return ec.fieldContext_Delivery_Snapshot_economy(ctx, field)
-			case "cars":
-				return ec.fieldContext_Delivery_Snapshot_cars(ctx, field)
-			case "orders":
-				return ec.fieldContext_Delivery_Snapshot_orders(ctx, field)
-			case "openOrders":
-				return ec.fieldContext_Delivery_Snapshot_openOrders(ctx, field)
-			case "batches":
-				return ec.fieldContext_Delivery_Snapshot_batches(ctx, field)
-			case "modifiers":
-				return ec.fieldContext_Delivery_Snapshot_modifiers(ctx, field)
-			case "ledger":
-				return ec.fieldContext_Delivery_Snapshot_ledger(ctx, field)
-			case "carClasses":
-				return ec.fieldContext_Delivery_Snapshot_carClasses(ctx, field)
-			case "tier":
-				return ec.fieldContext_Delivery_Snapshot_tier(ctx, field)
-			case "pressure":
-				return ec.fieldContext_Delivery_Snapshot_pressure(ctx, field)
-			case "tiers":
-				return ec.fieldContext_Delivery_Snapshot_tiers(ctx, field)
-			case "events":
-				return ec.fieldContext_Delivery_Snapshot_events(ctx, field)
-			case "eventCapacity":
-				return ec.fieldContext_Delivery_Snapshot_eventCapacity(ctx, field)
-			}
-			return nil, fmt.Errorf("no field named %q was found under type Delivery_Snapshot", field.Name)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_deliveryBuyTier_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -62668,6 +63313,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryBuyLicense(ctx context
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -62692,8 +63339,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryBuyLicense(ctx context
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -62744,447 +63391,6 @@ func (ec *executionContext) fieldContext_Mutation_deliveryBuyLicense(ctx context
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_deliveryBuyLicense_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Mutation_deliveryUpsertRule(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Mutation_deliveryUpsertRule(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Mutation().DeliveryUpsertRule(rctx, fc.Args["id"].(string), fc.Args["rule"].(model.RuleInput), fc.Args["ownerToken"].(*string))
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(*model.Snapshot)
-	fc.Result = res
-	return ec.marshalNDelivery_Snapshot2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐSnapshot(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Mutation_deliveryUpsertRule(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			switch field.Name {
-			case "infrastructure":
-				return ec.fieldContext_Delivery_Snapshot_infrastructure(ctx, field)
-			case "forecast":
-				return ec.fieldContext_Delivery_Snapshot_forecast(ctx, field)
-			case "activeDisruptions":
-				return ec.fieldContext_Delivery_Snapshot_activeDisruptions(ctx, field)
-			case "contractOffers":
-				return ec.fieldContext_Delivery_Snapshot_contractOffers(ctx, field)
-			case "activeContracts":
-				return ec.fieldContext_Delivery_Snapshot_activeContracts(ctx, field)
-			case "contractHistory":
-				return ec.fieldContext_Delivery_Snapshot_contractHistory(ctx, field)
-			case "builds":
-				return ec.fieldContext_Delivery_Snapshot_builds(ctx, field)
-			case "id":
-				return ec.fieldContext_Delivery_Snapshot_id(ctx, field)
-			case "createdAt":
-				return ec.fieldContext_Delivery_Snapshot_createdAt(ctx, field)
-			case "displayName":
-				return ec.fieldContext_Delivery_Snapshot_displayName(ctx, field)
-			case "seed":
-				return ec.fieldContext_Delivery_Snapshot_seed(ctx, field)
-			case "startingMoney":
-				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
-			case "tick":
-				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
-			case "speed":
-				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
-			case "paused":
-				return ec.fieldContext_Delivery_Snapshot_paused(ctx, field)
-			case "mode":
-				return ec.fieldContext_Delivery_Snapshot_mode(ctx, field)
-			case "runOver":
-				return ec.fieldContext_Delivery_Snapshot_runOver(ctx, field)
-			case "endReason":
-				return ec.fieldContext_Delivery_Snapshot_endReason(ctx, field)
-			case "endTick":
-				return ec.fieldContext_Delivery_Snapshot_endTick(ctx, field)
-			case "score":
-				return ec.fieldContext_Delivery_Snapshot_score(ctx, field)
-			case "finalScore":
-				return ec.fieldContext_Delivery_Snapshot_finalScore(ctx, field)
-			case "creditLimit":
-				return ec.fieldContext_Delivery_Snapshot_creditLimit(ctx, field)
-			case "interestDueEstimate":
-				return ec.fieldContext_Delivery_Snapshot_interestDueEstimate(ctx, field)
-			case "bankruptcyRisk":
-				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
-			case "licenses":
-				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
-			case "tickMs":
-				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
-			case "durationSeconds":
-				return ec.fieldContext_Delivery_Snapshot_durationSeconds(ctx, field)
-			case "city":
-				return ec.fieldContext_Delivery_Snapshot_city(ctx, field)
-			case "customers":
-				return ec.fieldContext_Delivery_Snapshot_customers(ctx, field)
-			case "districts":
-				return ec.fieldContext_Delivery_Snapshot_districts(ctx, field)
-			case "calendar":
-				return ec.fieldContext_Delivery_Snapshot_calendar(ctx, field)
-			case "economy":
-				return ec.fieldContext_Delivery_Snapshot_economy(ctx, field)
-			case "cars":
-				return ec.fieldContext_Delivery_Snapshot_cars(ctx, field)
-			case "orders":
-				return ec.fieldContext_Delivery_Snapshot_orders(ctx, field)
-			case "openOrders":
-				return ec.fieldContext_Delivery_Snapshot_openOrders(ctx, field)
-			case "batches":
-				return ec.fieldContext_Delivery_Snapshot_batches(ctx, field)
-			case "modifiers":
-				return ec.fieldContext_Delivery_Snapshot_modifiers(ctx, field)
-			case "ledger":
-				return ec.fieldContext_Delivery_Snapshot_ledger(ctx, field)
-			case "carClasses":
-				return ec.fieldContext_Delivery_Snapshot_carClasses(ctx, field)
-			case "tier":
-				return ec.fieldContext_Delivery_Snapshot_tier(ctx, field)
-			case "pressure":
-				return ec.fieldContext_Delivery_Snapshot_pressure(ctx, field)
-			case "tiers":
-				return ec.fieldContext_Delivery_Snapshot_tiers(ctx, field)
-			case "events":
-				return ec.fieldContext_Delivery_Snapshot_events(ctx, field)
-			case "eventCapacity":
-				return ec.fieldContext_Delivery_Snapshot_eventCapacity(ctx, field)
-			}
-			return nil, fmt.Errorf("no field named %q was found under type Delivery_Snapshot", field.Name)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_deliveryUpsertRule_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Mutation_deliveryDeleteRule(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Mutation_deliveryDeleteRule(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Mutation().DeliveryDeleteRule(rctx, fc.Args["id"].(string), fc.Args["ruleId"].(string), fc.Args["ownerToken"].(*string))
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(*model.Snapshot)
-	fc.Result = res
-	return ec.marshalNDelivery_Snapshot2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐSnapshot(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Mutation_deliveryDeleteRule(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			switch field.Name {
-			case "infrastructure":
-				return ec.fieldContext_Delivery_Snapshot_infrastructure(ctx, field)
-			case "forecast":
-				return ec.fieldContext_Delivery_Snapshot_forecast(ctx, field)
-			case "activeDisruptions":
-				return ec.fieldContext_Delivery_Snapshot_activeDisruptions(ctx, field)
-			case "contractOffers":
-				return ec.fieldContext_Delivery_Snapshot_contractOffers(ctx, field)
-			case "activeContracts":
-				return ec.fieldContext_Delivery_Snapshot_activeContracts(ctx, field)
-			case "contractHistory":
-				return ec.fieldContext_Delivery_Snapshot_contractHistory(ctx, field)
-			case "builds":
-				return ec.fieldContext_Delivery_Snapshot_builds(ctx, field)
-			case "id":
-				return ec.fieldContext_Delivery_Snapshot_id(ctx, field)
-			case "createdAt":
-				return ec.fieldContext_Delivery_Snapshot_createdAt(ctx, field)
-			case "displayName":
-				return ec.fieldContext_Delivery_Snapshot_displayName(ctx, field)
-			case "seed":
-				return ec.fieldContext_Delivery_Snapshot_seed(ctx, field)
-			case "startingMoney":
-				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
-			case "tick":
-				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
-			case "speed":
-				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
-			case "paused":
-				return ec.fieldContext_Delivery_Snapshot_paused(ctx, field)
-			case "mode":
-				return ec.fieldContext_Delivery_Snapshot_mode(ctx, field)
-			case "runOver":
-				return ec.fieldContext_Delivery_Snapshot_runOver(ctx, field)
-			case "endReason":
-				return ec.fieldContext_Delivery_Snapshot_endReason(ctx, field)
-			case "endTick":
-				return ec.fieldContext_Delivery_Snapshot_endTick(ctx, field)
-			case "score":
-				return ec.fieldContext_Delivery_Snapshot_score(ctx, field)
-			case "finalScore":
-				return ec.fieldContext_Delivery_Snapshot_finalScore(ctx, field)
-			case "creditLimit":
-				return ec.fieldContext_Delivery_Snapshot_creditLimit(ctx, field)
-			case "interestDueEstimate":
-				return ec.fieldContext_Delivery_Snapshot_interestDueEstimate(ctx, field)
-			case "bankruptcyRisk":
-				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
-			case "licenses":
-				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
-			case "tickMs":
-				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
-			case "durationSeconds":
-				return ec.fieldContext_Delivery_Snapshot_durationSeconds(ctx, field)
-			case "city":
-				return ec.fieldContext_Delivery_Snapshot_city(ctx, field)
-			case "customers":
-				return ec.fieldContext_Delivery_Snapshot_customers(ctx, field)
-			case "districts":
-				return ec.fieldContext_Delivery_Snapshot_districts(ctx, field)
-			case "calendar":
-				return ec.fieldContext_Delivery_Snapshot_calendar(ctx, field)
-			case "economy":
-				return ec.fieldContext_Delivery_Snapshot_economy(ctx, field)
-			case "cars":
-				return ec.fieldContext_Delivery_Snapshot_cars(ctx, field)
-			case "orders":
-				return ec.fieldContext_Delivery_Snapshot_orders(ctx, field)
-			case "openOrders":
-				return ec.fieldContext_Delivery_Snapshot_openOrders(ctx, field)
-			case "batches":
-				return ec.fieldContext_Delivery_Snapshot_batches(ctx, field)
-			case "modifiers":
-				return ec.fieldContext_Delivery_Snapshot_modifiers(ctx, field)
-			case "ledger":
-				return ec.fieldContext_Delivery_Snapshot_ledger(ctx, field)
-			case "carClasses":
-				return ec.fieldContext_Delivery_Snapshot_carClasses(ctx, field)
-			case "tier":
-				return ec.fieldContext_Delivery_Snapshot_tier(ctx, field)
-			case "pressure":
-				return ec.fieldContext_Delivery_Snapshot_pressure(ctx, field)
-			case "tiers":
-				return ec.fieldContext_Delivery_Snapshot_tiers(ctx, field)
-			case "events":
-				return ec.fieldContext_Delivery_Snapshot_events(ctx, field)
-			case "eventCapacity":
-				return ec.fieldContext_Delivery_Snapshot_eventCapacity(ctx, field)
-			}
-			return nil, fmt.Errorf("no field named %q was found under type Delivery_Snapshot", field.Name)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_deliveryDeleteRule_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
-		ec.Error(ctx, err)
-		return fc, err
-	}
-	return fc, nil
-}
-
-func (ec *executionContext) _Mutation_deliveryReorderRules(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	fc, err := ec.fieldContext_Mutation_deliveryReorderRules(ctx, field)
-	if err != nil {
-		return graphql.Null
-	}
-	ctx = graphql.WithFieldContext(ctx, fc)
-	defer func() {
-		if r := recover(); r != nil {
-			ec.Error(ctx, ec.Recover(ctx, r))
-			ret = graphql.Null
-		}
-	}()
-	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
-		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Mutation().DeliveryReorderRules(rctx, fc.Args["id"].(string), fc.Args["ids"].([]string), fc.Args["ownerToken"].(*string))
-	})
-	if err != nil {
-		ec.Error(ctx, err)
-		return graphql.Null
-	}
-	if resTmp == nil {
-		if !graphql.HasFieldError(ctx, fc) {
-			ec.Errorf(ctx, "must not be null")
-		}
-		return graphql.Null
-	}
-	res := resTmp.(*model.Snapshot)
-	fc.Result = res
-	return ec.marshalNDelivery_Snapshot2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐSnapshot(ctx, field.Selections, res)
-}
-
-func (ec *executionContext) fieldContext_Mutation_deliveryReorderRules(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Mutation",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			switch field.Name {
-			case "infrastructure":
-				return ec.fieldContext_Delivery_Snapshot_infrastructure(ctx, field)
-			case "forecast":
-				return ec.fieldContext_Delivery_Snapshot_forecast(ctx, field)
-			case "activeDisruptions":
-				return ec.fieldContext_Delivery_Snapshot_activeDisruptions(ctx, field)
-			case "contractOffers":
-				return ec.fieldContext_Delivery_Snapshot_contractOffers(ctx, field)
-			case "activeContracts":
-				return ec.fieldContext_Delivery_Snapshot_activeContracts(ctx, field)
-			case "contractHistory":
-				return ec.fieldContext_Delivery_Snapshot_contractHistory(ctx, field)
-			case "builds":
-				return ec.fieldContext_Delivery_Snapshot_builds(ctx, field)
-			case "id":
-				return ec.fieldContext_Delivery_Snapshot_id(ctx, field)
-			case "createdAt":
-				return ec.fieldContext_Delivery_Snapshot_createdAt(ctx, field)
-			case "displayName":
-				return ec.fieldContext_Delivery_Snapshot_displayName(ctx, field)
-			case "seed":
-				return ec.fieldContext_Delivery_Snapshot_seed(ctx, field)
-			case "startingMoney":
-				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
-			case "tick":
-				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
-			case "speed":
-				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
-			case "paused":
-				return ec.fieldContext_Delivery_Snapshot_paused(ctx, field)
-			case "mode":
-				return ec.fieldContext_Delivery_Snapshot_mode(ctx, field)
-			case "runOver":
-				return ec.fieldContext_Delivery_Snapshot_runOver(ctx, field)
-			case "endReason":
-				return ec.fieldContext_Delivery_Snapshot_endReason(ctx, field)
-			case "endTick":
-				return ec.fieldContext_Delivery_Snapshot_endTick(ctx, field)
-			case "score":
-				return ec.fieldContext_Delivery_Snapshot_score(ctx, field)
-			case "finalScore":
-				return ec.fieldContext_Delivery_Snapshot_finalScore(ctx, field)
-			case "creditLimit":
-				return ec.fieldContext_Delivery_Snapshot_creditLimit(ctx, field)
-			case "interestDueEstimate":
-				return ec.fieldContext_Delivery_Snapshot_interestDueEstimate(ctx, field)
-			case "bankruptcyRisk":
-				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
-			case "licenses":
-				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
-			case "tickMs":
-				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
-			case "durationSeconds":
-				return ec.fieldContext_Delivery_Snapshot_durationSeconds(ctx, field)
-			case "city":
-				return ec.fieldContext_Delivery_Snapshot_city(ctx, field)
-			case "customers":
-				return ec.fieldContext_Delivery_Snapshot_customers(ctx, field)
-			case "districts":
-				return ec.fieldContext_Delivery_Snapshot_districts(ctx, field)
-			case "calendar":
-				return ec.fieldContext_Delivery_Snapshot_calendar(ctx, field)
-			case "economy":
-				return ec.fieldContext_Delivery_Snapshot_economy(ctx, field)
-			case "cars":
-				return ec.fieldContext_Delivery_Snapshot_cars(ctx, field)
-			case "orders":
-				return ec.fieldContext_Delivery_Snapshot_orders(ctx, field)
-			case "openOrders":
-				return ec.fieldContext_Delivery_Snapshot_openOrders(ctx, field)
-			case "batches":
-				return ec.fieldContext_Delivery_Snapshot_batches(ctx, field)
-			case "modifiers":
-				return ec.fieldContext_Delivery_Snapshot_modifiers(ctx, field)
-			case "ledger":
-				return ec.fieldContext_Delivery_Snapshot_ledger(ctx, field)
-			case "carClasses":
-				return ec.fieldContext_Delivery_Snapshot_carClasses(ctx, field)
-			case "tier":
-				return ec.fieldContext_Delivery_Snapshot_tier(ctx, field)
-			case "pressure":
-				return ec.fieldContext_Delivery_Snapshot_pressure(ctx, field)
-			case "tiers":
-				return ec.fieldContext_Delivery_Snapshot_tiers(ctx, field)
-			case "events":
-				return ec.fieldContext_Delivery_Snapshot_events(ctx, field)
-			case "eventCapacity":
-				return ec.fieldContext_Delivery_Snapshot_eventCapacity(ctx, field)
-			}
-			return nil, fmt.Errorf("no field named %q was found under type Delivery_Snapshot", field.Name)
-		},
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			err = ec.Recover(ctx, r)
-			ec.Error(ctx, err)
-		}
-	}()
-	ctx = graphql.WithFieldContext(ctx, fc)
-	if fc.Args, err = ec.field_Mutation_deliveryReorderRules_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -63256,6 +63462,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryDriveTo(ctx context.Co
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -63280,8 +63488,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryDriveTo(ctx context.Co
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -63403,6 +63611,8 @@ func (ec *executionContext) fieldContext_Mutation_deliverySetAutoRun(ctx context
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -63427,8 +63637,8 @@ func (ec *executionContext) fieldContext_Mutation_deliverySetAutoRun(ctx context
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -63550,6 +63760,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryCancelDrive(ctx contex
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -63574,8 +63786,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryCancelDrive(ctx contex
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -63697,6 +63909,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryTowCar(ctx context.Con
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -63721,8 +63935,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryTowCar(ctx context.Con
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -63844,6 +64058,8 @@ func (ec *executionContext) fieldContext_Mutation_deliverySaveSession(ctx contex
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -63868,8 +64084,8 @@ func (ec *executionContext) fieldContext_Mutation_deliverySaveSession(ctx contex
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -63991,6 +64207,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryRetire(ctx context.Con
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -64015,8 +64233,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryRetire(ctx context.Con
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -64138,6 +64356,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryRenameSession(ctx cont
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -64162,8 +64382,8 @@ func (ec *executionContext) fieldContext_Mutation_deliveryRenameSession(ctx cont
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -65204,6 +65424,8 @@ func (ec *executionContext) fieldContext_Query_delivery(_ context.Context, field
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			switch field.Name {
+			case "assignQuote":
+				return ec.fieldContext_Delivery_Query_assignQuote(ctx, field)
 			case "buildQuote":
 				return ec.fieldContext_Delivery_Query_buildQuote(ctx, field)
 			case "health":
@@ -65220,6 +65442,8 @@ func (ec *executionContext) fieldContext_Query_delivery(_ context.Context, field
 				return ec.fieldContext_Delivery_Query_leaderboard(ctx, field)
 			case "metricHistory":
 				return ec.fieldContext_Delivery_Query_metricHistory(ctx, field)
+			case "fleetHistory":
+				return ec.fieldContext_Delivery_Query_fleetHistory(ctx, field)
 			case "tickDurations":
 				return ec.fieldContext_Delivery_Query_tickDurations(ctx, field)
 			case "session":
@@ -65408,6 +65632,8 @@ func (ec *executionContext) fieldContext_Query_tesla(_ context.Context, field gr
 				return ec.fieldContext_Tesla_Query_gameState(ctx, field)
 			case "history":
 				return ec.fieldContext_Tesla_Query_history(ctx, field)
+			case "progressHistory":
+				return ec.fieldContext_Tesla_Query_progressHistory(ctx, field)
 			case "maps":
 				return ec.fieldContext_Tesla_Query_maps(ctx, field)
 			case "map":
@@ -65683,6 +65909,8 @@ func (ec *executionContext) fieldContext_Subscription_deliverySession(ctx contex
 				return ec.fieldContext_Delivery_Snapshot_startingMoney(ctx, field)
 			case "tick":
 				return ec.fieldContext_Delivery_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Delivery_Snapshot_seq(ctx, field)
 			case "speed":
 				return ec.fieldContext_Delivery_Snapshot_speed(ctx, field)
 			case "paused":
@@ -65707,8 +65935,8 @@ func (ec *executionContext) fieldContext_Subscription_deliverySession(ctx contex
 				return ec.fieldContext_Delivery_Snapshot_bankruptcyRisk(ctx, field)
 			case "licenses":
 				return ec.fieldContext_Delivery_Snapshot_licenses(ctx, field)
-			case "rules":
-				return ec.fieldContext_Delivery_Snapshot_rules(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Delivery_Snapshot_licenseOffers(ctx, field)
 			case "tickMs":
 				return ec.fieldContext_Delivery_Snapshot_tickMs(ctx, field)
 			case "durationSeconds":
@@ -72384,6 +72612,188 @@ func (ec *executionContext) fieldContext_Tesla_Position_y(_ context.Context, fie
 	return fc, nil
 }
 
+func (ec *executionContext) _Tesla_ProgressPoint_move(ctx context.Context, field graphql.CollectedField, obj *model5.ProgressPoint) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Tesla_ProgressPoint_move(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Move, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Tesla_ProgressPoint_move(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Tesla_ProgressPoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Tesla_ProgressPoint_value(ctx context.Context, field graphql.CollectedField, obj *model5.ProgressPoint) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Tesla_ProgressPoint_value(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Value, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(float64)
+	fc.Result = res
+	return ec.marshalNFloat2float64(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Tesla_ProgressPoint_value(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Tesla_ProgressPoint",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Tesla_ProgressSeries_sessionId(ctx context.Context, field graphql.CollectedField, obj *model5.ProgressSeries) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Tesla_ProgressSeries_sessionId(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.SessionID, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNID2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Tesla_ProgressSeries_sessionId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Tesla_ProgressSeries",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type ID does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Tesla_ProgressSeries_points(ctx context.Context, field graphql.CollectedField, obj *model5.ProgressSeries) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Tesla_ProgressSeries_points(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Points, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]*model5.ProgressPoint)
+	fc.Result = res
+	return ec.marshalNTesla_ProgressPoint2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressPointᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Tesla_ProgressSeries_points(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Tesla_ProgressSeries",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "move":
+				return ec.fieldContext_Tesla_ProgressPoint_move(ctx, field)
+			case "value":
+				return ec.fieldContext_Tesla_ProgressPoint_value(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Tesla_ProgressPoint", field.Name)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Tesla_Query_session(ctx context.Context, field graphql.CollectedField, obj *graph5.Resolver) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Tesla_Query_session(ctx, field)
 	if err != nil {
@@ -72751,6 +73161,67 @@ func (ec *executionContext) fieldContext_Tesla_Query_history(ctx context.Context
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Tesla_Query_history_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Tesla_Query_progressHistory(ctx context.Context, field graphql.CollectedField, obj *graph5.Resolver) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Tesla_Query_progressHistory(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Tesla_Query().ProgressHistory(rctx, obj, fc.Args["metric"].(model5.ProgressMetric), fc.Args["ids"].([]string), fc.Args["fromMove"].(*int), fc.Args["toMove"].(*int), fc.Args["maxPoints"].(*int))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]*model5.ProgressSeries)
+	fc.Result = res
+	return ec.marshalNTesla_ProgressSeries2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressSeriesᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Tesla_Query_progressHistory(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Tesla_Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "sessionId":
+				return ec.fieldContext_Tesla_ProgressSeries_sessionId(ctx, field)
+			case "points":
+				return ec.fieldContext_Tesla_ProgressSeries_points(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Tesla_ProgressSeries", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Tesla_Query_progressHistory_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -76569,96 +77040,6 @@ func (ec *executionContext) fieldContext___Type_isOneOf(_ context.Context, field
 
 // region    **************************** input.gotpl *****************************
 
-func (ec *executionContext) unmarshalInputDelivery_RuleInput(ctx context.Context, obj any) (model.RuleInput, error) {
-	var it model.RuleInput
-	asMap := map[string]any{}
-	for k, v := range obj.(map[string]any) {
-		asMap[k] = v
-	}
-
-	fieldsInOrder := [...]string{"id", "priority", "enabled", "kinds", "districts", "maxBoxes", "minPay", "classes", "pick", "autoDecline"}
-	for _, k := range fieldsInOrder {
-		v, ok := asMap[k]
-		if !ok {
-			continue
-		}
-		switch k {
-		case "id":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
-			data, err := ec.unmarshalOID2ᚖstring(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.ID = data
-		case "priority":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("priority"))
-			data, err := ec.unmarshalNInt2int(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Priority = data
-		case "enabled":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("enabled"))
-			data, err := ec.unmarshalNBoolean2bool(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Enabled = data
-		case "kinds":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("kinds"))
-			data, err := ec.unmarshalNDelivery_OrderKind2ᚕgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐOrderKindᚄ(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Kinds = data
-		case "districts":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("districts"))
-			data, err := ec.unmarshalNString2ᚕstringᚄ(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Districts = data
-		case "maxBoxes":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("maxBoxes"))
-			data, err := ec.unmarshalNInt2int(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.MaxBoxes = data
-		case "minPay":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("minPay"))
-			data, err := ec.unmarshalNInt2int(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.MinPay = data
-		case "classes":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("classes"))
-			data, err := ec.unmarshalNString2ᚕstringᚄ(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Classes = data
-		case "pick":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("pick"))
-			data, err := ec.unmarshalNDelivery_DispatchPick2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐDispatchPick(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.Pick = data
-		case "autoDecline":
-			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("autoDecline"))
-			data, err := ec.unmarshalNBoolean2bool(ctx, v)
-			if err != nil {
-				return it, err
-			}
-			it.AutoDecline = data
-		}
-	}
-
-	return it, nil
-}
-
 func (ec *executionContext) unmarshalInputDelivery_SessionClaimInput(ctx context.Context, obj any) (model.SessionClaimInput, error) {
 	var it model.SessionClaimInput
 	asMap := map[string]any{}
@@ -77528,6 +77909,95 @@ func (ec *executionContext) _Delivery_AdminDeleteResult(ctx context.Context, sel
 	return out
 }
 
+var delivery_AssignQuoteImplementors = []string{"Delivery_AssignQuote"}
+
+func (ec *executionContext) _Delivery_AssignQuote(ctx context.Context, sel ast.SelectionSet, obj *model.AssignQuote) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, delivery_AssignQuoteImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("Delivery_AssignQuote")
+		case "valid":
+			out.Values[i] = ec._Delivery_AssignQuote_valid(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "reason":
+			out.Values[i] = ec._Delivery_AssignQuote_reason(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pay":
+			out.Values[i] = ec._Delivery_AssignQuote_pay(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deadheadTiles":
+			out.Values[i] = ec._Delivery_AssignQuote_deadheadTiles(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "routeTiles":
+			out.Values[i] = ec._Delivery_AssignQuote_routeTiles(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "energy":
+			out.Values[i] = ec._Delivery_AssignQuote_energy(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "energyUnitPrice":
+			out.Values[i] = ec._Delivery_AssignQuote_energyUnitPrice(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "energyCost":
+			out.Values[i] = ec._Delivery_AssignQuote_energyCost(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "margin":
+			out.Values[i] = ec._Delivery_AssignQuote_margin(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "batteryAfter":
+			out.Values[i] = ec._Delivery_AssignQuote_batteryAfter(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deadlineTick":
+			out.Values[i] = ec._Delivery_AssignQuote_deadlineTick(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var delivery_BatchViewImplementors = []string{"Delivery_BatchView"}
 
 func (ec *executionContext) _Delivery_BatchView(ctx context.Context, sel ast.SelectionSet, obj *model.BatchView) graphql.Marshaler {
@@ -77856,6 +78326,11 @@ func (ec *executionContext) _Delivery_CarCostView(ctx context.Context, sel ast.S
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "name":
+			out.Values[i] = ec._Delivery_CarCostView_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "wagePerDay":
 			out.Values[i] = ec._Delivery_CarCostView_wagePerDay(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -77977,101 +78452,142 @@ func (ec *executionContext) _Delivery_CarView(ctx context.Context, sel ast.Selec
 		case "id":
 			out.Values[i] = ec._Delivery_CarView_id(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "name":
 			out.Values[i] = ec._Delivery_CarView_name(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "className":
 			out.Values[i] = ec._Delivery_CarView_className(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "x":
 			out.Values[i] = ec._Delivery_CarView_x(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "y":
 			out.Values[i] = ec._Delivery_CarView_y(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "battery":
 			out.Values[i] = ec._Delivery_CarView_battery(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "maxBattery":
 			out.Values[i] = ec._Delivery_CarView_maxBattery(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "batteryPct":
 			out.Values[i] = ec._Delivery_CarView_batteryPct(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "capacity":
 			out.Values[i] = ec._Delivery_CarView_capacity(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "load":
 			out.Values[i] = ec._Delivery_CarView_load(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "freeBoxes":
 			out.Values[i] = ec._Delivery_CarView_freeBoxes(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "cargo":
 			out.Values[i] = ec._Delivery_CarView_cargo(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "cargoOrders":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Delivery_CarView_cargoOrders(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "state":
 			out.Values[i] = ec._Delivery_CarView_state(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "queuedMove":
 			out.Values[i] = ec._Delivery_CarView_queuedMove(ctx, field, obj)
 		case "queuedMoves":
 			out.Values[i] = ec._Delivery_CarView_queuedMoves(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "stops":
 			out.Values[i] = ec._Delivery_CarView_stops(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "autoRun":
 			out.Values[i] = ec._Delivery_CarView_autoRun(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "lastReject":
 			out.Values[i] = ec._Delivery_CarView_lastReject(ctx, field, obj)
 		case "chargeDue":
 			out.Values[i] = ec._Delivery_CarView_chargeDue(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "purchasePrice":
 			out.Values[i] = ec._Delivery_CarView_purchasePrice(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "resaleValue":
 			out.Values[i] = ec._Delivery_CarView_resaleValue(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "stepCost":
+			out.Values[i] = ec._Delivery_CarView_stepCost(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
@@ -78268,6 +78784,11 @@ func (ec *executionContext) _Delivery_ChargingView(ctx context.Context, sel ast.
 			}
 		case "chargerPricePerTick":
 			out.Values[i] = ec._Delivery_ChargingView_chargerPricePerTick(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "depotPricePerTick":
+			out.Values[i] = ec._Delivery_ChargingView_depotPricePerTick(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -78526,90 +79047,6 @@ func (ec *executionContext) _Delivery_CityView(ctx context.Context, sel ast.Sele
 	return out
 }
 
-var delivery_ClosureViewImplementors = []string{"Delivery_ClosureView"}
-
-func (ec *executionContext) _Delivery_ClosureView(ctx context.Context, sel ast.SelectionSet, obj *model.ClosureView) graphql.Marshaler {
-	fields := graphql.CollectFields(ec.OperationContext, sel, delivery_ClosureViewImplementors)
-
-	out := graphql.NewFieldSet(fields)
-	deferred := make(map[string]*graphql.FieldSet)
-	for i, field := range fields {
-		switch field.Name {
-		case "__typename":
-			out.Values[i] = graphql.MarshalString("Delivery_ClosureView")
-		case "id":
-			out.Values[i] = ec._Delivery_ClosureView_id(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "reason":
-			out.Values[i] = ec._Delivery_ClosureView_reason(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "startTick":
-			out.Values[i] = ec._Delivery_ClosureView_startTick(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "endTick":
-			out.Values[i] = ec._Delivery_ClosureView_endTick(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "ticksLeft":
-			out.Values[i] = ec._Delivery_ClosureView_ticksLeft(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "tiles":
-			out.Values[i] = ec._Delivery_ClosureView_tiles(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "minX":
-			out.Values[i] = ec._Delivery_ClosureView_minX(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "minY":
-			out.Values[i] = ec._Delivery_ClosureView_minY(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "maxX":
-			out.Values[i] = ec._Delivery_ClosureView_maxX(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "maxY":
-			out.Values[i] = ec._Delivery_ClosureView_maxY(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		default:
-			panic("unknown field " + strconv.Quote(field.Name))
-		}
-	}
-	out.Dispatch(ctx)
-	if out.Invalids > 0 {
-		return graphql.Null
-	}
-
-	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
-
-	for label, dfs := range deferred {
-		ec.processDeferredGroup(graphql.DeferredGroup{
-			Label:    label,
-			Path:     graphql.GetPath(ctx),
-			FieldSet: dfs,
-			Context:  ctx,
-		})
-	}
-
-	return out
-}
-
 var delivery_ContractImplementors = []string{"Delivery_Contract"}
 
 func (ec *executionContext) _Delivery_Contract(ctx context.Context, sel ast.SelectionSet, obj *model.Contract) graphql.Marshaler {
@@ -78661,6 +79098,8 @@ func (ec *executionContext) _Delivery_Contract(ctx context.Context, sel ast.Sele
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "kitchen":
+			out.Values[i] = ec._Delivery_Contract_kitchen(ctx, field, obj)
 		case "target":
 			out.Values[i] = ec._Delivery_Contract_target(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -78800,6 +79239,8 @@ func (ec *executionContext) _Delivery_ContractOffer(ctx context.Context, sel ast
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "kitchen":
+			out.Values[i] = ec._Delivery_ContractOffer_kitchen(ctx, field, obj)
 		case "target":
 			out.Values[i] = ec._Delivery_ContractOffer_target(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -78892,100 +79333,6 @@ func (ec *executionContext) _Delivery_CreateSessionResult(ctx context.Context, s
 	return out
 }
 
-var delivery_DispatchRuleImplementors = []string{"Delivery_DispatchRule"}
-
-func (ec *executionContext) _Delivery_DispatchRule(ctx context.Context, sel ast.SelectionSet, obj *model.DispatchRule) graphql.Marshaler {
-	fields := graphql.CollectFields(ec.OperationContext, sel, delivery_DispatchRuleImplementors)
-
-	out := graphql.NewFieldSet(fields)
-	deferred := make(map[string]*graphql.FieldSet)
-	for i, field := range fields {
-		switch field.Name {
-		case "__typename":
-			out.Values[i] = graphql.MarshalString("Delivery_DispatchRule")
-		case "id":
-			out.Values[i] = ec._Delivery_DispatchRule_id(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "priority":
-			out.Values[i] = ec._Delivery_DispatchRule_priority(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "enabled":
-			out.Values[i] = ec._Delivery_DispatchRule_enabled(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "kinds":
-			out.Values[i] = ec._Delivery_DispatchRule_kinds(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "districts":
-			out.Values[i] = ec._Delivery_DispatchRule_districts(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "maxBoxes":
-			out.Values[i] = ec._Delivery_DispatchRule_maxBoxes(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "minPay":
-			out.Values[i] = ec._Delivery_DispatchRule_minPay(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "classes":
-			out.Values[i] = ec._Delivery_DispatchRule_classes(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "pick":
-			out.Values[i] = ec._Delivery_DispatchRule_pick(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "autoDecline":
-			out.Values[i] = ec._Delivery_DispatchRule_autoDecline(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "assignedThisMonth":
-			out.Values[i] = ec._Delivery_DispatchRule_assignedThisMonth(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "declinedThisMonth":
-			out.Values[i] = ec._Delivery_DispatchRule_declinedThisMonth(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		default:
-			panic("unknown field " + strconv.Quote(field.Name))
-		}
-	}
-	out.Dispatch(ctx)
-	if out.Invalids > 0 {
-		return graphql.Null
-	}
-
-	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
-
-	for label, dfs := range deferred {
-		ec.processDeferredGroup(graphql.DeferredGroup{
-			Label:    label,
-			Path:     graphql.GetPath(ctx),
-			FieldSet: dfs,
-			Context:  ctx,
-		})
-	}
-
-	return out
-}
-
 var delivery_DisruptionImplementors = []string{"Delivery_Disruption"}
 
 func (ec *executionContext) _Delivery_Disruption(ctx context.Context, sel ast.SelectionSet, obj *model.Disruption) graphql.Marshaler {
@@ -79037,6 +79384,8 @@ func (ec *executionContext) _Delivery_Disruption(ctx context.Context, sel ast.Se
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "kitchen":
+			out.Values[i] = ec._Delivery_Disruption_kitchen(ctx, field, obj)
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -79318,6 +79667,60 @@ func (ec *executionContext) _Delivery_EventView(ctx context.Context, sel ast.Sel
 	return out
 }
 
+var delivery_FleetSeriesImplementors = []string{"Delivery_FleetSeries"}
+
+func (ec *executionContext) _Delivery_FleetSeries(ctx context.Context, sel ast.SelectionSet, obj *model.FleetSeries) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, delivery_FleetSeriesImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("Delivery_FleetSeries")
+		case "sessionId":
+			out.Values[i] = ec._Delivery_FleetSeries_sessionId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "cityId":
+			out.Values[i] = ec._Delivery_FleetSeries_cityId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "carClass":
+			out.Values[i] = ec._Delivery_FleetSeries_carClass(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "points":
+			out.Values[i] = ec._Delivery_FleetSeries_points(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var delivery_HealthImplementors = []string{"Delivery_Health"}
 
 func (ec *executionContext) _Delivery_Health(ctx context.Context, sel ast.SelectionSet, obj *model.Health) graphql.Marshaler {
@@ -79368,11 +79771,6 @@ func (ec *executionContext) _Delivery_InfrastructureLimits(ctx context.Context, 
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("Delivery_InfrastructureLimits")
-		case "chargers":
-			out.Values[i] = ec._Delivery_InfrastructureLimits_chargers(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
 		case "hubLevels":
 			out.Values[i] = ec._Delivery_InfrastructureLimits_hubLevels(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -79858,6 +80256,62 @@ func (ec *executionContext) _Delivery_LedgerView(ctx context.Context, sel ast.Se
 	return out
 }
 
+var delivery_LicenseOfferImplementors = []string{"Delivery_LicenseOffer"}
+
+func (ec *executionContext) _Delivery_LicenseOffer(ctx context.Context, sel ast.SelectionSet, obj *model.LicenseOffer) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, delivery_LicenseOfferImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("Delivery_LicenseOffer")
+		case "license":
+			out.Values[i] = ec._Delivery_LicenseOffer_license(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "price":
+			out.Values[i] = ec._Delivery_LicenseOffer_price(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "perDay":
+			out.Values[i] = ec._Delivery_LicenseOffer_perDay(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "owned":
+			out.Values[i] = ec._Delivery_LicenseOffer_owned(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "requires":
+			out.Values[i] = ec._Delivery_LicenseOffer_requires(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var delivery_ModifierViewImplementors = []string{"Delivery_ModifierView"}
 
 func (ec *executionContext) _Delivery_ModifierView(ctx context.Context, sel ast.SelectionSet, obj *model.ModifierView) graphql.Marshaler {
@@ -80044,74 +80498,159 @@ func (ec *executionContext) _Delivery_OrderView(ctx context.Context, sel ast.Sel
 		case "id":
 			out.Values[i] = ec._Delivery_OrderView_id(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "kind":
 			out.Values[i] = ec._Delivery_OrderView_kind(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "item":
 			out.Values[i] = ec._Delivery_OrderView_item(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "itemName":
 			out.Values[i] = ec._Delivery_OrderView_itemName(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "quantity":
 			out.Values[i] = ec._Delivery_OrderView_quantity(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
-		case "kitchenId":
-			out.Values[i] = ec._Delivery_OrderView_kitchenId(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
+		case "kitchen":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Delivery_OrderView_kitchen(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
 			}
-		case "kitchenName":
-			out.Values[i] = ec._Delivery_OrderView_kitchenName(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
 			}
-		case "customerId":
-			out.Values[i] = ec._Delivery_OrderView_customerId(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "customer":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Delivery_OrderView_customer(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
 			}
-		case "customerName":
-			out.Values[i] = ec._Delivery_OrderView_customerName(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
 			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "district":
 			out.Values[i] = ec._Delivery_OrderView_district(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "payMultiplier":
 			out.Values[i] = ec._Delivery_OrderView_payMultiplier(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "state":
 			out.Values[i] = ec._Delivery_OrderView_state(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "assignedCar":
 			out.Values[i] = ec._Delivery_OrderView_assignedCar(ctx, field, obj)
+		case "car":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Delivery_OrderView_car(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "createdTick":
 			out.Values[i] = ec._Delivery_OrderView_createdTick(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "readyTick":
 			out.Values[i] = ec._Delivery_OrderView_readyTick(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "spoilTick":
 			out.Values[i] = ec._Delivery_OrderView_spoilTick(ctx, field, obj)
@@ -80120,32 +80659,32 @@ func (ec *executionContext) _Delivery_OrderView(ctx context.Context, sel ast.Sel
 		case "deadlineTick":
 			out.Values[i] = ec._Delivery_OrderView_deadlineTick(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "declinedTick":
 			out.Values[i] = ec._Delivery_OrderView_declinedTick(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "ticksLeft":
 			out.Values[i] = ec._Delivery_OrderView_ticksLeft(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "reward":
 			out.Values[i] = ec._Delivery_OrderView_reward(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "paid":
 			out.Values[i] = ec._Delivery_OrderView_paid(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "late":
 			out.Values[i] = ec._Delivery_OrderView_late(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
@@ -80228,27 +80767,27 @@ func (ec *executionContext) _Delivery_PointView(ctx context.Context, sel ast.Sel
 		case "id":
 			out.Values[i] = ec._Delivery_PointView_id(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "name":
 			out.Values[i] = ec._Delivery_PointView_name(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "x":
 			out.Values[i] = ec._Delivery_PointView_x(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "y":
 			out.Values[i] = ec._Delivery_PointView_y(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "chargeSlots":
 			out.Values[i] = ec._Delivery_PointView_chargeSlots(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "queueLength":
 			out.Values[i] = ec._Delivery_PointView_queueLength(ctx, field, obj)
@@ -80259,10 +80798,43 @@ func (ec *executionContext) _Delivery_PointView(ctx context.Context, sel ast.Sel
 		case "churned":
 			out.Values[i] = ec._Delivery_PointView_churned(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
-				out.Invalids++
+				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "churnedUntil":
 			out.Values[i] = ec._Delivery_PointView_churnedUntil(ctx, field, obj)
+		case "district":
+			field := field
+
+			innerFunc := func(ctx context.Context, _ *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Delivery_PointView_district(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -80341,6 +80913,42 @@ func (ec *executionContext) _Delivery_Query(ctx context.Context, sel ast.Selecti
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("Delivery_Query")
+		case "assignQuote":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Delivery_Query_assignQuote(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "buildQuote":
 			field := field
 
@@ -80597,6 +81205,42 @@ func (ec *executionContext) _Delivery_Query(ctx context.Context, sel ast.Selecti
 					}
 				}()
 				res = ec._Delivery_Query_metricHistory(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "fleetHistory":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Delivery_Query_fleetHistory(ctx, field, obj)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -80957,6 +81601,16 @@ func (ec *executionContext) _Delivery_SessionSummary(ctx context.Context, sel as
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "tier":
+			out.Values[i] = ec._Delivery_SessionSummary_tier(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "carCount":
+			out.Values[i] = ec._Delivery_SessionSummary_carCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "mode":
 			out.Values[i] = ec._Delivery_SessionSummary_mode(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -81088,6 +81742,11 @@ func (ec *executionContext) _Delivery_Snapshot(ctx context.Context, sel ast.Sele
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "seq":
+			out.Values[i] = ec._Delivery_Snapshot_seq(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		case "speed":
 			out.Values[i] = ec._Delivery_Snapshot_speed(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -81139,8 +81798,8 @@ func (ec *executionContext) _Delivery_Snapshot(ctx context.Context, sel ast.Sele
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
-		case "rules":
-			out.Values[i] = ec._Delivery_Snapshot_rules(ctx, field, obj)
+		case "licenseOffers":
+			out.Values[i] = ec._Delivery_Snapshot_licenseOffers(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
@@ -81286,10 +81945,41 @@ func (ec *executionContext) _Delivery_Snapshot(ctx context.Context, sel ast.Sele
 				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "events":
-			out.Values[i] = ec._Delivery_Snapshot_events(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Delivery_Snapshot_events(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
 			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "eventCapacity":
 			out.Values[i] = ec._Delivery_Snapshot_eventCapacity(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -81717,11 +82407,6 @@ func (ec *executionContext) _Delivery_TierView(ctx context.Context, sel ast.Sele
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "licensePrice":
-			out.Values[i] = ec._Delivery_TierView_licensePrice(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
 		case "applied":
 			out.Values[i] = ec._Delivery_TierView_applied(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -81729,11 +82414,6 @@ func (ec *executionContext) _Delivery_TierView(ctx context.Context, sel ast.Sele
 			}
 		case "appliedTick":
 			out.Values[i] = ec._Delivery_TierView_appliedTick(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "forced":
-			out.Values[i] = ec._Delivery_TierView_forced(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -81747,8 +82427,6 @@ func (ec *executionContext) _Delivery_TierView(ctx context.Context, sel ast.Sele
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "councilDueTick":
-			out.Values[i] = ec._Delivery_TierView_councilDueTick(ctx, field, obj)
 		case "unlocks":
 			out.Values[i] = ec._Delivery_TierView_unlocks(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -87226,37 +87904,9 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "deliveryBuyTier":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_deliveryBuyTier(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
 		case "deliveryBuyLicense":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_deliveryBuyLicense(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "deliveryUpsertRule":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_deliveryUpsertRule(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "deliveryDeleteRule":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_deliveryDeleteRule(ctx, field)
-			})
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "deliveryReorderRules":
-			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
-				return ec._Mutation_deliveryReorderRules(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -89219,6 +89869,94 @@ func (ec *executionContext) _Tesla_Position(ctx context.Context, sel ast.Selecti
 	return out
 }
 
+var tesla_ProgressPointImplementors = []string{"Tesla_ProgressPoint"}
+
+func (ec *executionContext) _Tesla_ProgressPoint(ctx context.Context, sel ast.SelectionSet, obj *model5.ProgressPoint) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, tesla_ProgressPointImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("Tesla_ProgressPoint")
+		case "move":
+			out.Values[i] = ec._Tesla_ProgressPoint_move(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "value":
+			out.Values[i] = ec._Tesla_ProgressPoint_value(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var tesla_ProgressSeriesImplementors = []string{"Tesla_ProgressSeries"}
+
+func (ec *executionContext) _Tesla_ProgressSeries(ctx context.Context, sel ast.SelectionSet, obj *model5.ProgressSeries) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, tesla_ProgressSeriesImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("Tesla_ProgressSeries")
+		case "sessionId":
+			out.Values[i] = ec._Tesla_ProgressSeries_sessionId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "points":
+			out.Values[i] = ec._Tesla_ProgressSeries_points(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var tesla_QueryImplementors = []string{"Tesla_Query"}
 
 func (ec *executionContext) _Tesla_Query(ctx context.Context, sel ast.SelectionSet, obj *graph5.Resolver) graphql.Marshaler {
@@ -89384,6 +90122,42 @@ func (ec *executionContext) _Tesla_Query(ctx context.Context, sel ast.SelectionS
 					}
 				}()
 				res = ec._Tesla_Query_history(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "progressHistory":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Tesla_Query_progressHistory(ctx, field, obj)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -90267,6 +91041,20 @@ func (ec *executionContext) marshalNDelivery_AnalyticsMetric2githubᚗcomᚋwric
 	return v
 }
 
+func (ec *executionContext) marshalNDelivery_AssignQuote2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐAssignQuote(ctx context.Context, sel ast.SelectionSet, v model.AssignQuote) graphql.Marshaler {
+	return ec._Delivery_AssignQuote(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNDelivery_AssignQuote2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐAssignQuote(ctx context.Context, sel ast.SelectionSet, v *model.AssignQuote) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			ec.Errorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._Delivery_AssignQuote(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNDelivery_BatchView2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐBatchViewᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.BatchView) graphql.Marshaler {
 	ret := make(graphql.Array, len(v))
 	var wg sync.WaitGroup
@@ -91079,70 +91867,6 @@ func (ec *executionContext) marshalNDelivery_Direction2ᚕgithubᚗcomᚋwricard
 	return ret
 }
 
-func (ec *executionContext) unmarshalNDelivery_DispatchPick2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐDispatchPick(ctx context.Context, v any) (model.DispatchPick, error) {
-	var res model.DispatchPick
-	err := res.UnmarshalGQL(v)
-	return res, graphql.ErrorOnPath(ctx, err)
-}
-
-func (ec *executionContext) marshalNDelivery_DispatchPick2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐDispatchPick(ctx context.Context, sel ast.SelectionSet, v model.DispatchPick) graphql.Marshaler {
-	return v
-}
-
-func (ec *executionContext) marshalNDelivery_DispatchRule2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐDispatchRuleᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.DispatchRule) graphql.Marshaler {
-	ret := make(graphql.Array, len(v))
-	var wg sync.WaitGroup
-	isLen1 := len(v) == 1
-	if !isLen1 {
-		wg.Add(len(v))
-	}
-	for i := range v {
-		i := i
-		fc := &graphql.FieldContext{
-			Index:  &i,
-			Result: &v[i],
-		}
-		ctx := graphql.WithFieldContext(ctx, fc)
-		f := func(i int) {
-			defer func() {
-				if r := recover(); r != nil {
-					ec.Error(ctx, ec.Recover(ctx, r))
-					ret = nil
-				}
-			}()
-			if !isLen1 {
-				defer wg.Done()
-			}
-			ret[i] = ec.marshalNDelivery_DispatchRule2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐDispatchRule(ctx, sel, v[i])
-		}
-		if isLen1 {
-			f(i)
-		} else {
-			go f(i)
-		}
-
-	}
-	wg.Wait()
-
-	for _, e := range ret {
-		if e == graphql.Null {
-			return graphql.Null
-		}
-	}
-
-	return ret
-}
-
-func (ec *executionContext) marshalNDelivery_DispatchRule2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐDispatchRule(ctx context.Context, sel ast.SelectionSet, v *model.DispatchRule) graphql.Marshaler {
-	if v == nil {
-		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
-			ec.Errorf(ctx, "the requested element is null which the schema does not allow")
-		}
-		return graphql.Null
-	}
-	return ec._Delivery_DispatchRule(ctx, sel, v)
-}
-
 func (ec *executionContext) marshalNDelivery_Disruption2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐDisruptionᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.Disruption) graphql.Marshaler {
 	ret := make(graphql.Array, len(v))
 	var wg sync.WaitGroup
@@ -91317,6 +92041,60 @@ func (ec *executionContext) marshalNDelivery_EventView2ᚖgithubᚗcomᚋwricard
 		return graphql.Null
 	}
 	return ec._Delivery_EventView(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNDelivery_FleetSeries2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐFleetSeriesᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.FleetSeries) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNDelivery_FleetSeries2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐFleetSeries(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNDelivery_FleetSeries2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐFleetSeries(ctx context.Context, sel ast.SelectionSet, v *model.FleetSeries) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			ec.Errorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._Delivery_FleetSeries(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNDelivery_Health2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐHealth(ctx context.Context, sel ast.SelectionSet, v model.Health) graphql.Marshaler {
@@ -91550,6 +92328,60 @@ func (ec *executionContext) marshalNDelivery_License2ᚕgithubᚗcomᚋwricardo�
 	return ret
 }
 
+func (ec *executionContext) marshalNDelivery_LicenseOffer2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐLicenseOfferᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.LicenseOffer) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNDelivery_LicenseOffer2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐLicenseOffer(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNDelivery_LicenseOffer2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐLicenseOffer(ctx context.Context, sel ast.SelectionSet, v *model.LicenseOffer) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			ec.Errorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._Delivery_LicenseOffer(ctx, sel, v)
+}
+
 func (ec *executionContext) unmarshalNDelivery_Mode2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐMode(ctx context.Context, v any) (model.Mode, error) {
 	var res model.Mode
 	err := res.UnmarshalGQL(v)
@@ -91732,65 +92564,6 @@ func (ec *executionContext) marshalNDelivery_OrderKind2githubᚗcomᚋwricardo�
 	return v
 }
 
-func (ec *executionContext) unmarshalNDelivery_OrderKind2ᚕgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐOrderKindᚄ(ctx context.Context, v any) ([]model.OrderKind, error) {
-	var vSlice []any
-	vSlice = graphql.CoerceList(v)
-	var err error
-	res := make([]model.OrderKind, len(vSlice))
-	for i := range vSlice {
-		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
-		res[i], err = ec.unmarshalNDelivery_OrderKind2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐOrderKind(ctx, vSlice[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return res, nil
-}
-
-func (ec *executionContext) marshalNDelivery_OrderKind2ᚕgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐOrderKindᚄ(ctx context.Context, sel ast.SelectionSet, v []model.OrderKind) graphql.Marshaler {
-	ret := make(graphql.Array, len(v))
-	var wg sync.WaitGroup
-	isLen1 := len(v) == 1
-	if !isLen1 {
-		wg.Add(len(v))
-	}
-	for i := range v {
-		i := i
-		fc := &graphql.FieldContext{
-			Index:  &i,
-			Result: &v[i],
-		}
-		ctx := graphql.WithFieldContext(ctx, fc)
-		f := func(i int) {
-			defer func() {
-				if r := recover(); r != nil {
-					ec.Error(ctx, ec.Recover(ctx, r))
-					ret = nil
-				}
-			}()
-			if !isLen1 {
-				defer wg.Done()
-			}
-			ret[i] = ec.marshalNDelivery_OrderKind2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐOrderKind(ctx, sel, v[i])
-		}
-		if isLen1 {
-			f(i)
-		} else {
-			go f(i)
-		}
-
-	}
-	wg.Wait()
-
-	for _, e := range ret {
-		if e == graphql.Null {
-			return graphql.Null
-		}
-	}
-
-	return ret
-}
-
 func (ec *executionContext) unmarshalNDelivery_OrderState2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐOrderState(ctx context.Context, v any) (model.OrderState, error) {
 	var res model.OrderState
 	err := res.UnmarshalGQL(v)
@@ -91907,6 +92680,10 @@ func (ec *executionContext) marshalNDelivery_Point2ᚖgithubᚗcomᚋwricardoᚋ
 		return graphql.Null
 	}
 	return ec._Delivery_Point(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNDelivery_PointView2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐPointView(ctx context.Context, sel ast.SelectionSet, v model.PointView) graphql.Marshaler {
+	return ec._Delivery_PointView(ctx, sel, &v)
 }
 
 func (ec *executionContext) marshalNDelivery_PointView2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐPointViewᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.PointView) graphql.Marshaler {
@@ -92029,11 +92806,6 @@ func (ec *executionContext) marshalNDelivery_Query2ᚖgithubᚗcomᚋwricardoᚋ
 		return graphql.Null
 	}
 	return ec._Delivery_Query(ctx, sel, v)
-}
-
-func (ec *executionContext) unmarshalNDelivery_RuleInput2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐRuleInput(ctx context.Context, v any) (model.RuleInput, error) {
-	res, err := ec.unmarshalInputDelivery_RuleInput(ctx, v)
-	return res, graphql.ErrorOnPath(ctx, err)
 }
 
 func (ec *executionContext) unmarshalNDelivery_SessionClaimInput2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐSessionClaimInputᚄ(ctx context.Context, v any) ([]*model.SessionClaimInput, error) {
@@ -95305,6 +96077,124 @@ func (ec *executionContext) marshalNTesla_Position2ᚖgithubᚗcomᚋwricardoᚋ
 	return ec._Tesla_Position(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalNTesla_ProgressMetric2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressMetric(ctx context.Context, v any) (model5.ProgressMetric, error) {
+	var res model5.ProgressMetric
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNTesla_ProgressMetric2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressMetric(ctx context.Context, sel ast.SelectionSet, v model5.ProgressMetric) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) marshalNTesla_ProgressPoint2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressPointᚄ(ctx context.Context, sel ast.SelectionSet, v []*model5.ProgressPoint) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNTesla_ProgressPoint2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressPoint(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNTesla_ProgressPoint2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressPoint(ctx context.Context, sel ast.SelectionSet, v *model5.ProgressPoint) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			ec.Errorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._Tesla_ProgressPoint(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNTesla_ProgressSeries2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressSeriesᚄ(ctx context.Context, sel ast.SelectionSet, v []*model5.ProgressSeries) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNTesla_ProgressSeries2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressSeries(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNTesla_ProgressSeries2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚋmodelᚐProgressSeries(ctx context.Context, sel ast.SelectionSet, v *model5.ProgressSeries) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			ec.Errorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._Tesla_ProgressSeries(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNTesla_Query2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋteslaᚋgraphᚐResolver(ctx context.Context, sel ast.SelectionSet, v graph5.Resolver) graphql.Marshaler {
 	return ec._Tesla_Query(ctx, sel, &v)
 }
@@ -95873,6 +96763,13 @@ func (ec *executionContext) marshalODelivery_CalendarView2ᚖgithubᚗcomᚋwric
 	return ec._Delivery_CalendarView(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalODelivery_CarView2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐCarView(ctx context.Context, sel ast.SelectionSet, v *model.CarView) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._Delivery_CarView(ctx, sel, v)
+}
+
 func (ec *executionContext) unmarshalODelivery_CashCategory2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐCashCategory(ctx context.Context, v any) (*model.CashCategory, error) {
 	if v == nil {
 		return nil, nil
@@ -95917,6 +96814,22 @@ func (ec *executionContext) marshalODelivery_EconomyView2ᚖgithubᚗcomᚋwrica
 		return graphql.Null
 	}
 	return ec._Delivery_EconomyView(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalODelivery_License2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐLicense(ctx context.Context, v any) (*model.License, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(model.License)
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalODelivery_License2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐLicense(ctx context.Context, sel ast.SelectionSet, v *model.License) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
 }
 
 func (ec *executionContext) unmarshalODelivery_Mode2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐMode(ctx context.Context, v any) (*model.Mode, error) {
@@ -95998,6 +96911,13 @@ func (ec *executionContext) marshalODelivery_OrderState2ᚕgithubᚗcomᚋwricar
 	}
 
 	return ret
+}
+
+func (ec *executionContext) marshalODelivery_PointView2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐPointView(ctx context.Context, sel ast.SelectionSet, v *model.PointView) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._Delivery_PointView(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalODelivery_RejectReason2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐRejectReason(ctx context.Context, v any) (*model.RejectReason, error) {

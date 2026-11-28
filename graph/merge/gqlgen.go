@@ -27,8 +27,11 @@ func GQLGenConfig(root string) ([]byte, error) {
 	// its model struct. These mirror the per-game gqlgen.yml files.
 	custom := map[string][]string{
 		"Delivery_Admin":      {"deleteSession", "deleteSessions", "pauseSession", "evictSession", "saveSession", "saveAll"},
+		"Delivery_CarView":    {"cargoOrders"},
 		"Delivery_LedgerView": {"months", "cashEntries", "cars"},
-		"Delivery_Snapshot":   {"orders", "openOrders"},
+		"Delivery_OrderView":  {"customer", "kitchen", "car"},
+		"Delivery_PointView":  {"district"},
+		"Delivery_Snapshot":   {"orders", "openOrders", "events"},
 		"Mazes_Admin":         {"deleteSession", "renameSession"},
 		"Motor_Admin":         {"deleteSession", "pauseSession"},
 		"Motor_Map":           {"builtin", "status", "ownedByMe"},

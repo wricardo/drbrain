@@ -12,13 +12,110 @@ func automationWorld(t *testing.T) *World {
 	w := orderWorld(t)
 	w.automationCfg = &AutomationConfig{
 		RoutePlannerPrice: 75, RoutePlannerPerDay: 3,
+		AutopilotPrice: 40, AutopilotPerDay: 0,
 		RechargeTo: 0.9, ChargeMargin: 1,
 	}
+	grant(w, MechRoutePlanner)
 	w.recordCash(CashGrant, 1000, nil, "", "automation test capital")
 	if err := w.BuyLicense(LicenseRoutePlanner); err != nil {
 		t.Fatalf("buy route planner: %v", err)
 	}
+	if err := w.BuyLicense(LicenseAutopilot); err != nil {
+		t.Fatalf("buy autopilot: %v", err)
+	}
 	return w
+}
+
+// The autopilot builds on drive-to: auto-run needs its own licence and the
+// route planner that moves the car, while drive-to needs only the planner.
+func TestLicencesGateTheirOwnCapabilities(t *testing.T) {
+	target := Position{4, 1}
+
+	w := automationWorld(t)
+	delete(w.Licenses, string(LicenseAutopilot))
+	if err := w.DriveTo(w.Cars[0].ID, target); err != nil {
+		t.Fatalf("drive-to with only the route planner: %v", err)
+	}
+	if err := w.SetAutoRun(w.Cars[0].ID, true); !errors.Is(err, ErrLocked) {
+		t.Fatalf("auto-run without the autopilot = %v, want ErrLocked", err)
+	}
+	assignAutomationOrder(t, w, automationOrder("o1", "c1", 100))
+	if w.Cars[0].AutoRun {
+		t.Fatal("assignment enabled auto-run without the autopilot")
+	}
+	start := w.Cars[0].Pos
+	w.Advance()
+	if w.Cars[0].Pos == start {
+		t.Fatal("destination did not run with the route planner alone")
+	}
+
+	// Auto-run without its prerequisite is sold nothing: the dependency is
+	// enforced at purchase, so a save can only own it this way by being old.
+	w = automationWorld(t)
+	delete(w.Licenses, string(LicenseRoutePlanner))
+	if err := w.SetAutoRun(w.Cars[0].ID, true); !errors.Is(err, ErrLocked) {
+		t.Fatalf("auto-run without the route planner = %v, want ErrLocked", err)
+	}
+	assignAutomationOrder(t, w, automationOrder("o1", "c1", 100))
+	if w.Cars[0].AutoRun {
+		t.Fatal("assignment enabled auto-run without the route planner")
+	}
+}
+
+// The autopilot is the larger half of automation, so it cannot be bought
+// before the route planner it drives by.
+func TestAutopilotLicenceRequiresTheRoutePlanner(t *testing.T) {
+	w := orderWorld(t)
+	w.automationCfg = &AutomationConfig{
+		RoutePlannerPrice: 75, RoutePlannerPerDay: 3,
+		AutopilotPrice: 40, AutopilotPerDay: 0,
+		RechargeTo: 0.9, ChargeMargin: 1,
+	}
+	grant(w, MechRoutePlanner)
+	w.recordCash(CashGrant, 1000, nil, "", "automation test capital")
+
+	if err := w.BuyLicense(LicenseAutopilot); err == nil || w.Licenses[string(LicenseAutopilot)] {
+		t.Fatalf("autopilot bought before the route planner: %v", err)
+	}
+	if err := w.BuyLicense(LicenseRoutePlanner); err != nil {
+		t.Fatalf("buy route planner: %v", err)
+	}
+	if err := w.BuyLicense(LicenseAutopilot); err != nil {
+		t.Fatalf("buy autopilot after the route planner: %v", err)
+	}
+}
+
+// A save that owns auto-run without the route planner keeps both capabilities:
+// the planner is granted rather than the autopilot revoked.
+func TestOldSaveWithAutopilotAloneKeepsIt(t *testing.T) {
+	w := automationWorld(t)
+	saved := w.ExportState()
+	saved.Licenses = map[string]bool{"autopilot": true}
+	restored := automationWorld(t)
+	restored.Licenses = nil
+	if err := restored.ImportState(saved); err != nil {
+		t.Fatal(err)
+	}
+	if !restored.Licenses["autopilot"] || !restored.Licenses["route_planner"] {
+		t.Fatalf("licences after import = %v, want both", restored.Licenses)
+	}
+}
+
+// A save written before the split sold auto-run inside the route planner; the
+// owner keeps what they paid for.
+func TestOldSaveOwnerKeepsAutoRunAsAutopilot(t *testing.T) {
+	w := automationWorld(t)
+	saved := w.ExportState()
+	saved.Version = 10
+	saved.Licenses = map[string]bool{"route_planner": true}
+	restored := automationWorld(t)
+	restored.Licenses = nil
+	if err := restored.ImportState(saved); err != nil {
+		t.Fatal(err)
+	}
+	if !restored.Licenses["autopilot"] {
+		t.Fatalf("licences after import = %v", restored.Licenses)
+	}
 }
 
 func automationOrder(id, customer string, deadline int64) *Order {
@@ -52,6 +149,7 @@ func TestRoutePlannerLicenceAndGuards(t *testing.T) {
 		t.Fatalf("unconfigured licence = %v, want locked", err)
 	}
 	w.automationCfg = &AutomationConfig{RoutePlannerPrice: 75, RechargeTo: 0.9, ChargeMargin: 1}
+	grant(w, MechRoutePlanner)
 	for name, command := range map[string]func() error{
 		"drive":  func() error { return w.DriveTo(car.ID, Position{3, 1}) },
 		"enable": func() error { return w.SetAutoRun(car.ID, true) },
@@ -80,8 +178,8 @@ func TestRoutePlannerLicenceAndGuards(t *testing.T) {
 	if err := w.BuyLicense(LicenseRoutePlanner); err == nil || w.Ledger.Money != before-75 {
 		t.Fatal("duplicate purchase succeeded or spent money")
 	}
-	if err := w.BuyLicense(LicenseDispatcher); !errors.Is(err, ErrLocked) {
-		t.Fatalf("dispatcher = %v, want locked", err)
+	if err := w.BuyLicense(License("dispatcher")); err == nil {
+		t.Fatal("retired dispatcher licence still sold")
 	}
 	if err := w.BuyLicense(License("unknown")); err == nil {
 		t.Fatal("unknown licence accepted")
@@ -207,6 +305,7 @@ func TestAutoRunWaitsForPreparation(t *testing.T) {
 	w.City.Kitchens[0].PrepTicks = map[string]int{"pizza": 6}
 	w.City.Kitchens[0].Slots = 1
 	w.City.Kitchens[0].Bays = 1
+	grant(w, MechKitchenPrep)
 	order := automationOrder("preparing", "c1", 100)
 	order.ReadyTick = 6
 	assignAutomationOrder(t, w, order)
@@ -347,6 +446,7 @@ func TestAutomationDailyCostAndBilling(t *testing.T) {
 	}
 	w.economyCfg = defaultEconomyConfig()
 	w.economyCfg.BillingDayTicks = 4
+	grant(w, MechEconomy)
 	w.Tick = 4
 	w.billEconomy()
 	billed := 0
@@ -579,5 +679,72 @@ func TestAutomationRestoredRouteMatchesUninterrupted(t *testing.T) {
 	restoredState, err := json.Marshal(restored.ExportState())
 	if err != nil || !bytes.Equal(uninterruptedState, restoredState) {
 		t.Fatalf("resumed automation diverged: err=%v\n%s\n%s", err, uninterruptedState, restoredState)
+	}
+}
+
+// A save written before the dispatcher was retired still names its licence.
+// Licences are a free-form map, so importing must drop names this build no
+// longer sells; otherwise the unknown entry reaches the GraphQL enum and the
+// snapshot cannot be serialized at all.
+func TestImportStateDropsRetiredLicences(t *testing.T) {
+	w := automationWorld(t)
+	saved := w.ExportState()
+	saved.Licenses = map[string]bool{"route_planner": true, "dispatcher": true}
+	restored := automationWorld(t)
+	restored.Licenses = nil
+	if err := restored.ImportState(saved); err != nil {
+		t.Fatal(err)
+	}
+	if !restored.Licenses["route_planner"] {
+		t.Error("owned route planner was dropped")
+	}
+	if restored.Licenses["dispatcher"] {
+		t.Fatalf("retired licence survived import: %v", restored.Licenses)
+	}
+	// The daily fee follows the surviving licence, not the dropped one.
+	if got := restored.AutomationDailyCost(); got != 3 {
+		t.Errorf("automation daily cost = %d, want 3", got)
+	}
+}
+
+// Assignment is the whole instruction: with the licence owned it must also turn
+// auto-run on, so a caller does not have to pair assignOrder with setAutoRun.
+func TestAssignOrderEnablesAutoRunWhenLicensed(t *testing.T) {
+	w := automationWorld(t)
+	car := w.Cars[0]
+	if car.AutoRun {
+		t.Fatal("car started in auto-run")
+	}
+	order := automationOrder("implicit", "c1", 100)
+	assignAutomationOrder(t, w, order)
+	if !car.AutoRun {
+		t.Fatal("assigning did not enable auto-run")
+	}
+	if len(car.Stops) == 0 && car.pendingMoveCount() == 0 {
+		t.Fatalf("no plan was made for the assigned order: %+v", car)
+	}
+	// A second assignment must not interrupt the drive already in progress.
+	queued := car.pendingMoveCount()
+	second := automationOrder("implicit2", "c1", 140)
+	assignAutomationOrder(t, w, second)
+	if queued > 0 && car.pendingMoveCount() == 0 {
+		t.Fatal("assigning a second order cleared the in-flight plan")
+	}
+}
+
+// Without the licence the engine must behave exactly as it did before:
+// assignment succeeds, and the car stays manual.
+func TestAssignOrderLeavesUnlicensedCarManual(t *testing.T) {
+	w := orderWorld(t)
+	order := automationOrder("manual", "c1", 100)
+	assignAutomationOrder(t, w, order)
+	if w.Cars[0].AutoRun {
+		t.Fatal("auto-run enabled without the route-planner licence")
+	}
+	if err := w.AssignOrder(order.ID, w.Cars[0].ID); err != nil {
+		t.Fatalf("re-assigning unlicensed: %v", err)
+	}
+	if w.Cars[0].AutoRun {
+		t.Fatal("auto-run enabled on re-assign without the licence")
 	}
 }
