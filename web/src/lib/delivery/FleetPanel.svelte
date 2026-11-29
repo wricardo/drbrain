@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { CarState, CarView, Snapshot } from '$lib/delivery/api';
+	import type { CarState, CarView, ModQuote, Snapshot } from '$lib/delivery/api';
 	import { batteryTone } from '$lib/delivery/glyphs';
 	import Panel from '$lib/delivery/Panel.svelte';
 	import TransferCargo from './TransferCargo.svelte';
@@ -28,6 +28,18 @@
 			maxBattery: number;
 		}[];
 		onBuy?: (cls: string) => void;
+		/** Modification catalogue; empty until the mechanic unlocks. */
+		mods?: Snapshot['vehicleModOffers'];
+		/** Authoritative quote, so the panel never re-implements a fit rule. */
+		onModQuote?: (carId: string, mod: string) => Promise<ModQuote>;
+		onFitMod?: (carId: string, mod: string) => void;
+		onRemoveMod?: (carId: string, mod: string) => void;
+		/** Lease catalogue; empty until fleet_financing unlocks. */
+		leaseOffers?: Snapshot['leaseOffers'];
+		gigTerms?: Snapshot['gigTerms'];
+		onLease?: (cls: string) => void;
+		onEndLease?: (carId: string) => void;
+		onSetGigDriver?: (carId: string, enabled: boolean) => void;
 	}
 
 	let {
@@ -45,7 +57,16 @@
 		depots = [],
 		onTransfer,
 		buyable = [],
-		onBuy
+		onBuy,
+		mods = [],
+		onModQuote,
+		onFitMod,
+		onRemoveMod,
+		leaseOffers = [],
+		gigTerms = null,
+		onLease,
+		onEndLease,
+		onSetGigDriver
 	}: Props = $props();
 
 	const heading = $derived(
@@ -56,6 +77,43 @@
 	// Selling is irreversible and pays back less than the purchase price, so the
 	// first click asks for confirmation in place rather than acting immediately.
 	let confirmingSale = $state<string | null>(null);
+
+	// The workshop is opt-in per car: the fit controls clutter every row, and a
+	// mod is a rare decision compared with driving.
+	let workshop = $state<string | null>(null);
+	// Quotes are fetched per (car, mod) and kept so the price a player clicks is
+	// the price the server quoted. Cleared when the car changes mods.
+	let quotes = $state<Record<string, ModQuote>>({});
+	let quoteError = $state<string | null>(null);
+
+	function quoteKey(carId: string, mod: string): string {
+		return carId + '|' + mod;
+	}
+
+	async function loadQuote(carId: string, mod: string) {
+		if (!onModQuote) return;
+		quoteError = null;
+		try {
+			const quote = await onModQuote(carId, mod);
+			quotes[quoteKey(carId, mod)] = quote;
+		} catch (error) {
+			quoteError = error instanceof Error ? error.message : 'quote failed';
+		}
+	}
+
+	function modName(id: string): string {
+		return mods.find((m) => m.mod === id)?.name ?? id;
+	}
+
+	/**
+	 * A fitted mod's removal price comes from the catalogue row. It is the same
+	 * number the server charges, because the server derived the catalogue from
+	 * the same config; the click still goes through the mutation, which is what
+	 * actually pays it.
+	 */
+	function modPrice(id: string, field: 'removalPrice'): number {
+		return mods.find((m) => m.mod === id)?.[field] ?? 0;
+	}
 
 	// Typed by the generated union: a new car state on the server breaks the
 	// build here rather than silently rendering with no colour.
@@ -159,6 +217,124 @@
 				{#if autoRunLicensed}<label class="flex min-h-11 items-center gap-2 px-3 text-sm"><input type="checkbox" checked={car.autoRun} disabled={disabled || !onAutoRun} onchange={(event) => onAutoRun?.(car.id, event.currentTarget.checked)} />Auto-run {car.name}</label>{/if}
 				{#if onTransfer}<TransferCargo {car} {cars} {depots} {disabled} {onTransfer} />{/if}
 
+				{#if car.gigNoShow}
+					<div class="px-3 pb-1 text-xs text-[var(--color-warn)]">
+						Gig driver did not turn up today; the car stays parked until the next day.
+					</div>
+				{/if}
+				{#if car.lease || (gigTerms && onSetGigDriver)}
+					<div class="flex flex-wrap items-center gap-2 px-3 pb-2 text-xs">
+						{#if car.lease}
+							<span class="text-muted">
+								Leased · ${car.lease?.monthly}/month ·
+								{#if car.lease && car.lease.endTick > 0}term ends t{car.lease.endTick}{/if}
+							</span>
+							{#if onEndLease}
+								<button
+									type="button"
+									class="min-h-11 rounded border border-edge px-2 text-muted hover:bg-surface-muted"
+									disabled={disabled}
+									onclick={() => onEndLease(car.id)}
+								>
+									End lease · exit ${car.lease?.exitFee}
+								</button>
+							{/if}
+						{:else if gigTerms && onSetGigDriver}
+							<label class="flex min-h-11 items-center gap-2">
+								<input
+									type="checkbox"
+									checked={car.gig}
+									disabled={disabled}
+									onchange={(event) => onSetGigDriver(car.id, event.currentTarget.checked)}
+								/>
+								Gig driver · {gigTerms.paySharePct}% per delivery, no wage
+							</label>
+						{/if}
+					</div>
+				{/if}
+
+				{#if mods.length > 0 && (onFitMod || onRemoveMod)}
+					<div class="px-3 pb-2">
+						<button
+							type="button"
+							class="min-h-9 w-full rounded border border-edge px-2 py-1 text-xs text-muted hover:bg-surface-muted"
+							aria-expanded={workshop === car.id}
+							onclick={() => (workshop = workshop === car.id ? null : car.id)}
+						>
+							{car.mods.length ? `Mods (${car.mods.length})` : 'Fit a mod'}
+						</button>
+						{#if workshop === car.id}
+							<div class="mt-1 rounded border border-edge p-2" data-testid="workshop">
+								{#if car.mods.length > 0}
+									<ul class="mb-2 flex flex-col gap-1">
+										{#each car.mods as id (id)}
+											<li class="flex items-center justify-between gap-2">
+												<span class="text-xs text-body">{modName(id)}</span>
+												{#if onRemoveMod}
+													<button
+														type="button"
+														class="min-h-9 rounded border border-edge px-2 text-xs text-muted hover:bg-surface-muted"
+														disabled={disabled}
+														onclick={() => {
+															quotes = {};
+															onRemoveMod(car.id, id);
+														}}
+													>
+														Remove · ${modPrice(id, 'removalPrice')}
+													</button>
+												{/if}
+											</li>
+										{/each}
+									</ul>
+								{/if}
+								<ul class="flex flex-col gap-1.5">
+									{#each mods.filter((m) => !car.mods.includes(m.mod) && (m.classes.length === 0 || m.classes.includes(car.className))) as m (m.mod)}
+										{@const key = quoteKey(car.id, m.mod)}
+										{@const quote = quotes[key]}
+										<li class="border-t border-edge pt-1">
+											<div class="flex items-start justify-between gap-2">
+												<span class="min-w-0">
+													<span class="text-xs text-body">{m.name}</span>
+													<span class="block text-[11px] text-faint">{m.description}</span>
+													<span class="block text-[11px] text-muted">{m.effects.join(' · ')}</span>
+												</span>
+												<button
+													type="button"
+													class="min-h-11 shrink-0 rounded border border-[var(--color-money)]/50 px-2 text-xs text-[var(--color-money)] hover:bg-[var(--color-money)]/10"
+													disabled={disabled}
+													onclick={() => {
+														quotes = {};
+														onFitMod?.(car.id, m.mod);
+													}}
+												>
+													${m.price}
+												</button>
+											</div>
+											<button
+												type="button"
+												class="mt-0.5 min-h-11 rounded border border-edge px-2 text-[11px] text-muted hover:bg-surface-muted"
+												onclick={() => loadQuote(car.id, m.mod)}
+											>
+												Check fit
+											</button>
+											{#if quote}
+												<p class="text-[11px] {quote.valid ? 'text-[var(--color-money)]' : 'text-[var(--color-warn)]'}">
+													{#if quote.valid}
+														Fits · hold {quote.capacity} · {quote.maxBattery}⚡ · {quote.stepCost}⚡/step · resale ${quote.resaleAfter}
+													{:else}
+														{quote.reason}
+													{/if}
+												</p>
+											{/if}
+										</li>
+									{/each}
+								</ul>
+								{#if quoteError}<p class="mt-1 text-[11px] text-[var(--color-warn)]">{quoteError}</p>{/if}
+							</div>
+						{/if}
+					</div>
+				{/if}
+
 				{#if car.state === 'STRANDED' && onTow}
 					<div class="px-3 pb-2">
 						<button
@@ -240,6 +416,26 @@
 								${b.price}
 							</button>
 						</div>
+						{#if onLease}
+							{@const lease = leaseOffers.find((o) => o.className === b.cls)}
+							{#if lease}
+								<div class="mt-0.5 flex items-baseline justify-between gap-2">
+									<span class="text-[11px] text-faint">
+										or lease: ${lease.deposit} down, ${lease.monthly}/month, {lease.termMonths}-month term
+									</span>
+									<button
+										type="button"
+										class="min-h-11 shrink-0 rounded border px-2 py-1 text-xs transition-colors {lease.affordable
+											? 'border-[var(--db-accent)]/50 text-[var(--db-accent)] hover:bg-[var(--db-accent)]/10'
+											: 'cursor-not-allowed border-edge text-faint'}"
+										disabled={!lease.affordable || !lease.unlocked}
+										onclick={() => onLease(b.cls)}
+									>
+										Lease ${lease.deposit}
+									</button>
+								</div>
+							{/if}
+						{/if}
 						{#if reason}
 							<p id="buy-reason-{b.cls}" class="mt-0.5 text-xs text-muted">{reason}</p>
 						{/if}

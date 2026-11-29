@@ -9,6 +9,7 @@
 		latestSeriesValue,
 		MONEY_CHARTS,
 		OPERATING_CHARTS,
+		DECISION_CHARTS,
 		ORDER_CHARTS,
 		OVERVIEW_CHARTS
 	} from './analytics';
@@ -187,7 +188,7 @@
 				Drag to zoom into early ticks; the number box takes an exact value.
 			</p>
 		</div>
-		{#each [{ title: 'Overview', charts: OVERVIEW_CHARTS, timing: false, fleet: false }, { title: 'Fleet', charts: [], timing: false, fleet: true }, { title: 'Timing', charts: [], timing: true, fleet: false }, { title: 'Orders', charts: ORDER_CHARTS, timing: false, fleet: false }, { title: 'Money flow', charts: MONEY_CHARTS, timing: false, fleet: false }, { title: 'Operating costs', charts: OPERATING_CHARTS, timing: false, fleet: false }] as group (group.title)}
+		{#each [{ title: 'Overview', charts: OVERVIEW_CHARTS, timing: false, fleet: false }, { title: 'Fleet', charts: [], timing: false, fleet: true }, { title: 'Timing', charts: [], timing: true, fleet: false }, { title: 'Orders', charts: ORDER_CHARTS, timing: false, fleet: false }, { title: 'Money flow', charts: MONEY_CHARTS, timing: false, fleet: false }, { title: 'Operating costs', charts: OPERATING_CHARTS, timing: false, fleet: false }, { title: 'Decisions', charts: DECISION_CHARTS, timing: false, fleet: false }] as group (group.title)}
 			<section aria-label={`${group.title} by tick`}>
 				<h3 class="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">
 					{group.title}

@@ -77,6 +77,40 @@ type BuildQuote struct {
 	Reason string `json:"reason"`
 }
 
+// One kitchen as a business: what it is worth, what it would cost, and how its
+// owner is running it. Every kitchen with a valuation appears here; `owned`
+// separates the ones the player already has.
+type BusinessOffer struct {
+	// Kitchen id, matching city.kitchens.
+	KitchenID string `json:"kitchenId"`
+	// True for a kitchen the player already owns.
+	Owned bool `json:"owned"`
+	// Dollars buying it costs now: the trailing-profit multiple, floored.
+	Ask int `json:"ask"`
+	// Dollars selling it banks now. Equal to `ask` for an unowned kitchen.
+	Bid int `json:"bid"`
+	// Mean monthly profit over the city's window, which the price is derived from.
+	// Can be negative.
+	TrailingProfit int `json:"trailingProfit"`
+	// Profit of the newest accounting month.
+	MonthProfit int `json:"monthProfit"`
+	// The owner's menu price as a percentage of the city's base price; 100 when
+	// unowned.
+	PriceMultiplierPct int `json:"priceMultiplierPct"`
+	// Preparation capacity bought beyond the authored slots.
+	ExtraSlots int `json:"extraSlots"`
+	// Everything put into the kitchen, purchase and capacity; 0 when unowned.
+	CostBasis int `json:"costBasis"`
+	// `bid` against `costBasis`: the gain or loss selling now would realise.
+	UnrealisedGain int `json:"unrealisedGain"`
+	// Market sector this kitchen is priced with: its first menu item, or "core".
+	Sector string `json:"sector"`
+	// True while a market listing is open for this kitchen.
+	Listed bool `json:"listed"`
+	// Tick that listing lapses on, exclusive; 0 when not listed.
+	OfferUntilTick int `json:"offerUntilTick"`
+}
+
 // The daily demand cycle, available only while the calendar mechanic is unlocked.
 type CalendarView struct {
 	// Zero-based day index, derived from the current tick and calendar.day_ticks.
@@ -436,6 +470,28 @@ type FleetSeries struct {
 	Points []*ValuePoint `json:"points"`
 }
 
+// The gig-driver contract this city offers. A gig driver takes no wage, is paid a
+// share of each delivery, and may not turn up on a given day.
+type GigTerms struct {
+	// Share of each completed delivery's pay the driver keeps, as a percentage.
+	PaySharePct int `json:"paySharePct"`
+	// Chance in any given accounting day that the driver does not turn up, as a
+	// percentage. The roll is derived from the session seed and the day, so it
+	// replays exactly.
+	NoShowChancePct int `json:"noShowChancePct"`
+}
+
+// The per-order guarantee: more pay on time, a bigger fine and relationship loss
+// if it slips.
+type GuaranteeOffer struct {
+	// Extra share of pay on an on-time delivery, as a percentage.
+	BonusPct int `json:"bonusPct"`
+	// The expiry fine as a percentage of its normal value; above 100.
+	FineMultiplierPct int `json:"fineMultiplierPct"`
+	// The relationship loss as a percentage of its normal value; above 100.
+	SatisfactionPenaltyPct int `json:"satisfactionPenaltyPct"`
+}
+
 // Liveness of the delivery subsystem inside the process.
 type Health struct {
 	// "ok" while sessions can be created and served.
@@ -462,12 +518,53 @@ type InfrastructureView struct {
 	AllowedKinds []BuildKind           `json:"allowedKinds"`
 }
 
+// The insurance policy: a monthly premium against tow fees and spoil fines.
+type InsuranceOffer struct {
+	// Dollars billed each accounting month while active.
+	PremiumPerMonth int `json:"premiumPerMonth"`
+	// True when the policy pays tow fees back.
+	CoversTows bool `json:"coversTows"`
+	// True when the policy pays spoil and expiry fines back.
+	CoversSpoil bool `json:"coversSpoil"`
+}
+
 // Delivered orders for one item, counted as orders rather than boxes.
 type ItemCount struct {
 	// Item code.
 	Item string `json:"item"`
 	// Orders delivered for this item.
 	Count int `json:"count"`
+}
+
+// One kitchen's trading history and current standing. Every figure is derived from
+// the session's orders, so it survives a reload without being saved.
+type KitchenEconomics struct {
+	// Kitchen id, matching city.kitchens.
+	KitchenID string `json:"kitchenId"`
+	// Trading history, oldest first with no gaps: a quiet month is a zero row.
+	Months []*KitchenMonth `json:"months"`
+	// Mean monthly profit over the configured window, the figure a valuation will
+	// be based on. Can be negative.
+	TrailingProfit int `json:"trailingProfit"`
+}
+
+// One kitchen's trading in one accounting month. Revenue is recognised at pickup;
+// an order that never left the kitchen books its food as waste instead.
+type KitchenMonth struct {
+	// Zero-based accounting month.
+	Index int `json:"index"`
+	// Boxes sold times the item price, at pickup.
+	Revenue int `json:"revenue"`
+	// Ingredients for what was sold.
+	FoodCost int `json:"foodCost"`
+	// Ingredients bought for orders that never left the kitchen.
+	Waste int `json:"waste"`
+	// The kitchen's monthly running cost.
+	Opex int `json:"opex"`
+	// Boxes sold this month.
+	Orders int `json:"orders"`
+	// revenue - foodCost - waste - opex.
+	Profit int `json:"profit"`
 }
 
 // One saved run in a city/mode competition. Ranks are unique positions ordered by
@@ -496,6 +593,40 @@ type LeaderboardRow struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
+// One class priced as a lease. Leasing trades a large payment today for a bill
+// every month and nothing to sell.
+type LeaseOffer struct {
+	// Class name accepted by deliveryLeaseCar.
+	ClassName string `json:"className"`
+	// Cash charged now to start the lease.
+	Deposit int `json:"deposit"`
+	// Cash billed every accounting month while the lease runs.
+	Monthly int `json:"monthly"`
+	// Accounting months the lease is agreed for.
+	TermMonths int `json:"termMonths"`
+	// Cash charged to end the lease before its term; zero after.
+	ExitFee int `json:"exitFee"`
+	// True when deliveryLeaseCar would accept this class right now.
+	Unlocked bool `json:"unlocked"`
+	// True when the current balance covers the deposit.
+	Affordable bool `json:"affordable"`
+}
+
+// The live lease on one car. Terms were fixed at signing, so a later city edit
+// does not rewrite a running commitment.
+type LeaseView struct {
+	// Tick the lease started.
+	StartTick int `json:"startTick"`
+	// Cash billed every accounting month.
+	Monthly int `json:"monthly"`
+	// Accounting months the lease is agreed for.
+	TermMonths int `json:"termMonths"`
+	// Tick the term completes; ending it before then costs exitFee.
+	EndTick int `json:"endTick"`
+	// Cash charged to end it before endTick.
+	ExitFee int `json:"exitFee"`
+}
+
 // One automation licence this city sells: its terms and whether it is owned.
 type LicenseOffer struct {
 	// Capability being sold. Pass it to deliveryBuyLicense.
@@ -510,6 +641,43 @@ type LicenseOffer struct {
 	// Licence that must be bought first, or null when there is no prerequisite.
 	// AUTOPILOT requires ROUTE_PLANNER.
 	Requires *License `json:"requires,omitempty"`
+}
+
+// One kitchen offered for sale by the market, with the exclusive tick its offer
+// lapses on.
+type MarketListing struct {
+	// Kitchen id.
+	KitchenID string `json:"kitchenId"`
+	// Market sector this kitchen is priced with: its first menu item.
+	Sector string `json:"sector"`
+	// Dollars buying it costs now.
+	Ask int `json:"ask"`
+	// Tick the offer lapses on, exclusive: it cannot be accepted at this tick.
+	OfferUntilTick int `json:"offerUntilTick"`
+}
+
+// A read-only quote for fitting one modification to one car.
+type ModQuote struct {
+	// Modification id the quote is for.
+	Mod string `json:"mod"`
+	// Dollars fitting it would charge now.
+	Price int `json:"price"`
+	// True when deliveryFitMod would succeed. False carries the exact refusal in
+	// `reason`.
+	Valid bool `json:"valid"`
+	// Why the fit would be refused; empty when `valid` is true.
+	Reason string `json:"reason"`
+	// Every stat change the fit would apply, benefit and drawback alike.
+	Effects []string `json:"effects"`
+	// Cash a sale would bank with this modification fitted, so the resale cost is
+	// visible before paying for the fit.
+	ResaleAfter int `json:"resaleAfter"`
+	// Hold size in boxes after the fit.
+	Capacity int `json:"capacity"`
+	// Charge capacity after the fit.
+	MaxBattery int `json:"maxBattery"`
+	// Battery spent per road step after the fit.
+	StepCost int `json:"stepCost"`
 }
 
 // An active, stackable ascension modifier.
@@ -551,6 +719,12 @@ type MonthView struct {
 type Mutation struct {
 }
 
+// Peak-hour overtime: waking a parked car during a rush for double pay.
+type OvertimeOffer struct {
+	// The day's wage as a percentage of normal while on overtime; above 100.
+	WageMultiplierPct int `json:"wageMultiplierPct"`
+}
+
 // An unnamed coordinate on the city grid.
 type Point struct {
 	// Column, increasing to the right.
@@ -567,6 +741,36 @@ type Position struct {
 // Delivery reads: cities, saves, live snapshots, event deltas and money history.
 // Reads are public; mutations are creator-only.
 type Query struct {
+}
+
+// The risk levers this city sells. Each block is optional; a null one means the
+// city does not offer that lever.
+type RiskView struct {
+	// The monthly insurance policy, or null when the city sells none.
+	Insurance *InsuranceOffer `json:"insurance,omitempty"`
+	// The per-order guarantee, or null when the city sells none.
+	Guarantee *GuaranteeOffer `json:"guarantee,omitempty"`
+	// Per-district surge pricing, or null when the city sells none.
+	Surge *SurgeOffer `json:"surge,omitempty"`
+	// Peak-hour overtime, or null when the city sells none.
+	Overtime *OvertimeOffer `json:"overtime,omitempty"`
+	// True while the policy is active.
+	Insured bool `json:"insured"`
+	// Dollars this month's premium costs; zero without a policy.
+	InsurancePremium int `json:"insurancePremium"`
+	// Districts currently under surge pricing, sorted.
+	SurgedDistricts []string `json:"surgedDistricts"`
+}
+
+// One sector's recent valuation multiples, oldest first. The formula is not
+// published: read the history to place the cycle.
+type SectorHistory struct {
+	// Sector name (a menu item id).
+	Sector string `json:"sector"`
+	// Index of the accounting month the first multiple belongs to.
+	FirstMonth int `json:"firstMonth"`
+	// The multiples as fractions of the base; 1.0 is the base valuation.
+	Months []float64 `json:"months"`
 }
 
 type SessionClaimInput struct {
@@ -632,6 +836,18 @@ type SessionSummary struct {
 }
 
 type Subscription struct {
+}
+
+// Per-district surge pricing: more pay out of the district, at the cost of
+// frequency and relationship.
+type SurgeOffer struct {
+	// Extra share of pay for orders out of a surged district, as a percentage.
+	PayBonusPct int `json:"payBonusPct"`
+	// Customer cooldown as a percentage of normal; above 100 means fewer orders.
+	CooldownPct int `json:"cooldownPct"`
+	// Relationship points lost per month in a surged district, as a percentage of
+	// the configured per-outcome change.
+	SatisfactionDriftPct int `json:"satisfactionDriftPct"`
 }
 
 // One car inside a recorded frame.
@@ -806,6 +1022,30 @@ type ValueSeries struct {
 	Points []*ValuePoint `json:"points"`
 }
 
+// One purchasable vehicle modification, priced for the current pressure. Every
+// modification trades one stat for another; `effects` lists both sides so a client
+// can show the drawback beside the benefit.
+type VehicleModOffer struct {
+	// Modification id, used by deliveryFitMod, deliveryRemoveMod and modQuote.
+	Mod string `json:"mod"`
+	// Display name.
+	Name string `json:"name"`
+	// What the modification does, in one sentence.
+	Description string `json:"description"`
+	// Dollars fitting it charges right now, pressure multiplier included.
+	Price int `json:"price"`
+	// Dollars removing it charges right now. Removing never refunds the price.
+	RemovalPrice int `json:"removalPrice"`
+	// Vehicle classes it fits; empty means every class.
+	Classes []string `json:"classes"`
+	// Modifications it cannot be fitted with. Exclusions are mutual: fitting
+	// either one blocks the other.
+	Excludes []string `json:"excludes"`
+	// Every stat change, benefit and drawback alike, e.g. "+50% battery capacity"
+	// and "-25% hold size".
+	Effects []string `json:"effects"`
+}
+
 // Operational series available from metricHistory: cumulative counters, balances,
 // and per-tick order-state levels.
 type AnalyticsMetric string
@@ -861,6 +1101,29 @@ const (
 	// Consecutive on-time deliveries at each tick, keeping the last level in each
 	// tick bucket. A late delivery or an expiry resets it to zero.
 	AnalyticsMetricStreak AnalyticsMetric = "STREAK"
+	// Cash spent fitting or removing vehicle modifications.
+	AnalyticsMetricVehicleUpgradeSpend AnalyticsMetric = "VEHICLE_UPGRADE_SPEND"
+	// Lease deposits, monthly payments and exit fees.
+	AnalyticsMetricLeaseSpend AnalyticsMetric = "LEASE_SPEND"
+	// Gig drivers' share of deliveries.
+	AnalyticsMetricGigShareSpend AnalyticsMetric = "GIG_SHARE_SPEND"
+	// Insurance premiums paid.
+	AnalyticsMetricInsuranceSpend AnalyticsMetric = "INSURANCE_SPEND"
+	// Tow fees and fines the insurance policy paid back.
+	AnalyticsMetricInsuranceCovered AnalyticsMetric = "INSURANCE_COVERED"
+	// Kitchen purchases, capacity and monthly losses.
+	AnalyticsMetricBusinessSpend AnalyticsMetric = "BUSINESS_SPEND"
+	// Owned kitchens' monthly profit.
+	AnalyticsMetricBusinessIncome AnalyticsMetric = "BUSINESS_INCOME"
+	// Extra pay earned by honoured guarantees.
+	AnalyticsMetricGuaranteeBonus AnalyticsMetric = "GUARANTEE_BONUS"
+	// Extra pay earned by orders out of surged districts.
+	AnalyticsMetricSurgeBonus AnalyticsMetric = "SURGE_BONUS"
+	// Cash plus fleet resale plus owned kitchens at bid: the one number that says
+	// whether the decisions compounded. A level, not a running total.
+	AnalyticsMetricNetWorth AnalyticsMetric = "NET_WORTH"
+	// The live run score, frozen once the run ends. A level.
+	AnalyticsMetricScore AnalyticsMetric = "SCORE"
 )
 
 var AllAnalyticsMetric = []AnalyticsMetric{
@@ -884,11 +1147,22 @@ var AllAnalyticsMetric = []AnalyticsMetric{
 	AnalyticsMetricOrdersUnassigned,
 	AnalyticsMetricOrdersCarrying,
 	AnalyticsMetricStreak,
+	AnalyticsMetricVehicleUpgradeSpend,
+	AnalyticsMetricLeaseSpend,
+	AnalyticsMetricGigShareSpend,
+	AnalyticsMetricInsuranceSpend,
+	AnalyticsMetricInsuranceCovered,
+	AnalyticsMetricBusinessSpend,
+	AnalyticsMetricBusinessIncome,
+	AnalyticsMetricGuaranteeBonus,
+	AnalyticsMetricSurgeBonus,
+	AnalyticsMetricNetWorth,
+	AnalyticsMetricScore,
 }
 
 func (e AnalyticsMetric) IsValid() bool {
 	switch e {
-	case AnalyticsMetricMoney, AnalyticsMetricBoxesDelivered, AnalyticsMetricReputation, AnalyticsMetricDeliveries, AnalyticsMetricLateDeliveries, AnalyticsMetricExpiredOrders, AnalyticsMetricOrdersSpoiled, AnalyticsMetricOrdersCreated, AnalyticsMetricDeliveryIncome, AnalyticsMetricOrderFines, AnalyticsMetricOperationsSpend, AnalyticsMetricWageSpend, AnalyticsMetricMaintenanceSpend, AnalyticsMetricRentSpend, AnalyticsMetricChargingSpend, AnalyticsMetricTowSpend, AnalyticsMetricOrdersOpen, AnalyticsMetricOrdersUnassigned, AnalyticsMetricOrdersCarrying, AnalyticsMetricStreak:
+	case AnalyticsMetricMoney, AnalyticsMetricBoxesDelivered, AnalyticsMetricReputation, AnalyticsMetricDeliveries, AnalyticsMetricLateDeliveries, AnalyticsMetricExpiredOrders, AnalyticsMetricOrdersSpoiled, AnalyticsMetricOrdersCreated, AnalyticsMetricDeliveryIncome, AnalyticsMetricOrderFines, AnalyticsMetricOperationsSpend, AnalyticsMetricWageSpend, AnalyticsMetricMaintenanceSpend, AnalyticsMetricRentSpend, AnalyticsMetricChargingSpend, AnalyticsMetricTowSpend, AnalyticsMetricOrdersOpen, AnalyticsMetricOrdersUnassigned, AnalyticsMetricOrdersCarrying, AnalyticsMetricStreak, AnalyticsMetricVehicleUpgradeSpend, AnalyticsMetricLeaseSpend, AnalyticsMetricGigShareSpend, AnalyticsMetricInsuranceSpend, AnalyticsMetricInsuranceCovered, AnalyticsMetricBusinessSpend, AnalyticsMetricBusinessIncome, AnalyticsMetricGuaranteeBonus, AnalyticsMetricSurgeBonus, AnalyticsMetricNetWorth, AnalyticsMetricScore:
 		return true
 	}
 	return false
@@ -1080,6 +1354,10 @@ const (
 	CashCategoryCarSales CashCategory = "CAR_SALES"
 	// Builds and city upgrades.
 	CashCategoryBuilds CashCategory = "BUILDS"
+	// An owned kitchen's own trading: its monthly profit and loss.
+	CashCategoryBusiness CashCategory = "BUSINESS"
+	// Capital turning back into cash, such as selling a kitchen. Not income.
+	CashCategoryCashFromAssets CashCategory = "CASH_FROM_ASSETS"
 	// Anything that does not fit another bucket.
 	CashCategoryOther CashCategory = "OTHER"
 )
@@ -1095,12 +1373,14 @@ var AllCashCategory = []CashCategory{
 	CashCategoryCarPurchases,
 	CashCategoryCarSales,
 	CashCategoryBuilds,
+	CashCategoryBusiness,
+	CashCategoryCashFromAssets,
 	CashCategoryOther,
 }
 
 func (e CashCategory) IsValid() bool {
 	switch e {
-	case CashCategoryOpening, CashCategoryDeliveryIncome, CashCategoryRewards, CashCategoryOrderFines, CashCategoryOperations, CashCategoryCharging, CashCategoryTows, CashCategoryCarPurchases, CashCategoryCarSales, CashCategoryBuilds, CashCategoryOther:
+	case CashCategoryOpening, CashCategoryDeliveryIncome, CashCategoryRewards, CashCategoryOrderFines, CashCategoryOperations, CashCategoryCharging, CashCategoryTows, CashCategoryCarPurchases, CashCategoryCarSales, CashCategoryBuilds, CashCategoryBusiness, CashCategoryCashFromAssets, CashCategoryOther:
 		return true
 	}
 	return false
@@ -1188,6 +1468,34 @@ const (
 	CashKindWinBack CashKind = "WIN_BACK"
 	// Reward or grant (achievement, opening bonus).
 	CashKindGrant CashKind = "GRANT"
+	// Fitted or removed vehicle modification.
+	CashKindVehicleMod CashKind = "VEHICLE_MOD"
+	// Up-front deposit that starts a vehicle lease.
+	CashKindLeaseDeposit CashKind = "LEASE_DEPOSIT"
+	// Recurring monthly lease payment.
+	CashKindLease CashKind = "LEASE"
+	// Fee for ending a lease before its term.
+	CashKindLeaseExit CashKind = "LEASE_EXIT"
+	// Gig driver's share of a completed delivery.
+	CashKindGigShare CashKind = "GIG_SHARE"
+	// Purchase of a kitchen.
+	CashKindBusinessPurchase CashKind = "BUSINESS_PURCHASE"
+	// Sale of a kitchen.
+	CashKindBusinessSale CashKind = "BUSINESS_SALE"
+	// An owned kitchen's monthly profit.
+	CashKindBusinessIncome CashKind = "BUSINESS_INCOME"
+	// An owned kitchen's monthly loss.
+	CashKindBusinessLoss CashKind = "BUSINESS_LOSS"
+	// Extra preparation capacity bought for a kitchen.
+	CashKindBusinessCapex CashKind = "BUSINESS_CAPEX"
+	// Monthly insurance premium.
+	CashKindInsurance CashKind = "INSURANCE"
+	// Insurance paying a covered tow fee or fine back.
+	CashKindInsuranceCovered CashKind = "INSURANCE_COVERED"
+	// Extra pay for a guarantee that was honoured.
+	CashKindGuaranteeBonus CashKind = "GUARANTEE_BONUS"
+	// Extra pay for an order out of a surged district.
+	CashKindSurgeBonus CashKind = "SURGE_BONUS"
 )
 
 var AllCashKind = []CashKind{
@@ -1212,11 +1520,25 @@ var AllCashKind = []CashKind{
 	CashKindLicense,
 	CashKindWinBack,
 	CashKindGrant,
+	CashKindVehicleMod,
+	CashKindLeaseDeposit,
+	CashKindLease,
+	CashKindLeaseExit,
+	CashKindGigShare,
+	CashKindBusinessPurchase,
+	CashKindBusinessSale,
+	CashKindBusinessIncome,
+	CashKindBusinessLoss,
+	CashKindBusinessCapex,
+	CashKindInsurance,
+	CashKindInsuranceCovered,
+	CashKindGuaranteeBonus,
+	CashKindSurgeBonus,
 }
 
 func (e CashKind) IsValid() bool {
 	switch e {
-	case CashKindOpening, CashKindDelivery, CashKindTip, CashKindBatchBonus, CashKindLateDelivery, CashKindOrderFine, CashKindContractBonus, CashKindContractPenalty, CashKindWage, CashKindMaintenance, CashKindRent, CashKindAutomation, CashKindInterest, CashKindCharging, CashKindTow, CashKindCarPurchase, CashKindCarSale, CashKindBuild, CashKindLicense, CashKindWinBack, CashKindGrant:
+	case CashKindOpening, CashKindDelivery, CashKindTip, CashKindBatchBonus, CashKindLateDelivery, CashKindOrderFine, CashKindContractBonus, CashKindContractPenalty, CashKindWage, CashKindMaintenance, CashKindRent, CashKindAutomation, CashKindInterest, CashKindCharging, CashKindTow, CashKindCarPurchase, CashKindCarSale, CashKindBuild, CashKindLicense, CashKindWinBack, CashKindGrant, CashKindVehicleMod, CashKindLeaseDeposit, CashKindLease, CashKindLeaseExit, CashKindGigShare, CashKindBusinessPurchase, CashKindBusinessSale, CashKindBusinessIncome, CashKindBusinessLoss, CashKindBusinessCapex, CashKindInsurance, CashKindInsuranceCovered, CashKindGuaranteeBonus, CashKindSurgeBonus:
 		return true
 	}
 	return false

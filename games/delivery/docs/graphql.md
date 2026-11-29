@@ -592,6 +592,213 @@ what a car holds, so a client never re-joins `cargo` ids against `openOrders`. A
 `cargoOrders`. (Recorded replay frames keep the flat `TickOrder.kitchenId` /
 `customerId`, because a frame is a positional record rather than a live view.)
 
+### Vehicle modifications
+
+Once the `vehicle_mods` mechanic is unlocked, a vehicle can be fitted with
+modifications at a depot. **Every modification trades one stat for another**;
+that trade is the decision, and the catalogue shows both sides in `effects`.
+
+```graphql
+query {
+  delivery {
+    session(id: "demo") {
+      vehicleModOffers { mod name price removalPrice classes excludes effects }
+      cars { id className capacity maxBattery stepCost mods resaleValue }
+    }
+  }
+}
+```
+
+`deliveryFitMod(id, carId, mod, ownerToken)` buys one and
+`deliveryRemoveMod(id, carId, mod, ownerToken)` takes it off. Both refuse unless
+the car is parked at a depot with an empty hold. Removal charges `removalPrice`
+and never refunds the purchase, so a fitted mod is a sunk cost. Mutually
+exclusive mods (either side listing the other in `excludes`) cannot be fitted
+together.
+
+Fitting lowers the car's `resaleValue` by the mod's resale penalty, which is what
+stops a player fitting a mod for one job and selling at no cost.
+
+**Quote before spending.** `modQuote` returns the price, the stat line after
+fitting, the resale value then, and, when the fit would be refused, the exact
+reason `deliveryFitMod` would give:
+
+```graphql
+query ($id: ID!, $carId: ID!, $mod: String!) {
+  delivery { modQuote(id: $id, carId: $carId, mod: $mod) {
+    mod price valid reason effects resaleAfter capacity maxBattery stepCost
+  } }
+}
+```
+
+`valid: false` carries the refusal in `reason`; unknown ids are `NOT_FOUND`.
+Never re-implement a fit rule client-side: show the quote the server returned,
+because a price or a refusal the client invented is wrong the moment a city
+rebalances. Cash kinds gained `VEHICLE_MOD`, reported under the `BUILDS`
+category.
+
+Mods are saved as ids on the car and re-derived from the city config on load, so
+a rebalance applies to a running save exactly as it does to a new one.
+
+### Risk levers
+
+With the `risk` mechanic unlocked, the snapshot publishes the lever catalogue and
+its live state:
+
+```graphql
+query {
+  delivery {
+    session(id: "demo") {
+      risk {
+        insurance { premiumPerMonth coversTows coversSpoil }
+        guarantee { bonusPct fineMultiplierPct satisfactionPenaltyPct }
+        surge { payBonusPct cooldownPct satisfactionDriftPct }
+        overtime { wageMultiplierPct }
+        insured insurancePremium surgedDistricts
+      }
+    }
+  }
+}
+```
+
+Each block is null when the city does not sell that lever. **Every lever has a
+cost beside its benefit**, and the loader rejects a city where one is missing:
+
+- `deliverySetInsurance(id, enabled, ownerToken)` enrols or cancels the policy.
+  The premium bills monthly; a covered tow fee or fine is charged and then paid
+  back as `INSURANCE_COVERED`, so the statement shows both rows.
+- `deliverySetOrderGuarantee(id, orderId, enabled, ownerToken)` promises an order
+  before pickup. On time it pays `bonusPct` extra; an expiry charges the bigger
+  fine and relationship loss. `OrderView.guaranteed` reports the promise.
+- `deliverySetSurge(id, district, enabled, ownerToken)` surges a district:
+  `payBonusPct` on its orders, at a longer customer cooldown (fewer orders) and a
+  monthly relationship cost.
+- `deliveryActivateOvertime(id, carId, ownerToken)` puts a **depot-parked** car
+  on overtime during a **peak** at `wageMultiplierPct` of its wage.
+  `CarView.overtime` reports it; it lapses when the day turns. Outside a peak the
+  call is `INVALID_ARGUMENT`, not a silent no-op.
+
+Cash kinds are `INSURANCE`, `INSURANCE_COVERED`, `GUARANTEE_BONUS` and
+`SURGE_BONUS`.
+
+### The business market
+
+With a `market` block, a kitchen's price moves: each sector (a kitchen's first
+menu item) has a valuation multiple that swings on a seeded wave, so the same
+kitchen is dear in one month and cheap in another.
+
+```graphql
+query {
+  delivery {
+    session(id: "demo") {
+      marketListings { kitchenId sector ask offerUntilTick }
+      marketHistory { sector firstMonth months }
+      businesses { kitchenId ask bid sector listed offerUntilTick unrealisedGain }
+    }
+  }
+}
+```
+
+- `businesses[].ask` is this month's buy price and `.bid` the sell price, which is
+  the ask **less the spread** — so a round trip in one month always loses money.
+- `marketListings` is what is actually for sale, soonest to lapse first.
+  `offerUntilTick` is **exclusive**: the offer cannot be accepted at that tick.
+  Only a listed kitchen can be bought (`deliveryBuyBusiness` returns `CONFLICT`
+  otherwise); an owned kitchen is never listed.
+- `marketHistory` publishes each sector's recent multiples and nothing more. The
+  formula is deliberately not exposed: read the history to place the cycle, and
+  use `businesses[].sector` to know which wave a kitchen rides.
+
+Everything is derived from `(seed, month, sector)`, so it is identical after a
+reload and reading it never changes the world.
+
+### Business ownership
+
+With a `business` block in the city, the player can own a kitchen and run its
+menu. `snapshot.businesses` lists every revealed kitchen with its valuation:
+
+```graphql
+query {
+  delivery {
+    session(id: "demo") {
+      businesses { kitchenId owned ask bid trailingProfit monthProfit priceMultiplierPct extraSlots costBasis unrealisedGain }
+    }
+  }
+}
+```
+
+- `deliveryBuyBusiness(id, kitchenId, ownerToken)` buys at `ask`. From then on the
+  kitchen's monthly result posts as `BUSINESS_INCOME` or `BUSINESS_LOSS`, with the
+  other recurring bills, so a losing kitchen can take the balance down.
+- `deliverySellBusiness` sells at `bid`; `unrealisedGain` is `bid - costBasis`
+  while owned, and the realised gain is reported in the cash row's memo.
+- `deliverySetMenuPrice(id, kitchenId, pricePct, ownerToken)` sets the menu price
+  as a percentage of the city base inside the city's band (80–150% shipped).
+  **It has two sides:** above base the kitchen earns more per box and loses
+  orders to cheaper rivals (a routing penalty in tiles); below base the reverse.
+  An out-of-band value is `INVALID_ARGUMENT`.
+- `deliveryBuyKitchenSlots` buys one extra preparation slot: `slot_upgrade_price`
+  once, and `slot_upgrade_opex` every month.
+
+Holdings count in the score at `bid`, exactly as the fleet counts at resale, and
+bankruptcy sells them before the run ends so the frozen score is what they could
+be turned into.
+
+### Kitchen economics
+
+With the `business` mechanic unlocked, every revealed kitchen carries a trading
+history. **Revenue is booked when food leaves the kitchen** (at pickup), so a
+picked-up order is a sale even if it later spoils; an order that never left
+(expired or declined first) books its food as waste. That is what makes the
+player's service quality show up in a kitchen's numbers.
+
+```graphql
+query {
+  delivery {
+    session(id: "demo") {
+      kitchens { kitchenId trailingProfit months { index revenue foodCost waste opex orders profit } }
+    }
+    kitchenEconomics(id: "demo", kitchenId: "k_pizza") { kitchenId trailingProfit }
+  }
+}
+```
+
+`snapshot.kitchens` is every revealed kitchen, ordered by id; `kitchenEconomics`
+answers for one, and is null for an unknown kitchen, a hidden one, or a locked
+mechanic. Everything is derived from the session's orders on read, so it survives
+a reload without being saved and an older save backfills automatically.
+
+`trailingProfit` is the mean monthly profit over the city's `window_months`, the
+figure a valuation is based on in phase 6, and it can be negative: a kitchen that
+cannot cover its running cost is a bad business. These figures do not touch the
+player's own cash in this phase; owning the kitchen does, in phase 5.
+
+### Fleet financing
+
+With the `fleet_financing` mechanic unlocked, a city may price leasing a vehicle
+and hiring a gig driver. Each changes the *shape* of a car's cost, and the choice
+is the player's:
+
+- **Buy vs lease.** `deliveryLeaseCar(id, className, depotId, ownerToken)`
+  charges a deposit now and a payment every accounting month for a fixed term,
+  with nothing to sell. `snapshot.leaseOffers` prices every class
+  (`className deposit monthly termMonths exitFee unlocked affordable`). A leased
+  car reports `cars[].lease` and `resaleValue: 0`, and `deliverySellCar` refuses
+  it: hand it back with `deliveryEndLease(id, carId, ownerToken)`, which charges
+  the exit fee before the term ends and nothing after it. No deposit is refunded.
+- **Salary vs share.** `deliverySetGigDriver(id, carId, enabled, ownerToken)`
+  puts a car on a gig driver: no wage, `paySharePct` of each completed delivery,
+  and a `noShowChancePct` chance per accounting day that the driver does not turn
+  up. `snapshot.gigTerms` publishes the contract. When the driver is absent,
+  `cars[].gigNoShow` is true and a queued step is refused with
+  `lastReject: NO_DRIVER`; the refusal is spent like any other, and the car moves
+  again the next day.
+
+The gig share is its own `GIG_SHARE` cash row, so per-car costs show it. Lease
+kinds are `LEASE_DEPOSIT` (capital, under BUILDS), `LEASE` (monthly, an operating
+cost) and `LEASE_EXIT`. Both choices are saved with the car, so a reload resumes
+the same commitment at the same terms.
+
 ### Depot transfer (hub and spoke)
 
 `deliveryTransferOrder(id, orderId, toCarId, ownerToken)` hands one `PICKED_UP`
@@ -1355,6 +1562,10 @@ owning account).
 | `deliveryTransferOrder(orderId, toCarId)` | snapshot | Depot transfer |
 | `deliveryWinBackCustomer(customerId)` | snapshot | Customer satisfaction and win-back |
 | `deliveryBuyCar(className, depotId)`, `deliverySellCar(carId)`, `deliveryTowCar(carId)` | snapshot | Mutation |
+| `deliveryFitMod(carId, mod)`, `deliveryRemoveMod(carId, mod)` | snapshot | Vehicle modifications |
+| `deliveryLeaseCar(className, depotId)`, `deliveryEndLease(carId)`, `deliverySetGigDriver(carId, enabled)` | snapshot | Fleet financing |
+| `deliveryBuyBusiness(kitchenId)`, `deliverySellBusiness(kitchenId)`, `deliverySetMenuPrice(kitchenId, pricePct)`, `deliveryBuyKitchenSlots(kitchenId)` | snapshot | Business ownership |
+| `deliverySetInsurance(enabled)`, `deliverySetOrderGuarantee(orderId, enabled)`, `deliverySetSurge(district, enabled)`, `deliveryActivateOvertime(carId)` | snapshot | Risk levers |
 
 `deliveryBuyCar`'s `depotId` is an `ID`, like every other entity id argument. A
 depot's `name` is its authored label, or its id when the map does not name it, so
@@ -1556,6 +1767,18 @@ The metrics:
   recurring parts (wages and maintenance bill daily per car, rent monthly per
   depot and built charger); the remaining kinds under `OPERATIONS_SPEND` are
   `automation`, `interest` and legacy `upkeep`.
+- `NET_WORTH`, `SCORE` — per-tick **levels**: cash plus fleet resale plus owned
+  kitchens at bid, and the live score. Cash alone falls every time an asset is
+  bought, so net worth is the series that shows whether the decisions compounded.
+  Both come from the tick hook (`delivery_order_ticks.net_worth`/`score`, added
+  in migration 019), are NULL on older rows, and are skipped rather than read as
+  a zero that never happened.
+- The decision series — `VEHICLE_UPGRADE_SPEND`, `LEASE_SPEND`,
+  `GIG_SHARE_SPEND`, `INSURANCE_SPEND`, `INSURANCE_COVERED`, `BUSINESS_SPEND`,
+  `BUSINESS_INCOME`, `GUARANTEE_BONUS`, `SURGE_BONUS` — are cumulative sums of
+  cash kinds, so a new ledger kind is charted without a new table. Read a spend
+  series against its return (`INSURANCE_SPEND` against `INSURANCE_COVERED`,
+  `BUSINESS_SPEND` against `BUSINESS_INCOME`) to answer "did the decision pay".
 - `ORDERS_OPEN`, `ORDERS_UNASSIGNED`, `ORDERS_CARRYING` — per-tick **levels**,
   not running totals: live orders (pending, assigned or picked up), orders
   still waiting for a car, and orders already carried. They read
@@ -1743,7 +1966,7 @@ client gets exhaustiveness checking:
 - `Delivery_CarState` — `IDLE` `CARRYING` `CHARGING` `STRANDED`
 - `Delivery_CashKind` — `OPENING` `DELIVERY` `TIP` `BATCH_BONUS` `LATE_DELIVERY` `ORDER_FINE` `WAGE` `MAINTENANCE` `RENT` `AUTOMATION` `INTEREST` `CHARGING` `TOW` `CAR_PURCHASE` `CAR_SALE` `BUILD` `LICENSE` `WIN_BACK` `GRANT`
 - `Delivery_CashCategory` — `OPENING` `DELIVERY_INCOME` `REWARDS` `ORDER_FINES` `OPERATIONS` `CHARGING` `TOWS` `CAR_PURCHASES` `CAR_SALES` `BUILDS` `OTHER`
-- `Delivery_AnalyticsMetric` — `MONEY` `BOXES_DELIVERED` `REPUTATION` `DELIVERIES` `LATE_DELIVERIES` `EXPIRED_ORDERS` `ORDERS_SPOILED` `ORDERS_CREATED` `DELIVERY_INCOME` `ORDER_FINES` `OPERATIONS_SPEND` `CHARGING_SPEND` `TOW_SPEND` `ORDERS_OPEN` `ORDERS_UNASSIGNED` `ORDERS_CARRYING` `STREAK`
+- `Delivery_AnalyticsMetric` — the balance and volume series (`MONEY` `BOXES_DELIVERED` `REPUTATION` `DELIVERIES` `LATE_DELIVERIES` `EXPIRED_ORDERS` `ORDERS_SPOILED` `ORDERS_CREATED` `DELIVERY_INCOME` `ORDER_FINES` `OPERATIONS_SPEND` `CHARGING_SPEND` `TOW_SPEND` `WAGE_SPEND` `MAINTENANCE_SPEND` `RENT_SPEND` `ORDERS_OPEN` `ORDERS_UNASSIGNED` `ORDERS_CARRYING` `STREAK`), the two capital levels (`NET_WORTH` `SCORE`) and one spend/income series per decision lever (`VEHICLE_UPGRADE_SPEND` `LEASE_SPEND` `GIG_SHARE_SPEND` `INSURANCE_SPEND` `INSURANCE_COVERED` `BUSINESS_SPEND` `BUSINESS_INCOME` `GUARANTEE_BONUS` `SURGE_BONUS`)
 - `Delivery_SessionSort` — `CREATED_AT` `TICK` `MONEY`
 - `Delivery_CityStatus` — `DRAFT` `PUBLISHED`
 - `Delivery_ClaimStatus` — `ATTACHED` `ALREADY_YOURS` `REJECTED`
@@ -1864,6 +2087,8 @@ is covered.
 | `events(id, sinceTick, limit)` | `Delivery_EventFeed!` | `events` |
 | `canPlaySession(id, ownerToken)` | `Boolean!` | Ownership, claiming and the save list |
 | `buildQuote(id, kind, x, y)` | `Delivery_BuildQuote!` | Infrastructure builds |
+| `modQuote(id, carId, mod)` | `Delivery_ModQuote!` | Vehicle modifications |
+| `kitchenEconomics(id, kitchenId)` | `Delivery_KitchenEconomics` | Kitchen economics |
 
 **Types**
 
@@ -1873,7 +2098,13 @@ is covered.
 | `Delivery_CityView`, `Delivery_ChargingView` | a session's map, facilities and charging rates | Query, Glyphs |
 | `Delivery_CityInfo`, `Delivery_CityValidationResult` | catalogue entry; `deliveryValidateCity` result | City catalogue and authoring |
 | `Delivery_PointView`, `Delivery_Point`, `Delivery_Position` | named grid entities; unnamed coordinates | Query, Purchased route planning |
-| `Delivery_CarView`, `Delivery_CarClassView`, `Delivery_CarCostView` | fleet, purchasable classes, per-car costs | Query, Operating costs |
+| `Delivery_CarView`, `Delivery_CarClassView`, `Delivery_CarCostView` | fleet, purchasable classes, per-car costs | Query, Operating costs, Vehicle modifications |
+| `Delivery_VehicleModOffer`, `Delivery_ModQuote` | the priced modification catalogue; one fit quote | Vehicle modifications |
+| `Delivery_LeaseOffer`, `Delivery_LeaseView`, `Delivery_GigTerms` | priced leases, one car's live lease, the gig contract | Fleet financing |
+| `Delivery_KitchenEconomics`, `Delivery_KitchenMonth` | one kitchen's trading history and trailing profit | Kitchen economics |
+| `Delivery_BusinessOffer` | one kitchen as a business: worth, cost, menu price, gain | Business ownership |
+| `Delivery_MarketListing`, `Delivery_SectorHistory` | an offer for sale with its deadline; a sector's recent multiples | The business market |
+| `Delivery_RiskView` and the four offer types | the risk-lever catalogue and live state | Risk levers |
 | `Delivery_CarWindow` | `carView` window around one car | `carView` |
 | `Delivery_OrderView`, `Delivery_BatchView` | orders and linked batches | Reading order state |
 | `Delivery_TierView`, `Delivery_ModifierView` | ladder rung; ascension modifier | Tiers, licences and pressure |

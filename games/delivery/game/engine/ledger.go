@@ -147,6 +147,31 @@ const (
 	CashBuild   CashEntryKind = "build"
 	CashTip     CashEntryKind = "tip"
 	CashWinBack CashEntryKind = "win_back"
+	// CashVehicleMod is a fitted vehicle modification, or its removal. It is a
+	// capital purchase like a build, so it reports under BUILDS rather than
+	// under operating costs.
+	CashVehicleMod CashEntryKind = "vehicle_mod"
+	// CashLeaseDeposit is the up-front payment that starts a lease: capital, like
+	// buying the car outright, so it reports under BUILDS.
+	CashLeaseDeposit CashEntryKind = "lease_deposit"
+	// CashLease is the recurring monthly payment: an operating cost, because it
+	// buys time in the vehicle rather than the vehicle.
+	CashLease     CashEntryKind = "lease"
+	CashLeaseExit CashEntryKind = "lease_exit"
+	CashGigShare  CashEntryKind = "gig_share"
+	// Business ownership: a purchase is capital, a sale is capital returned, and
+	// the monthly result is income or an operating loss.
+	CashBusinessPurchase CashEntryKind = "business_purchase"
+	CashBusinessSale     CashEntryKind = "business_sale"
+	CashBusinessIncome   CashEntryKind = "business_income"
+	CashBusinessLoss     CashEntryKind = "business_loss"
+	CashBusinessCapex    CashEntryKind = "business_capex"
+	// Risk levers: the premium is an operating cost, the bonus is delivery
+	// income, and a covered charge is a rebate in the same bucket it offsets.
+	CashInsurance        CashEntryKind = "insurance"
+	CashInsuranceCovered CashEntryKind = "insurance_covered"
+	CashGuaranteeBonus   CashEntryKind = "guarantee_bonus"
+	CashSurgeBonus       CashEntryKind = "surge_bonus"
 )
 
 // CashCategory groups statement kinds into the buckets the monthly report
@@ -166,6 +191,14 @@ const (
 	CashCategoryCarPurchases   CashCategory = "car_purchases"
 	CashCategoryCarSales       CashCategory = "car_sales"
 	CashCategoryBuilds         CashCategory = "builds"
+	// CashCategoryBusiness is a kitchen's own trading, which is not delivery
+	// work: keeping it separate is what lets a panel answer "is the business
+	// side paying for itself".
+	CashCategoryBusiness CashCategory = "business"
+	// CashCategoryCashFromAssets is capital turning back into cash (a business
+	// sale). It is deliberately not income: selling a kitchen does not earn
+	// money, it releases what was already there.
+	CashCategoryCashFromAssets CashCategory = "cash_from_assets"
 	CashCategoryOther          CashCategory = "other"
 )
 
@@ -182,8 +215,12 @@ func (k CashEntryKind) Category() CashCategory {
 		return CashCategoryRewards
 	case CashOrderFine, CashContractPenalty:
 		return CashCategoryOrderFines
-	case CashWage, CashMaintenance, CashRent, CashAutomation, CashInterest:
+	case CashWage, CashMaintenance, CashRent, CashAutomation, CashInterest, CashLeaseExit, CashGigShare, CashInsurance:
 		return CashCategoryOperations
+	case CashInsuranceCovered:
+		return CashCategoryOperations
+	case CashGuaranteeBonus, CashSurgeBonus:
+		return CashCategoryDeliveryIncome
 	case CashCharging:
 		return CashCategoryCharging
 	case CashTow:
@@ -192,8 +229,14 @@ func (k CashEntryKind) Category() CashCategory {
 		return CashCategoryCarPurchases
 	case CashCarSale:
 		return CashCategoryCarSales
-	case CashBuild, CashLicense:
+	case CashBuild, CashLicense, CashVehicleMod, CashLeaseDeposit, CashBusinessPurchase, CashBusinessCapex:
 		return CashCategoryBuilds
+	case CashBusinessSale:
+		return CashCategoryCashFromAssets
+	case CashBusinessIncome:
+		return CashCategoryBusiness
+	case CashBusinessLoss:
+		return CashCategoryBusiness
 	case CashWinBack:
 		return CashCategoryOther
 	}
@@ -213,6 +256,8 @@ var cashCategoryOrder = []CashCategory{
 	CashCategoryCarPurchases,
 	CashCategoryCarSales,
 	CashCategoryBuilds,
+	CashCategoryBusiness,
+	CashCategoryCashFromAssets,
 	CashCategoryOther,
 	CashCategoryOpening,
 }

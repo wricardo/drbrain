@@ -33,6 +33,20 @@
 		CAR_PURCHASE: 'Bought car',
 		CAR_SALE: 'Sold car',
 		BUILD: 'Build',
+		VEHICLE_MOD: 'Vehicle mod',
+		LEASE_DEPOSIT: 'Lease deposit',
+		LEASE: 'Lease payment',
+		LEASE_EXIT: 'Lease exit fee',
+		GIG_SHARE: 'Gig driver share',
+		BUSINESS_PURCHASE: 'Bought kitchen',
+		BUSINESS_SALE: 'Sold kitchen',
+		BUSINESS_INCOME: 'Kitchen income',
+		BUSINESS_LOSS: 'Kitchen loss',
+		BUSINESS_CAPEX: 'Kitchen upgrade',
+		INSURANCE: 'Insurance premium',
+		INSURANCE_COVERED: 'Insurance paid back',
+		GUARANTEE_BONUS: 'Guarantee bonus',
+		SURGE_BONUS: 'Surge bonus',
 		GRANT: 'Grant'
 	};
 

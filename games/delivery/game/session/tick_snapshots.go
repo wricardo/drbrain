@@ -73,6 +73,10 @@ type snapshotOp struct {
 	openOrders       int
 	unassignedOrders int
 	carryingOrders   int
+	// netWorth and score are per-tick levels captured with the frame, so a chart
+	// can show capital and progress rather than only cash movements.
+	netWorth int
+	score    int
 	// onTimeStreak is the ledger's consecutive on-time delivery run at this
 	// tick. It is a level, not a counter: a late delivery or an expiry resets
 	// it, which is only visible if every tick is recorded.
@@ -152,7 +156,7 @@ WHERE session_id = $1`, sessionID).Scan(&firstAt, &lastAt); err != nil {
 // Record queues one completed tick. It is called from the engine tick hook,
 // with the session lock held, and never blocks: the frame is encoded here so
 // the queued bytes are immutable, then dropped if the writer is behind.
-func (r *tickSnapshotRecorder) Record(sessionID string, frame engine.SavedState) {
+func (r *tickSnapshotRecorder) Record(sessionID string, frame engine.SavedState, netWorth, score int) {
 	if r == nil {
 		return
 	}
@@ -179,6 +183,8 @@ func (r *tickSnapshotRecorder) Record(sessionID string, frame engine.SavedState)
 		unassignedOrders: unassigned,
 		carryingOrders:   carrying,
 		fleet:            fleet,
+		netWorth:         netWorth,
+		score:            score,
 	}
 	if frame.Ledger != nil {
 		op.onTimeStreak = frame.Ledger.OnTimeStreak
@@ -332,9 +338,9 @@ ON CONFLICT (session_id, tick) DO NOTHING`, op.sessionID, op.tick, string(op.sta
 	gauges := &pgx.Batch{}
 	for _, op := range batch {
 		gauges.Queue(`
-INSERT INTO delivery_order_ticks (session_id, tick, open_orders, unassigned_orders, carrying_orders, on_time_streak)
-VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (session_id, tick) DO NOTHING`, op.sessionID, op.tick, op.openOrders, op.unassignedOrders, op.carryingOrders, op.onTimeStreak)
+INSERT INTO delivery_order_ticks (session_id, tick, open_orders, unassigned_orders, carrying_orders, on_time_streak, net_worth, score)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT (session_id, tick) DO NOTHING`, op.sessionID, op.tick, op.openOrders, op.unassignedOrders, op.carryingOrders, op.onTimeStreak, op.netWorth, op.score)
 	}
 	if err := tx.SendBatch(ctx, gauges).Close(); err != nil {
 		r.fail("insert gauges", err)

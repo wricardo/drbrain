@@ -64,6 +64,17 @@ type CarView struct {
 	// Battery spent per road step by this class, before the city's ground
 	// surcharge.
 	StepCost int
+	// Fitted modification ids, in fitted order. Capacity, MaxBattery, StepCost
+	// and ResaleValue above already include their effect.
+	Mods []string
+	// Lease is the live lease, or nil for an owned or free car.
+	Lease *LeaseView
+	// Gig is true while a gig driver runs this car.
+	Gig bool
+	// GigNoShow is true when that driver is absent on the current day.
+	GigNoShow bool
+	// Overtime is true while the car is being paid overtime for today.
+	Overtime bool
 
 	// cargoOrders is the resolved form of Cargo. Nil on a view built outside a
 	// session snapshot (a carView window or a single-car mutation reply), which

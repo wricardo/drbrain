@@ -17,7 +17,7 @@ import (
 // document, add a test that decodes a minimal document of the previous
 // version, and update the shipped maps. Never add a silent runtime default
 // in place of a migration.
-const CitySchemaVersion = 16
+const CitySchemaVersion = 22
 
 // cityMigration upgrades a raw city document by exactly one version.
 // cityMigrations[i] upgrades version i+1 to i+2.
@@ -83,6 +83,23 @@ var cityMigrations = []cityMigration{
 	// grace and the forced-fee share are gone from every tier and from the
 	// procedural block.
 	migrateRemoveTierPricing,
+	// v16 -> v17: the optional vehicle_mods catalogue exists; a document
+	// without it simply sells no modifications.
+	func(map[string]any) error { return nil },
+	// v17 -> v18: optional fleet_financing and gig_driver blocks exist; a
+	// document without them sells neither.
+	func(map[string]any) error { return nil },
+	// v18 -> v19: optional kitchen_economics; a document without it gives
+	// kitchens no P&L.
+	func(map[string]any) error { return nil },
+	// v19 -> v20: optional business block; a document without it does not sell
+	// businesses.
+	func(map[string]any) error { return nil },
+	// v20 -> v21: optional market block; a document without it has one fair
+	// price that never moves.
+	func(map[string]any) error { return nil },
+	// v21 -> v22: optional risk block; a document without it sells no levers.
+	func(map[string]any) error { return nil },
 }
 
 // migrateRemoveTierPricing drops the paid-tier knobs: license_price,

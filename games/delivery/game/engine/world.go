@@ -105,6 +105,27 @@ type World struct {
 	infrastructureCfg *InfrastructureConfig
 	contractsCfg      *ContractsConfig
 	contractsBaseCity *City
+	// mods is the vehicle_mods catalogue this world was built with.
+	mods modCatalogue
+	// leaseCfg and gigCfg price fleet financing; nil means the city offers none.
+	leaseCfg *LeaseConfig
+	gigCfg   *GigConfig
+	// kitchenEconCfg gives kitchens a P&L; nil means they have none.
+	kitchenEconCfg *KitchenEconomicsConfig
+	// businessCfg prices owning a kitchen; nil means ownership is not sold.
+	businessCfg *BusinessConfig
+	// marketCfg runs the valuation cycles; nil means a single fair price.
+	marketCfg *MarketConfig
+	// riskCfg prices the risk levers; nil means the city sells none.
+	riskCfg *RiskConfig
+	// Insured is the live policy, and surged the districts under surge pricing.
+	// Both are saved decisions.
+	Insured bool
+	surged  map[string]bool
+
+	// Businesses are the kitchens the player owns, keyed by kitchen id. Saved
+	// decisions, replayed on load like builds.
+	Businesses map[string]OwnedBusiness
 	// Contracts are accepted monthly commitments, newest last. Each row keeps
 	// the quote it was accepted at, so a later tier or reload cannot rewrite
 	// terms; settlement is recorded on the row and is idempotent.
@@ -237,6 +258,19 @@ const (
 	EventDisruptionAnnounced = "disruption_announced"
 	EventDisruptionStarted   = "disruption_started"
 	EventDisruptionEnded     = "disruption_ended"
+	EventModFitted           = "vehicle_mod_fitted"
+	EventModRemoved          = "vehicle_mod_removed"
+	EventLeasedCar           = "car_leased"
+	EventLeaseEnded          = "car_lease_ended"
+	EventGigHired            = "gig_driver_hired"
+	EventGigEnded            = "gig_driver_ended"
+	EventBusinessBought      = "business_bought"
+	EventBusinessSold        = "business_sold"
+	EventBusinessCapex       = "business_capex"
+	EventBusinessLiquidated  = "business_liquidated"
+	EventInsuranceEnrolled   = "insurance_enrolled"
+	EventInsuranceCancelled  = "insurance_cancelled"
+	EventOvertimeStarted     = "overtime_started"
 )
 
 // NewWorld builds a world with the fixed default seed, for tests and tooling
@@ -314,6 +348,42 @@ func newWorld(city *City, cfg *CityConfig, seed uint64, validateSchedule bool) (
 	}
 	w.ascensionCfg = cloneAscensionConfig(cfg.Ascension)
 	w.infrastructureCfg = cloneInfrastructureConfig(cfg.Infrastructure)
+	if cfg.FleetFinancing != nil {
+		settings := *cfg.FleetFinancing
+		w.leaseCfg = &settings
+	}
+	if cfg.GigDriver != nil {
+		settings := *cfg.GigDriver
+		w.gigCfg = &settings
+	}
+	if cfg.Risk != nil {
+		settings := *cfg.Risk
+		w.riskCfg = &settings
+	}
+	if cfg.Market != nil {
+		settings := *cfg.Market
+		w.marketCfg = &settings
+	}
+	if cfg.Business != nil {
+		settings := *cfg.Business
+		w.businessCfg = &settings
+	}
+	if cfg.KitchenEconomics != nil {
+		settings := *cfg.KitchenEconomics
+		settings.ItemPrice = make(map[string]int, len(cfg.KitchenEconomics.ItemPrice))
+		for item, price := range cfg.KitchenEconomics.ItemPrice {
+			settings.ItemPrice[item] = price
+		}
+		w.kitchenEconCfg = &settings
+	}
+	if cfg.VehicleMods != nil {
+		w.mods.mods = make(map[string]VehicleModConfig, len(cfg.VehicleMods.Mods))
+		for id, mod := range cfg.VehicleMods.Mods {
+			mod.Classes = append([]string(nil), mod.Classes...)
+			mod.Excludes = append([]string(nil), mod.Excludes...)
+			w.mods.mods[id] = mod
+		}
+	}
 	w.disruptionsCfg = cloneDisruptionsConfig(cfg.Disruptions)
 	w.contractOfferMonth = -1
 	if cfg.Contracts != nil {
@@ -365,6 +435,7 @@ func newWorld(city *City, cfg *CityConfig, seed uint64, validateSchedule bool) (
 		}
 	}
 	w.Licenses = map[string]bool{}
+	w.Businesses = map[string]OwnedBusiness{}
 	w.orderKindsCfg = make(map[OrderKind]OrderKindConfig, len(cfg.OrderKinds))
 	for kind, rule := range cfg.OrderKinds {
 		if rule.SizeByP != nil {
@@ -727,6 +798,14 @@ func (w *World) planMove(car *Car) (plannedMove, bool) {
 		w.blocked(car, RejectNoBattery, fmt.Sprintf("%s has no battery left", car.Name))
 		return plannedMove{}, false
 	}
+	// A gig driver who has not turned up today leaves the car parked where it
+	// is. The step is spent, like any other refusal, so a preloaded route does
+	// not fire in a burst the moment the driver returns: the absence is a fact
+	// about the day, and the plan stays the player's to rebuild.
+	if w.gigNoShow(car) {
+		w.blocked(car, RejectNoDriver, fmt.Sprintf("%s's gig driver did not turn up today", car.Name))
+		return plannedMove{}, false
+	}
 
 	next, ok := car.Pos.Neighbour(dir)
 	if !ok {
@@ -951,8 +1030,8 @@ func (w *World) chargeCar(car *Car, charged map[Position]int) {
 		w.settleCharging(car)
 		return
 	}
-	rate := w.chargeRate(car.Pos)
-	price := w.chargePrice(car.Pos)
+	rate := w.carChargeRate(car, car.Pos)
+	price := w.carChargePrice(car, car.Pos)
 	source := w.chargeSource(car.Pos)
 	// Moving from one paid charger to another (or onto a free source) ends the
 	// previous session before a new one starts, so the memo names the right
@@ -1067,6 +1146,28 @@ func (w *World) chargePrice(p Position) int {
 	return 0
 }
 
+// carChargeRate is the battery a car takes from tile p per tick, after its
+// fitted charge-rate mod (a fast-charge port). The tile still decides whether
+// there is any charge to take at all.
+func (w *World) carChargeRate(car *Car, p Position) int {
+	rate := w.chargeRate(p)
+	if rate <= 0 || car == nil || car.Class.ChargeRatePct == 0 {
+		return rate
+	}
+	return max(1, pctAdjust(rate, car.Class.ChargeRatePct))
+}
+
+// carChargePrice is the dollar price of one full tick on p for this car, after
+// its fitted charge-price mod. A fast-charge port raises the unit price, which
+// is the drawback that pairs with its rate.
+func (w *World) carChargePrice(car *Car, p Position) int {
+	price := w.chargePrice(p)
+	if price <= 0 || car == nil || car.Class.ChargePricePct == 0 {
+		return price
+	}
+	return max(1, pctAdjust(price, car.Class.ChargePricePct))
+}
+
 // chargeSource names the paid depot or charger in the ledger memo.
 func (w *World) chargeSource(p Position) string {
 	for _, d := range w.City.Depots {
@@ -1080,20 +1181,39 @@ func (w *World) chargeSource(p Position) string {
 	return "charger"
 }
 
-// unitPrice is the dollars one battery unit costs at p: the tick price spread
-// over the tick's rate. Zero for free or non-charging tiles.
+// unitPrice is the dollars one battery unit costs at p for a car with no
+// modifications: the tick price spread over the tick's rate. Zero for free or
+// non-charging tiles.
 func (w *World) unitPrice(p Position) float64 {
-	price, rate := w.chargePrice(p), w.chargeRate(p)
+	return chargeUnitPrice(w.chargePrice(p), w.chargeRate(p))
+}
+
+// carUnitPrice is unitPrice for a specific car, so a modded rate and price are
+// priced as that car will actually be billed.
+func (w *World) carUnitPrice(car *Car, p Position) float64 {
+	return chargeUnitPrice(w.carChargePrice(car, p), w.carChargeRate(car, p))
+}
+
+func chargeUnitPrice(price, rate int) float64 {
 	if price <= 0 || rate <= 0 {
 		return 0
 	}
 	return float64(price) / float64(rate)
 }
 
-// refillCost is what charging `units` at p bills: whole ticks at the tick
-// price and the final partial tick by energy, exactly as chargeCar accrues it.
+// refillCost is what charging `units` at p bills for an unmodified car: whole
+// ticks at the tick price and the final partial tick by energy, exactly as
+// chargeCar accrues it.
 func (w *World) refillCost(p Position, units int) int {
-	price, rate := w.chargePrice(p), w.chargeRate(p)
+	return chargeRefillCost(w.chargePrice(p), w.chargeRate(p), units)
+}
+
+// carRefillCost is refillCost for a specific car, including its charge mods.
+func (w *World) carRefillCost(car *Car, p Position, units int) int {
+	return chargeRefillCost(w.carChargePrice(car, p), w.carChargeRate(car, p), units)
+}
+
+func chargeRefillCost(price, rate, units int) int {
 	if price <= 0 || rate <= 0 || units <= 0 {
 		return 0
 	}
@@ -1161,6 +1281,11 @@ func (w *World) SellCar(carID string) (*Car, int, error) {
 	// does not offer the free starter class for repurchase.
 	if len(w.Cars) == 1 {
 		return nil, 0, fmt.Errorf("cannot sell the last vehicle")
+	}
+	// A leased car belongs to the lessor, so it is handed back rather than sold;
+	// otherwise a sale would pay nothing and quietly destroy a live commitment.
+	if car.Lease != nil {
+		return nil, 0, fmt.Errorf("%s is leased; end the lease instead of selling it", car.Name)
 	}
 	if len(car.Cargo) > 0 {
 		return nil, 0, fmt.Errorf("%s is carrying %d order(s); deliver them before selling", car.Name, len(car.Cargo))

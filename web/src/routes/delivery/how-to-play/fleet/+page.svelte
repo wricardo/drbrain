@@ -101,6 +101,67 @@
 	</p>
 </section>
 
+<section aria-labelledby="mods">
+	<h2 id="mods">Vehicle modifications</h2>
+	<p>
+		Once a city unlocks vehicle modifications, a vehicle can be fitted at a depot with changes from the city's
+		catalogue. Every modification trades one thing for another; there is no free upgrade, and that trade is the
+		decision. Fitting costs money, raises nothing about the vehicle for free and lowers what a sale will bank;
+		removing one costs a removal fee and never refunds the purchase price.
+	</p>
+	<p>A vehicle must be parked at a depot with an empty hold to be modified, so no modification can be swapped mid-route.</p>
+	<div class="table-wrap">
+		<table>
+			<thead><tr><th scope="col">Modification</th><th scope="col">Gain</th><th scope="col">Cost</th></tr></thead>
+			<tbody>
+				<tr><th scope="row">Cargo rack</th><td>Half again the hold</td><td>One more battery per step, no bike lanes</td></tr>
+				<tr><th scope="row">Extended battery</th><td>Half again the range</td><td>A quarter of the hold, a dearer driver</td></tr>
+				<tr><th scope="row">Fast-charge port</th><td>Charges twice as fast</td><td>Dearer energy per unit, faster wear</td></tr>
+				<tr><th scope="row">Insulated box</th><td>Cold cargo may share the hold</td><td>Less hold, higher handling cost</td></tr>
+				<tr><th scope="row">Off-road tyres</th><td>Rough ground costs no extra battery</td><td>No bike lanes, more maintenance</td></tr>
+			</tbody>
+		</table>
+	</div>
+	<p>
+		The numbers above are the shipped catalogue's shape; each city prices its own. A quote before fitting reports the
+		price, both sides of the trade, the statistics after fitting and what a sale would then bank, so the choice can be
+		made on real numbers rather than on the benefit alone.
+	</p>
+</section>
+
+<section aria-labelledby="financing">
+	<h2 id="financing">Buying, leasing and drivers</h2>
+	<p>
+		Once fleet financing is unlocked, a vehicle can be bought outright, leased, or bought and put on a gig driver.
+		Each is a different shape of cost, not a different price.
+	</p>
+	<div class="cards">
+		<div class="card">
+			<h3>Buy or lease</h3>
+			<p>
+				Buying is a large payment today and an asset that can be sold later. Leasing is a smaller deposit plus a
+				payment every month for a fixed term, and nothing to sell: a leased vehicle has no resale value and must be
+				handed back rather than sold. Ending a lease before its term costs an exit fee; after it, the vehicle simply
+				goes back. Over a full term a lease costs at least what the vehicle would have cost to buy, so it buys time and
+				liquidity, not a discount.
+			</p>
+		</div>
+		<div class="card">
+			<h3>Salary or a gig driver</h3>
+			<p>
+				A vehicle on the payroll pays a wage every day, moved or parked. A gig driver takes no wage and costs nothing
+				while the vehicle waits, but keeps a share of every delivery paid &mdash; and on some days simply does not turn
+				up, so that vehicle cannot move at all. Use gig drivers for spare capacity, and salaried ones for the work a
+				deadline depends on.
+			</p>
+		</div>
+	</div>
+	<p class="callout">
+		Which vehicles are leased, and which drivers are gig workers, is a per-vehicle decision and survives a save. The
+		daily cost estimate includes lease payments; the ledger shows every one as its own row.
+	</p>
+</section>
+
 <section aria-labelledby="automation">
 	<h2 id="automation">Driving automation</h2>
 	<p>

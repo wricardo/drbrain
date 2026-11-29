@@ -7,7 +7,7 @@ const order = (id: string, overrides: Partial<OrderView> = {}): OrderView => ({
 	kitchen: { id: 'k', name: 'Kitchen', x: 0, y: 0, chargeSlots: 0, queueLength: null, slots: null, satisfaction: null, churned: false, churnedUntil: null, district: null }, customer: { id, name: id, x: 0, y: 0, chargeSlots: 0, queueLength: null, slots: null, satisfaction: null, churned: false, churnedUntil: null, district: null },
 	district: 'Harbour', payMultiplier: 1, state: 'PENDING', assignedCar: null,
 	car: null, createdTick: 0, readyTick: 0, spoilTick: null, batchId: null, declinedTick: 0,
-	deadlineTick: 50, ticksLeft: 50, reward: 20, paid: 0, late: false,
+	deadlineTick: 50, ticksLeft: 50, reward: 20, paid: 0, late: false, guaranteed: false,
 	...overrides
 });
 

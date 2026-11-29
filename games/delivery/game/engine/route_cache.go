@@ -288,3 +288,8 @@ func (c *City) nearestChargingTiles(table *routeTable, limit int) []Position {
 	}
 	return out
 }
+
+// InvalidateRoutesForTest drops the derived route memo, as a topology change
+// does. It exists for callers outside the package that mutate the grid through
+// GrowGridForTest.
+func (w *World) InvalidateRoutesForTest() { w.invalidateRoutes() }

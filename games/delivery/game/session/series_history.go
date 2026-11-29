@@ -221,6 +221,22 @@ const (
 	MetricChargingSpend    Metric = "CHARGING_SPEND"
 	MetricTowSpend         Metric = "TOW_SPEND"
 
+	// Decision spend: what each trade-off actually cost. Every one is derived
+	// from the cash ledger by kind, so a new kind needs no new table.
+	MetricVehicleUpgradeSpend Metric = "VEHICLE_UPGRADE_SPEND"
+	MetricLeaseSpend          Metric = "LEASE_SPEND"
+	MetricGigShareSpend       Metric = "GIG_SHARE_SPEND"
+	MetricInsuranceSpend      Metric = "INSURANCE_SPEND"
+	MetricInsuranceCovered    Metric = "INSURANCE_COVERED"
+	MetricBusinessSpend       Metric = "BUSINESS_SPEND"
+	MetricBusinessIncome      Metric = "BUSINESS_INCOME"
+	MetricGuaranteeBonus      Metric = "GUARANTEE_BONUS"
+	MetricSurgeBonus          Metric = "SURGE_BONUS"
+
+	// Capital and progress levels, captured by the tick hook.
+	MetricNetWorth Metric = "NET_WORTH"
+	MetricScore    Metric = "SCORE"
+
 	MetricOrdersOpen       Metric = "ORDERS_OPEN"
 	MetricOrdersUnassigned Metric = "ORDERS_UNASSIGNED"
 	MetricOrdersCarrying   Metric = "ORDERS_CARRYING"
@@ -322,6 +338,51 @@ var metricSpecs = map[Metric]metricSpec{
 		valueExpr: "(-amount)::double precision", where: "kind = 'order_fine'",
 		mode: metricCumulative, fallback: &metricZero,
 	},
+	MetricVehicleUpgradeSpend: {
+		table: "delivery_cash_entries", tickExpr: "tick",
+		valueExpr: "(-amount)::double precision", where: "kind = 'vehicle_mod'",
+		mode: metricCumulative, fallback: &metricZero,
+	},
+	MetricLeaseSpend: {
+		table: "delivery_cash_entries", tickExpr: "tick",
+		valueExpr: "(-amount)::double precision", where: "kind IN ('lease', 'lease_deposit', 'lease_exit')",
+		mode: metricCumulative, fallback: &metricZero,
+	},
+	MetricGigShareSpend: {
+		table: "delivery_cash_entries", tickExpr: "tick",
+		valueExpr: "(-amount)::double precision", where: "kind = 'gig_share'",
+		mode: metricCumulative, fallback: &metricZero,
+	},
+	MetricInsuranceSpend: {
+		table: "delivery_cash_entries", tickExpr: "tick",
+		valueExpr: "(-amount)::double precision", where: "kind = 'insurance'",
+		mode: metricCumulative, fallback: &metricZero,
+	},
+	MetricInsuranceCovered: {
+		table: "delivery_cash_entries", tickExpr: "tick",
+		valueExpr: "amount::double precision", where: "kind = 'insurance_covered'",
+		mode: metricCumulative, fallback: &metricZero,
+	},
+	MetricBusinessSpend: {
+		table: "delivery_cash_entries", tickExpr: "tick",
+		valueExpr: "(-amount)::double precision", where: "kind IN ('business_purchase', 'business_capex', 'business_loss')",
+		mode: metricCumulative, fallback: &metricZero,
+	},
+	MetricBusinessIncome: {
+		table: "delivery_cash_entries", tickExpr: "tick",
+		valueExpr: "amount::double precision", where: "kind = 'business_income'",
+		mode: metricCumulative, fallback: &metricZero,
+	},
+	MetricGuaranteeBonus: {
+		table: "delivery_cash_entries", tickExpr: "tick",
+		valueExpr: "amount::double precision", where: "kind = 'guarantee_bonus'",
+		mode: metricCumulative, fallback: &metricZero,
+	},
+	MetricSurgeBonus: {
+		table: "delivery_cash_entries", tickExpr: "tick",
+		valueExpr: "amount::double precision", where: "kind = 'surge_bonus'",
+		mode: metricCumulative, fallback: &metricZero,
+	},
 	MetricOperationsSpend: {
 		table: "delivery_cash_entries", tickExpr: "tick",
 		valueExpr: "(-amount)::double precision", where: "kind IN ('wage', 'maintenance', 'rent', 'automation', 'interest', 'upkeep')",
@@ -384,6 +445,24 @@ var metricSpecs = map[Metric]metricSpec{
 	// and resets to 0 on a late delivery or an expiry. The tick hook records it
 	// with the order gauges. Rows written before the column existed are NULL,
 	// so they are skipped rather than read as a zero that never happened.
+	MetricNetWorth: {
+		table: "delivery_order_ticks", tickExpr: "tick",
+		valueExpr: "net_worth::double precision", where: "net_worth IS NOT NULL",
+		mode:            metricLatest,
+		currentTable:    "delivery_order_ticks",
+		currentExpr:     "(array_agg(net_worth ORDER BY tick DESC))[1]::double precision",
+		currentWhere:    "net_worth IS NOT NULL",
+		currentOptional: true,
+	},
+	MetricScore: {
+		table: "delivery_order_ticks", tickExpr: "tick",
+		valueExpr: "score::double precision", where: "score IS NOT NULL",
+		mode:            metricLatest,
+		currentTable:    "delivery_order_ticks",
+		currentExpr:     "(array_agg(score ORDER BY tick DESC))[1]::double precision",
+		currentWhere:    "score IS NOT NULL",
+		currentOptional: true,
+	},
 	MetricStreak: {
 		table: "delivery_order_ticks", tickExpr: "tick",
 		valueExpr: "on_time_streak::double precision", where: "on_time_streak IS NOT NULL",

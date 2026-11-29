@@ -11,6 +11,9 @@ package model
 // Keep the exported fields in sync with schema.graphqls: gqlgen binds them by
 // name, so a schema field without a matching field here fails generation.
 type OrderView struct {
+	// Guaranteed marks an order promised under the guarantee lever.
+	Guaranteed bool
+
 	// Order id used by assignOrder/unassignOrder/declineOrder.
 	ID string
 	// Delivery rule family, independently of the requested item and box count.

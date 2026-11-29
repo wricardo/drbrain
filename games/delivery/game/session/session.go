@@ -285,7 +285,10 @@ func newWithSeedLabel(id string, city *engine.City, cfg *engine.CityConfig, city
 			s.tickedAt = now
 		}
 		if s.snapshots != nil {
-			s.snapshots.Record(id, w.ExportFrame())
+			// Net worth and score are read here, under the same lock and on the
+			// live world, because SavedState does not carry them: they are derived
+			// from the fleet, the businesses and the score formula.
+			s.snapshots.Record(id, w.ExportFrame(), w.NetWorth(), w.Score())
 		}
 	})
 	return s, nil

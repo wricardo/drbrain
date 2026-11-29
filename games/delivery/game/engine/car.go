@@ -54,6 +54,10 @@ const (
 	RejectClosed       RejectReason = "closed"     // street works
 	RejectRestricted   RejectReason = "restricted" // class or peak access rule
 	RejectOccupied     RejectReason = "occupied"   // another car holds the tile
+	// RejectNoDriver is a gig-driven car whose driver did not turn up today.
+	// The step is spent and the queue keeps its place, so the car moves again
+	// the next day without the player replanning from scratch.
+	RejectNoDriver RejectReason = "no_driver"
 )
 
 // Car is one deliverable vehicle, driven manually by the player.
@@ -75,8 +79,26 @@ type Car struct {
 	// classes may share the same capacity, and a UI must show the real name.
 	ClassName string
 	// Class is the copied catalogue entry (capacity, battery, step cost,
-	// price) so a car keeps the stats it was built with.
+	// price) so a car keeps the stats it was built with. Its mod-overlay fields
+	// and the stat changes below come from Mods, re-derived on load by
+	// World.effectiveClass.
 	Class CarClassConfig
+	// Mods are the fitted modifications, in fitted order. They are ids from the
+	// city's vehicle_mods catalogue rather than stored stats, so a rebalance
+	// applies to a running save exactly as it does to a new one, and the class
+	// above is always a function of (ClassName, Mods).
+	Mods []string `json:"mods,omitempty"`
+	// Lease is the live lease on this car, or nil for an owned or free car. A
+	// leased car has no resale value: it belongs to the lessor, so returning it
+	// hands it back rather than banking anything.
+	Lease *LeaseTerms `json:"lease,omitempty"`
+	// Gig marks a car on a gig driver: no wage, a share of each delivery, and a
+	// chance the driver does not turn up on a given day.
+	Gig bool `json:"gig,omitempty"`
+	// OvertimeDay is the billing day this car was activated for rush-hour
+	// overtime, 0 when never. Stored as the day rather than a flag so it expires
+	// by itself when the day turns, with no second schedule to keep in step.
+	OvertimeDay int64 `json:"overtime_day,omitempty"`
 	// PurchasePrice is what the player actually paid for this car, kept so a
 	// resale can return a share of that amount rather than the current list
 	// price. It is -1 for authored, granted and starter cars, which cost
@@ -319,6 +341,11 @@ func (c *Car) Clone() *Car {
 	out := *c
 	out.Class.RestrictedTerrain = append([]string(nil), c.Class.RestrictedTerrain...)
 	out.Class.PeakBannedDistricts = append([]string(nil), c.Class.PeakBannedDistricts...)
+	out.Mods = append([]string(nil), c.Mods...)
+	if c.Lease != nil {
+		lease := *c.Lease
+		out.Lease = &lease
+	}
 	out.Cargo = append([]string(nil), c.Cargo...)
 	out.MoveQueue = append([]Direction(nil), c.MoveQueue...)
 	out.Stops = append([]Position(nil), c.Stops...)

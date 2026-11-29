@@ -43,6 +43,32 @@ export interface Mutation {
 	deliveryAcceptContract: Delivery_Snapshot;
 	/** Sell a vehicle and bank 70% of what it originally cost. Any open charging bill is settled first. Refused while the car is carrying cargo or has an order assigned, so an order can never be orphaned. Creator-only, as moveCar. */
 	deliverySellCar: Delivery_Snapshot;
+	/** Buy a vehicle modification for one car. The car must be parked at a depot with an empty hold. Fitting costs its price and lowers the car's resale value; creator-only, as deliveryMoveCar. */
+	deliveryFitMod: Delivery_Snapshot;
+	/** Take a fitted vehicle modification off, charging the removal price. No purchase money is refunded. Same parking and hold rules as deliveryFitMod. */
+	deliveryRemoveMod: Delivery_Snapshot;
+	/** Lease a vehicle at a depot instead of buying it: a deposit now and a payment every accounting month, with nothing to sell. Creator-only, as deliveryMoveCar. */
+	deliveryLeaseCar: Delivery_Snapshot;
+	/** Hand a leased vehicle back, paying the exit fee if the term has not ended. No deposit is refunded. Creator-only. */
+	deliveryEndLease: Delivery_Snapshot;
+	/** Put a car on a gig driver (true) or back on the payroll (false). A gig driver costs no wage, takes a share of each delivery, and may not turn up on a day. Creator-only. */
+	deliverySetGigDriver: Delivery_Snapshot;
+	/** Buy a kitchen at its current valuation. From then on its monthly profit, or its loss, posts to the checking account. Creator-only. */
+	deliveryBuyBusiness: Delivery_Snapshot;
+	/** Sell an owned kitchen at its current bid. Creator-only. */
+	deliverySellBusiness: Delivery_Snapshot;
+	/** Set an owned kitchen's menu price as a percentage of the city base, bounded by the city band. A higher price earns more per box and costs orders to cheaper rivals; a lower price does the opposite. Creator-only. */
+	deliverySetMenuPrice: Delivery_Snapshot;
+	/** Buy one extra preparation slot for an owned kitchen: more throughput, paid for up front and in the monthly running cost. Creator-only. */
+	deliveryBuyKitchenSlots: Delivery_Snapshot;
+	/** Enrol in (true) or cancel (false) the monthly insurance policy. Creator-only. */
+	deliverySetInsurance: Delivery_Snapshot;
+	/** Promise an order under the guarantee lever. Must be set before pickup; a delivered or picked-up order cannot be guaranteed. Creator-only. */
+	deliverySetOrderGuarantee: Delivery_Snapshot;
+	/** Turn district surge pricing on or off. Creator-only. */
+	deliverySetSurge: Delivery_Snapshot;
+	/** Put a parked car on overtime for the current rush hour at multiplied wage. Creator-only; refused outside a peak or off a depot. */
+	deliveryActivateOvertime: Delivery_Snapshot;
 	/** Buy an unlocked automation licence. A one-time licence price is charged now; daily automation fees are billed while owned. Creator-only; CONFLICT when locked, already owned or unaffordable, GAME_OVER after the run ends. */
 	deliveryBuyLicense: Delivery_Snapshot;
 	/** Replace a car's destinations with one target and plan immediately. Requires the route-planner licence (not the autopilot). Planning respects current closures, not traffic or forecast disruptions; movement still happens only on ticks. */
@@ -102,7 +128,7 @@ export interface Subscription {
  * Operational series available from metricHistory: cumulative counters, balances,
  * and per-tick order-state levels.
  */
-export type Delivery_AnalyticsMetric = 'MONEY' | 'BOXES_DELIVERED' | 'REPUTATION' | 'DELIVERIES' | 'LATE_DELIVERIES' | 'EXPIRED_ORDERS' | 'ORDERS_SPOILED' | 'ORDERS_CREATED' | 'DELIVERY_INCOME' | 'ORDER_FINES' | 'OPERATIONS_SPEND' | 'WAGE_SPEND' | 'MAINTENANCE_SPEND' | 'RENT_SPEND' | 'CHARGING_SPEND' | 'TOW_SPEND' | 'ORDERS_OPEN' | 'ORDERS_UNASSIGNED' | 'ORDERS_CARRYING' | 'STREAK';
+export type Delivery_AnalyticsMetric = 'MONEY' | 'BOXES_DELIVERED' | 'REPUTATION' | 'DELIVERIES' | 'LATE_DELIVERIES' | 'EXPIRED_ORDERS' | 'ORDERS_SPOILED' | 'ORDERS_CREATED' | 'DELIVERY_INCOME' | 'ORDER_FINES' | 'OPERATIONS_SPEND' | 'WAGE_SPEND' | 'MAINTENANCE_SPEND' | 'RENT_SPEND' | 'CHARGING_SPEND' | 'TOW_SPEND' | 'ORDERS_OPEN' | 'ORDERS_UNASSIGNED' | 'ORDERS_CARRYING' | 'STREAK' | 'VEHICLE_UPGRADE_SPEND' | 'LEASE_SPEND' | 'GIG_SHARE_SPEND' | 'INSURANCE_SPEND' | 'INSURANCE_COVERED' | 'BUSINESS_SPEND' | 'BUSINESS_INCOME' | 'GUARANTEE_BONUS' | 'SURGE_BONUS' | 'NET_WORTH' | 'SCORE';
 
 export type Delivery_BuildKind = 'CHARGER' | 'ROAD' | 'BRIDGE' | 'DEPOT' | 'CHARGING_HUB';
 
@@ -115,13 +141,13 @@ export type Delivery_CarState = 'IDLE' | 'CARRYING' | 'CHARGING' | 'STRANDED';
  * Economic bucket used by the monthly report. Income buckets are positive;
  * expense buckets are negative.
  */
-export type Delivery_CashCategory = 'OPENING' | 'DELIVERY_INCOME' | 'REWARDS' | 'ORDER_FINES' | 'OPERATIONS' | 'CHARGING' | 'TOWS' | 'CAR_PURCHASES' | 'CAR_SALES' | 'BUILDS' | 'OTHER';
+export type Delivery_CashCategory = 'OPENING' | 'DELIVERY_INCOME' | 'REWARDS' | 'ORDER_FINES' | 'OPERATIONS' | 'CHARGING' | 'TOWS' | 'CAR_PURCHASES' | 'CAR_SALES' | 'BUILDS' | 'BUSINESS' | 'CASH_FROM_ASSETS' | 'OTHER';
 
 /**
  * Specific reason for a checking-account movement. The category groups these for
  * the monthly report.
  */
-export type Delivery_CashKind = 'OPENING' | 'DELIVERY' | 'TIP' | 'BATCH_BONUS' | 'LATE_DELIVERY' | 'ORDER_FINE' | 'CONTRACT_BONUS' | 'CONTRACT_PENALTY' | 'WAGE' | 'MAINTENANCE' | 'RENT' | 'AUTOMATION' | 'INTEREST' | 'CHARGING' | 'TOW' | 'CAR_PURCHASE' | 'CAR_SALE' | 'BUILD' | 'LICENSE' | 'WIN_BACK' | 'GRANT';
+export type Delivery_CashKind = 'OPENING' | 'DELIVERY' | 'TIP' | 'BATCH_BONUS' | 'LATE_DELIVERY' | 'ORDER_FINE' | 'CONTRACT_BONUS' | 'CONTRACT_PENALTY' | 'WAGE' | 'MAINTENANCE' | 'RENT' | 'AUTOMATION' | 'INTEREST' | 'CHARGING' | 'TOW' | 'CAR_PURCHASE' | 'CAR_SALE' | 'BUILD' | 'LICENSE' | 'WIN_BACK' | 'GRANT' | 'VEHICLE_MOD' | 'LEASE_DEPOSIT' | 'LEASE' | 'LEASE_EXIT' | 'GIG_SHARE' | 'BUSINESS_PURCHASE' | 'BUSINESS_SALE' | 'BUSINESS_INCOME' | 'BUSINESS_LOSS' | 'BUSINESS_CAPEX' | 'INSURANCE' | 'INSURANCE_COVERED' | 'GUARANTEE_BONUS' | 'SURGE_BONUS';
 
 /**
  * Lifecycle of a city: a draft is private to its owner, a published city is
@@ -374,6 +400,40 @@ export interface Delivery_BuildQuote {
 }
 
 /**
+ * One kitchen as a business: what it is worth, what it would cost, and how its
+ * owner is running it. Every kitchen with a valuation appears here; `owned`
+ * separates the ones the player already has.
+ */
+export interface Delivery_BusinessOffer {
+	/** Kitchen id, matching city.kitchens. */
+	kitchenId: string;
+	/** True for a kitchen the player already owns. */
+	owned: boolean;
+	/** Dollars buying it costs now: the trailing-profit multiple, floored. */
+	ask: number;
+	/** Dollars selling it banks now. Equal to `ask` for an unowned kitchen. */
+	bid: number;
+	/** Mean monthly profit over the city's window, which the price is derived from. Can be negative. */
+	trailingProfit: number;
+	/** Profit of the newest accounting month. */
+	monthProfit: number;
+	/** The owner's menu price as a percentage of the city's base price; 100 when unowned. */
+	priceMultiplierPct: number;
+	/** Preparation capacity bought beyond the authored slots. */
+	extraSlots: number;
+	/** Everything put into the kitchen, purchase and capacity; 0 when unowned. */
+	costBasis: number;
+	/** `bid` against `costBasis`: the gain or loss selling now would realise. */
+	unrealisedGain: number;
+	/** Market sector this kitchen is priced with: its first menu item, or "core". */
+	sector: string;
+	/** True while a market listing is open for this kitchen. */
+	listed: boolean;
+	/** Tick that listing lapses on, exclusive; 0 when not listed. */
+	offerUntilTick: number;
+}
+
+/**
  * The daily demand cycle, available only while the calendar mechanic is unlocked.
  */
 export interface Delivery_CalendarView {
@@ -495,6 +555,16 @@ export interface Delivery_CarView {
 	resaleValue: number;
 	/** Battery spent per road step by this class, before the city's ground surcharge. Read it here rather than joining `carClasses` by `className`: it is a property of the car, and an assignment quote needs it for every candidate. */
 	stepCost: number;
+	/** Fitted modification ids, in fitted order. `capacity`, `maxBattery`, `stepCost` and `resaleValue` above already include their effect; these ids are what a client lists and offers to remove. */
+	mods: string[];
+	/** The live lease on this car, or null for an owned or free car. A leased car has no resale value: ending the lease hands it back rather than banking anything. */
+	lease: Delivery_LeaseView | null;
+	/** True while a gig driver runs this car: no wage, a share of each delivery. */
+	gig: boolean;
+	/** True when this car's gig driver is absent on the current accounting day, so the car cannot move until the next one. */
+	gigNoShow: boolean;
+	/** True while this car is being paid overtime for the current day. */
+	overtime: boolean;
 }
 
 /**
@@ -791,6 +861,30 @@ export interface Delivery_FleetSeries {
 }
 
 /**
+ * The gig-driver contract this city offers. A gig driver takes no wage, is paid a
+ * share of each delivery, and may not turn up on a given day.
+ */
+export interface Delivery_GigTerms {
+	/** Share of each completed delivery's pay the driver keeps, as a percentage. */
+	paySharePct: number;
+	/** Chance in any given accounting day that the driver does not turn up, as a percentage. The roll is derived from the session seed and the day, so it replays exactly. */
+	noShowChancePct: number;
+}
+
+/**
+ * The per-order guarantee: more pay on time, a bigger fine and relationship loss
+ * if it slips.
+ */
+export interface Delivery_GuaranteeOffer {
+	/** Extra share of pay on an on-time delivery, as a percentage. */
+	bonusPct: number;
+	/** The expiry fine as a percentage of its normal value; above 100. */
+	fineMultiplierPct: number;
+	/** The relationship loss as a percentage of its normal value; above 100. */
+	satisfactionPenaltyPct: number;
+}
+
+/**
  * Liveness of the delivery subsystem inside the process.
  */
 export interface Delivery_Health {
@@ -819,6 +913,18 @@ export interface Delivery_InfrastructureView {
 }
 
 /**
+ * The insurance policy: a monthly premium against tow fees and spoil fines.
+ */
+export interface Delivery_InsuranceOffer {
+	/** Dollars billed each accounting month while active. */
+	premiumPerMonth: number;
+	/** True when the policy pays tow fees back. */
+	coversTows: boolean;
+	/** True when the policy pays spoil and expiry fines back. */
+	coversSpoil: boolean;
+}
+
+/**
  * Delivered orders for one item, counted as orders rather than boxes.
  */
 export interface Delivery_ItemCount {
@@ -826,6 +932,40 @@ export interface Delivery_ItemCount {
 	item: string;
 	/** Orders delivered for this item. */
 	count: number;
+}
+
+/**
+ * One kitchen's trading history and current standing. Every figure is derived from
+ * the session's orders, so it survives a reload without being saved.
+ */
+export interface Delivery_KitchenEconomics {
+	/** Kitchen id, matching city.kitchens. */
+	kitchenId: string;
+	/** Trading history, oldest first with no gaps: a quiet month is a zero row. */
+	months: Delivery_KitchenMonth[];
+	/** Mean monthly profit over the configured window, the figure a valuation will be based on. Can be negative. */
+	trailingProfit: number;
+}
+
+/**
+ * One kitchen's trading in one accounting month. Revenue is recognised at pickup;
+ * an order that never left the kitchen books its food as waste instead.
+ */
+export interface Delivery_KitchenMonth {
+	/** Zero-based accounting month. */
+	index: number;
+	/** Boxes sold times the item price, at pickup. */
+	revenue: number;
+	/** Ingredients for what was sold. */
+	foodCost: number;
+	/** Ingredients bought for orders that never left the kitchen. */
+	waste: number;
+	/** The kitchen's monthly running cost. */
+	opex: number;
+	/** Boxes sold this month. */
+	orders: number;
+	/** revenue - foodCost - waste - opex. */
+	profit: number;
 }
 
 /**
@@ -853,6 +993,44 @@ export interface Delivery_LeaderboardRow {
 	endTick: number | null;
 	/** When this session was created (UTC). */
 	createdAt: string;
+}
+
+/**
+ * One class priced as a lease. Leasing trades a large payment today for a bill
+ * every month and nothing to sell.
+ */
+export interface Delivery_LeaseOffer {
+	/** Class name accepted by deliveryLeaseCar. */
+	className: string;
+	/** Cash charged now to start the lease. */
+	deposit: number;
+	/** Cash billed every accounting month while the lease runs. */
+	monthly: number;
+	/** Accounting months the lease is agreed for. */
+	termMonths: number;
+	/** Cash charged to end the lease before its term; zero after. */
+	exitFee: number;
+	/** True when deliveryLeaseCar would accept this class right now. */
+	unlocked: boolean;
+	/** True when the current balance covers the deposit. */
+	affordable: boolean;
+}
+
+/**
+ * The live lease on one car. Terms were fixed at signing, so a later city edit
+ * does not rewrite a running commitment.
+ */
+export interface Delivery_LeaseView {
+	/** Tick the lease started. */
+	startTick: number;
+	/** Cash billed every accounting month. */
+	monthly: number;
+	/** Accounting months the lease is agreed for. */
+	termMonths: number;
+	/** Tick the term completes; ending it before then costs exitFee. */
+	endTick: number;
+	/** Cash charged to end it before endTick. */
+	exitFee: number;
 }
 
 /**
@@ -912,6 +1090,45 @@ export interface Delivery_LicenseOffer {
 	owned: boolean;
 	/** Licence that must be bought first, or null when there is no prerequisite. AUTOPILOT requires ROUTE_PLANNER. */
 	requires: Delivery_License | null;
+}
+
+/**
+ * One kitchen offered for sale by the market, with the exclusive tick its offer
+ * lapses on.
+ */
+export interface Delivery_MarketListing {
+	/** Kitchen id. */
+	kitchenId: string;
+	/** Market sector this kitchen is priced with: its first menu item. */
+	sector: string;
+	/** Dollars buying it costs now. */
+	ask: number;
+	/** Tick the offer lapses on, exclusive: it cannot be accepted at this tick. */
+	offerUntilTick: number;
+}
+
+/**
+ * A read-only quote for fitting one modification to one car.
+ */
+export interface Delivery_ModQuote {
+	/** Modification id the quote is for. */
+	mod: string;
+	/** Dollars fitting it would charge now. */
+	price: number;
+	/** True when deliveryFitMod would succeed. False carries the exact refusal in `reason`. */
+	valid: boolean;
+	/** Why the fit would be refused; empty when `valid` is true. */
+	reason: string;
+	/** Every stat change the fit would apply, benefit and drawback alike. */
+	effects: string[];
+	/** Cash a sale would bank with this modification fitted, so the resale cost is visible before paying for the fit. */
+	resaleAfter: number;
+	/** Hold size in boxes after the fit. */
+	capacity: number;
+	/** Charge capacity after the fit. */
+	maxBattery: number;
+	/** Battery spent per road step after the fit. */
+	stepCost: number;
 }
 
 /**
@@ -995,7 +1212,9 @@ export interface Delivery_OrderView {
 	/** Tick by which the delivery must be completed. */
 	deadlineTick: number;
 	/** Tick the order was declined. Zero if it has not been declined. */
-	declinedTick: number;
+	declinedTick: number | null;
+	/** True when the order is promised under the guarantee lever: more pay on time, a bigger fine and relationship loss if it slips. */
+	guaranteed: boolean;
 	/** Ticks until the deadline. Signed: negative means already past it but not yet swept. */
 	ticksLeft: number;
 	/** Base quoted reward before the district pay share, lateness and tips. */
@@ -1004,6 +1223,14 @@ export interface Delivery_OrderView {
 	paid: number;
 	/** Delivered past the deadline, therefore paid at the late multiplier. */
 	late: boolean;
+}
+
+/**
+ * Peak-hour overtime: waking a parked car during a rush for double pay.
+ */
+export interface Delivery_OvertimeOffer {
+	/** The day's wage as a percentage of normal while on overtime; above 100. */
+	wageMultiplierPct: number;
 }
 
 /**
@@ -1056,6 +1283,10 @@ export interface Delivery_Position {
 export interface Delivery_Query {
 	/** Price assigning orderId to carId: on-time pay, the energy both legs burn and its cost, the margin and the deadline it would set. Read-only; refusals are valid=false with the reason, unknown ids are NOT_FOUND. */
 	assignQuote: Delivery_AssignQuote;
+	/** Price fitting a vehicle modification to a car before paying for it. Read-only; a refusal is valid=false with the reason, unknown ids are NOT_FOUND. */
+	modQuote: Delivery_ModQuote;
+	/** One kitchen's trading history and trailing profit. Read-only; null when the kitchen is unknown, hidden, or the business mechanic is locked. */
+	kitchenEconomics: Delivery_KitchenEconomics | null;
 	buildQuote: Delivery_BuildQuote;
 	/** Liveness probe. */
 	health: Delivery_Health;
@@ -1085,6 +1316,40 @@ export interface Delivery_Query {
 	events: Delivery_EventFeed;
 	/** Whether this caller may change the session: true for the session's creator (by owner token or signed-in owning account) and for a session created before owner tokens, false for everyone else. Never an error: an unknown session is false. Reads stay public, so this decides between playing and spectating. */
 	canPlaySession: boolean;
+}
+
+/**
+ * The risk levers this city sells. Each block is optional; a null one means the
+ * city does not offer that lever.
+ */
+export interface Delivery_RiskView {
+	/** The monthly insurance policy, or null when the city sells none. */
+	insurance: Delivery_InsuranceOffer | null;
+	/** The per-order guarantee, or null when the city sells none. */
+	guarantee: Delivery_GuaranteeOffer | null;
+	/** Per-district surge pricing, or null when the city sells none. */
+	surge: Delivery_SurgeOffer | null;
+	/** Peak-hour overtime, or null when the city sells none. */
+	overtime: Delivery_OvertimeOffer | null;
+	/** True while the policy is active. */
+	insured: boolean;
+	/** Dollars this month's premium costs; zero without a policy. */
+	insurancePremium: number;
+	/** Districts currently under surge pricing, sorted. */
+	surgedDistricts: string[];
+}
+
+/**
+ * One sector's recent valuation multiples, oldest first. The formula is not
+ * published: read the history to place the cycle.
+ */
+export interface Delivery_SectorHistory {
+	/** Sector name (a menu item id). */
+	sector: string;
+	/** Index of the accounting month the first multiple belongs to. */
+	firstMonth: number;
+	/** The multiples as fractions of the base; 1.0 is the base valuation. */
+	months: number[];
 }
 
 /**
@@ -1186,6 +1451,22 @@ export interface Delivery_Snapshot {
 	licenses: Delivery_License[];
 	/** Every automation licence this city sells, in purchase order (route planner first), with its price, daily fee, prerequisite and owned flag. Empty when the city prices no automation, so a price can be checked before spending. */
 	licenseOffers: Delivery_LicenseOffer[];
+	/** Every vehicle modification this city sells, in id order, priced for the current pressure. Empty until the vehicle_mods mechanic is unlocked. */
+	vehicleModOffers: Delivery_VehicleModOffer[];
+	/** Every class priced as a lease, cheapest deposit first. Empty until the fleet_financing mechanic is unlocked. */
+	leaseOffers: Delivery_LeaseOffer[];
+	/** The gig-driver contract, or null when this city offers none. */
+	gigTerms: Delivery_GigTerms | null;
+	/** Every revealed kitchen's trading history, ordered by id. Empty until the business mechanic is unlocked. */
+	kitchens: Delivery_KitchenEconomics[];
+	/** Every revealed kitchen as a business: worth, ask, bid and how it is run. Empty until the business mechanic is unlocked and the city prices ownership. */
+	businesses: Delivery_BusinessOffer[];
+	/** This month's open market listings, soonest to lapse first. Empty when the city runs no market or nothing is for sale. */
+	marketListings: Delivery_MarketListing[];
+	/** Each sector's recent multiples, oldest first, so the cycle can be read without being told the formula. */
+	marketHistory: Delivery_SectorHistory[];
+	/** The risk levers this city sells and their live state, or null when it sells none. */
+	risk: Delivery_RiskView | null;
 	/** Wall-clock length of one tick at 1x, from the city config. */
 	tickMs: number;
 	/** Wall-clock seconds from the first completed tick to the latest one, rounded down. 0 before the first tick. Pauses between ticks count, because this is elapsed run time, not active simulation time; the value freezes while the clock is stopped. */
@@ -1224,6 +1505,19 @@ export interface Delivery_Snapshot {
 	events: Delivery_EventView[];
 	/** How many events the retained feed can hold. A poller that asks for events older than the oldest retained row has lost those events, and only the events query can say so. */
 	eventCapacity: number;
+}
+
+/**
+ * Per-district surge pricing: more pay out of the district, at the cost of
+ * frequency and relationship.
+ */
+export interface Delivery_SurgeOffer {
+	/** Extra share of pay for orders out of a surged district, as a percentage. */
+	payBonusPct: number;
+	/** Customer cooldown as a percentage of normal; above 100 means fewer orders. */
+	cooldownPct: number;
+	/** Relationship points lost per month in a surged district, as a percentage of the configured per-outcome change. */
+	satisfactionDriftPct: number;
 }
 
 /**
@@ -1399,6 +1693,30 @@ export interface Delivery_ValueSeries {
 	cityId: string;
 	/** Sampled values, oldest first. */
 	points: Delivery_ValuePoint[];
+}
+
+/**
+ * One purchasable vehicle modification, priced for the current pressure. Every
+ * modification trades one stat for another; `effects` lists both sides so a client
+ * can show the drawback beside the benefit.
+ */
+export interface Delivery_VehicleModOffer {
+	/** Modification id, used by deliveryFitMod, deliveryRemoveMod and modQuote. */
+	mod: string;
+	/** Display name. */
+	name: string;
+	/** What the modification does, in one sentence. */
+	description: string;
+	/** Dollars fitting it charges right now, pressure multiplier included. */
+	price: number;
+	/** Dollars removing it charges right now. Removing never refunds the price. */
+	removalPrice: number;
+	/** Vehicle classes it fits; empty means every class. */
+	classes: string[];
+	/** Modifications it cannot be fitted with. Exclusions are mutual: fitting either one blocks the other. */
+	excludes: string[];
+	/** Every stat change, benefit and drawback alike, e.g. "+50% battery capacity" and "-25% hold size". */
+	effects: string[];
 }
 
 /**

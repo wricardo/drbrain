@@ -9,6 +9,7 @@ import {
 	latestSeriesTotal,
 	latestSeriesValue,
 	MAX_SESSIONS,
+	DECISION_CHARTS,
 	MONEY_CHARTS,
 	OPERATING_CHARTS,
 	ORDER_CHARTS,
@@ -71,7 +72,9 @@ describe('analytics labels', () => {
 
 describe('analytics chart coverage', () => {
 	it('charts every metric exactly once across the play-screen groups', () => {
-		const metrics = [...OVERVIEW_CHARTS, ...ORDER_CHARTS, ...MONEY_CHARTS, ...OPERATING_CHARTS].map((c) => c.metric);
+		const metrics = [...OVERVIEW_CHARTS, ...ORDER_CHARTS, ...MONEY_CHARTS, ...OPERATING_CHARTS, ...DECISION_CHARTS].map(
+			(c) => c.metric
+		);
 		expect([...metrics].sort()).toEqual(Object.keys(emptyMetrics()).sort());
 		expect(new Set(metrics).size).toBe(metrics.length);
 	});
@@ -97,11 +100,20 @@ describe('analytics headings', () => {
 	});
 
 	it('marks every per-tick level chart, and no cumulative counter', () => {
-		const levels = [...OVERVIEW_CHARTS, ...ORDER_CHARTS, ...MONEY_CHARTS, ...OPERATING_CHARTS]
+		const levels = [...OVERVIEW_CHARTS, ...ORDER_CHARTS, ...MONEY_CHARTS, ...OPERATING_CHARTS, ...DECISION_CHARTS]
 			.filter((c) => c.level)
 			.map((c) => c.metric)
 			.sort();
-		expect(levels).toEqual(['MONEY', 'ORDERS_CARRYING', 'ORDERS_OPEN', 'ORDERS_UNASSIGNED', 'REPUTATION', 'STREAK']);
+		expect(levels).toEqual([
+			'MONEY',
+			'NET_WORTH',
+			'ORDERS_CARRYING',
+			'ORDERS_OPEN',
+			'ORDERS_UNASSIGNED',
+			'REPUTATION',
+			'SCORE',
+			'STREAK'
+		]);
 	});
 });
 

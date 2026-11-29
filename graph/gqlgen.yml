@@ -61,6 +61,8 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.BuildKind
   Delivery_BuildQuote:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.BuildQuote
+  Delivery_BusinessOffer:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.BusinessOffer
   Delivery_CalendarView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.CalendarView
   Delivery_CarClassView:
@@ -116,6 +118,10 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.EventView
   Delivery_FleetSeries:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.FleetSeries
+  Delivery_GigTerms:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.GigTerms
+  Delivery_GuaranteeOffer:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.GuaranteeOffer
   Delivery_Health:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.Health
   Delivery_InfrastructureLimits:
@@ -124,10 +130,20 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.InfrastructurePrices
   Delivery_InfrastructureView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.InfrastructureView
+  Delivery_InsuranceOffer:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.InsuranceOffer
   Delivery_ItemCount:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.ItemCount
+  Delivery_KitchenEconomics:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.KitchenEconomics
+  Delivery_KitchenMonth:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.KitchenMonth
   Delivery_LeaderboardRow:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.LeaderboardRow
+  Delivery_LeaseOffer:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.LeaseOffer
+  Delivery_LeaseView:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.LeaseView
   Delivery_LedgerView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.LedgerView
     fields:
@@ -141,6 +157,10 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.License
   Delivery_LicenseOffer:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.LicenseOffer
+  Delivery_MarketListing:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.MarketListing
+  Delivery_ModQuote:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.ModQuote
   Delivery_Mode:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.Mode
   Delivery_ModifierView:
@@ -162,6 +182,8 @@ models:
         resolver: true
       car:
         resolver: true
+  Delivery_OvertimeOffer:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.OvertimeOffer
   Delivery_Point:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.Point
   Delivery_PointView:
@@ -175,6 +197,10 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph.Resolver
     fields:
       assignQuote:
+        resolver: true
+      modQuote:
+        resolver: true
+      kitchenEconomics:
         resolver: true
       buildQuote:
         resolver: true
@@ -208,6 +234,10 @@ models:
         resolver: true
   Delivery_RejectReason:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.RejectReason
+  Delivery_RiskView:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.RiskView
+  Delivery_SectorHistory:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.SectorHistory
   Delivery_SessionClaimInput:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.SessionClaimInput
   Delivery_SessionClaimResult:
@@ -225,6 +255,8 @@ models:
         resolver: true
       events:
         resolver: true
+  Delivery_SurgeOffer:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.SurgeOffer
   Delivery_TickCar:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.TickCar
   Delivery_TickOrder:
@@ -237,6 +269,8 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.ValuePoint
   Delivery_ValueSeries:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.ValueSeries
+  Delivery_VehicleModOffer:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.VehicleModOffer
   Global_AccountInput:
     model: github.com/wricardo/drbrain/platform/account/graph/model.AccountInput
   Global_AuthProvider:

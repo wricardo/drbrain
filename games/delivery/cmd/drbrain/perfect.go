@@ -214,6 +214,12 @@ type pilot struct {
 	drivers []*driver
 	byCar   map[string]*driver
 	dmCache map[dmKey]*dmap
+	// dmCells is the grid size the cached distance maps were built for. A tier
+	// with a grow_grid effect enlarges City mid-run, and pl.idx() then addresses
+	// the wider grid while the cached arrays still hold the old cell count: the
+	// index runs past the end and the planner panics. Clearing the cache when the
+	// dimensions change is what keeps the two in step.
+	dmCells int
 
 	// live is every order not yet terminal when track last ran, in creation
 	// order. The world's order list only ever grows, so scanning it (or looking
@@ -302,6 +308,13 @@ func (h *distHeap) Pop() any {
 }
 
 func (pl *pilot) dm(target P, class engine.CarClassConfig) *dmap {
+	// A grid that grew since the cache was filled invalidates every entry: the
+	// maps are indexed by a row-major offset computed from the CURRENT width, so
+	// the old arrays are both the wrong stride and too short.
+	if cells := pl.cols() * pl.rows(); cells != pl.dmCells {
+		clear(pl.dmCache)
+		pl.dmCells = cells
+	}
 	key := dmKey{target: target, step: class.StepCost, lane: class.LaneAccess,
 		ignoresClosures: class.IgnoresClosures, terrain: strings.Join(class.RestrictedTerrain, "\x00"),
 		peakDistricts: strings.Join(class.PeakBannedDistricts, "\x00")}
@@ -453,8 +466,18 @@ func (pl *pilot) reserveAt(class engine.CarClassConfig, p P) int {
 	if pl.w.City.ChargingAt(p) {
 		return 0
 	}
+	// A tile outside the grid has no reserve to quote, and indexing the distance
+	// map with it panics. A tier that grows the grid can hand the planner a stop
+	// built against the old bounds within the same tick, so this is a guard, not
+	// a defensive habit: without it a grow_grid tier crashes the perfect driver.
+	if !pl.inGrid(p) {
+		return noCharger
+	}
 	best := noCharger
 	for _, ch := range pl.chargeTiles() {
+		if !pl.inGrid(ch) {
+			continue
+		}
 		if b := pl.dm(ch, class).batt[pl.idx(p)]; b >= 0 && b+pl.tune.battMargin < best {
 			best = b + pl.tune.battMargin
 		}
@@ -502,6 +525,12 @@ func (pl *pilot) expandTimed(st simStart, base []stop, strict bool) (out []stop,
 	cur, t, batt := st.pos, st.t, st.batt
 	eta = make([]int64, len(base))
 	for i, s := range base {
+		// A stop outside the grid cannot be planned to: its distance row does not
+		// exist. This happens when a grow_grid tier changes the map between the
+		// stop list being built and the tour being simulated.
+		if !pl.inGrid(s.pos) || !pl.inGrid(cur) {
+			return nil, nil, nil, nil, false
+		}
 		res := pl.reserveAt(st.class, s.pos)
 		d := pl.dm(s.pos, st.class)
 		steps, need := d.steps[pl.idx(cur)], d.batt[pl.idx(cur)]
@@ -910,6 +939,15 @@ func (pl *pilot) maybeBuy() bool {
 			if _, _, _, _, ok := pl.insertion(&driver{car: probe}, o, pl.deadlineAfterAssign(o, depot.Pos)); !ok {
 				continue
 			}
+			// A lease is the fallback only when the cash genuinely cannot buy
+			// the car: the deposit buys the capacity now, at a monthly cost and
+			// with nothing to sell. It must not fire merely because buying would
+			// eat into the reserve — a leased car cannot be liquidated later, so
+			// leasing on a thin margin left the planner with a fleet it could
+			// never shed, competing for one-car tiles and missing deadlines.
+			if pl.w.Ledger.Money < cc.Price && pl.leaseInsteadOfBuy(cc.Class, cc.Price, depot) {
+				return true
+			}
 			if _, err := pl.w.BuyCar(cc.Class, depot.ID); err != nil {
 				continue
 			}
@@ -1006,7 +1044,10 @@ func (pl *pilot) prune(d *driver) {
 }
 
 func (pl *pilot) step() {
+	// Reset per tick, and re-size the maps for the current grid: a tier may have
+	// grown it since the last tick.
 	pl.dmCache = map[dmKey]*dmap{}
+	pl.dmCells = pl.cols() * pl.rows()
 	pl.sync()
 	pl.track()
 	pl.maybeBuyCharger()
@@ -1027,6 +1068,9 @@ func (pl *pilot) step() {
 		pl.prune(d)
 	}
 	pl.manageEconomy()
+	pl.manageDecisions()
+	pl.fitMods()
+	pl.gigTheIdle()
 
 	pl.rebalance()
 	pl.assignPending()
@@ -1677,7 +1721,10 @@ func (pl *pilot) summary() {
 	fmt.Printf("  tows              %d\n", l.Tows)
 	fmt.Printf("  blocked moves     %d (replans after a refused move: %d)\n", pl.blocked, pl.replans)
 	fmt.Printf("  cars owned        %d %v\n", len(w.Cars), fleetBreakdown(w))
-	fmt.Printf("  score             %d (fleet sale value $%d)\n", w.Score(), w.FleetSaleValue())
+	fmt.Printf("  score             %d (fleet sale value $%d, net worth $%d)\n", w.Score(), w.FleetSaleValue(), w.NetWorth())
+	// The decisions the run actually made, so a balance result can be read
+	// against what was exercised rather than only against the city config.
+	fmt.Printf("  decisions         %s\n", pl.decisionSummary())
 	if len(pl.expiries) > 0 {
 		fmt.Println("  expiries by cause:")
 		keys := make([]string, 0, len(pl.expiries))
@@ -2013,6 +2060,16 @@ func (pl *pilot) manageEconomy() {
 			}
 			if _, _, err := pl.w.SellCar(d.car.ID); err == nil {
 				pl.sync()
+			} else if d.car.Lease != nil {
+				// A leased car cannot be sold, so the equivalent of liquidating
+				// idle capacity is handing it back. Without this the planner kept
+				// every leased car for the whole run: the fleet outgrew demand,
+				// wages and monthly payments piled up, and the extra cars
+				// competed for the same one-car tiles (measured as avoidable
+				// expiries on the São Paulo runs).
+				if _, _, err := pl.w.EndLease(d.car.ID); err == nil {
+					pl.sync()
+				}
 			}
 		}
 	}

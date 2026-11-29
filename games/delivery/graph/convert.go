@@ -109,6 +109,14 @@ func snapshotFrom(s session.Snapshot) *model.Snapshot {
 		BankruptcyRisk:      s.BankruptcyRisk,
 		Licenses:            make([]model.License, 0, len(s.Licenses)),
 		LicenseOffers:       licenseOffersFrom(s.LicenseOffers),
+		VehicleModOffers:    vehicleModOffersFrom(s.VehicleModOffers),
+		LeaseOffers:         leaseOffersFrom(s.LeaseOffers),
+		GigTerms:            gigTermsFrom(s.GigTerms),
+		Kitchens:            kitchensFrom(s.Kitchens),
+		Businesses:          businessesFrom(s.Businesses),
+		MarketListings:      marketListingsFrom(s.MarketListings),
+		MarketHistory:       marketHistoryFrom(s.MarketHistory),
+		Risk:                riskFrom(s.Risk),
 		OpenOrders:          make([]*model.OrderView, 0, len(s.Orders)),
 		EventCapacity:       s.EventCapacity,
 		City:                cityFrom(s.City),
@@ -425,6 +433,17 @@ func carFrom(c session.CarView) *model.CarView {
 		PurchasePrice: c.PurchasePrice,
 		ResaleValue:   c.ResaleValue,
 		StepCost:      c.StepCost,
+		Mods:          nonNil(c.Mods),
+		Gig:           c.Gig,
+		GigNoShow:     c.GigNoShow,
+		Overtime:      c.Overtime,
+	}
+	if c.Lease != nil {
+		out.Lease = &model.LeaseView{
+			StartTick: int(c.Lease.StartTick), Monthly: c.Lease.Monthly,
+			TermMonths: c.Lease.TermMonths, EndTick: int(c.Lease.EndTick),
+			ExitFee: c.Lease.ExitFee,
+		}
 	}
 	for i, p := range c.Stops {
 		out.Stops[i] = &model.Point{X: p.X, Y: p.Y}
@@ -532,6 +551,142 @@ func licenseOffersFrom(offers []session.LicenseOfferView) []*model.LicenseOffer 
 		out = append(out, view)
 	}
 	return out
+}
+
+// vehicleModOffersFrom converts the priced modification catalogue.
+func vehicleModOffersFrom(offers []engine.VehicleModInfo) []*model.VehicleModOffer {
+	out := make([]*model.VehicleModOffer, 0, len(offers))
+	for _, o := range offers {
+		out = append(out, &model.VehicleModOffer{
+			Mod: o.Mod, Name: o.Name, Description: o.Description,
+			Price: o.Price, RemovalPrice: o.RemovalPrice,
+			Classes:  nonNil(o.Classes),
+			Excludes: nonNil(o.Excludes),
+			Effects:  nonNil(o.Effects),
+		})
+	}
+	return out
+}
+
+// leaseOffersFrom converts the priced lease catalogue.
+func leaseOffersFrom(offers []engine.LeaseOffer) []*model.LeaseOffer {
+	out := make([]*model.LeaseOffer, 0, len(offers))
+	for _, o := range offers {
+		out = append(out, &model.LeaseOffer{
+			ClassName: o.ClassName, Deposit: o.Deposit, Monthly: o.Monthly,
+			TermMonths: o.TermMonths, ExitFee: o.ExitFee,
+			Unlocked: o.Unlocked, Affordable: o.Affordable,
+		})
+	}
+	return out
+}
+
+// gigTermsFrom converts the gig contract; nil in, nil out.
+func gigTermsFrom(t *engine.GigTerms) *model.GigTerms {
+	if t == nil {
+		return nil
+	}
+	return &model.GigTerms{PaySharePct: t.PaySharePct, NoShowChancePct: t.NoShowChancePct}
+}
+
+// kitchenEconomicsFrom converts one kitchen's derived trading history.
+func kitchenEconomicsFrom(k engine.KitchenEconomics) *model.KitchenEconomics {
+	return kitchensFrom([]engine.KitchenEconomics{k})[0]
+}
+
+// kitchensFrom converts each kitchen's derived trading history.
+func kitchensFrom(kitchens []engine.KitchenEconomics) []*model.KitchenEconomics {
+	out := make([]*model.KitchenEconomics, 0, len(kitchens))
+	for _, k := range kitchens {
+		view := &model.KitchenEconomics{
+			KitchenID:      k.KitchenID,
+			Months:         make([]*model.KitchenMonth, len(k.Months)),
+			TrailingProfit: k.TrailingProfit,
+		}
+		for i, m := range k.Months {
+			view.Months[i] = &model.KitchenMonth{
+				Index: m.Index, Revenue: m.Revenue, FoodCost: m.FoodCost,
+				Waste: m.Waste, Opex: m.Opex, Orders: m.Orders, Profit: m.Profit,
+			}
+		}
+		out = append(out, view)
+	}
+	return out
+}
+
+// businessesFrom converts each kitchen's business offer.
+func businessesFrom(offers []engine.BusinessOffer) []*model.BusinessOffer {
+	out := make([]*model.BusinessOffer, 0, len(offers))
+	for _, o := range offers {
+		out = append(out, &model.BusinessOffer{
+			KitchenID: o.KitchenID, Owned: o.Owned, Ask: o.Ask, Bid: o.Bid,
+			TrailingProfit: o.TrailingProfit, MonthProfit: o.MonthProfit,
+			PriceMultiplierPct: o.PriceMultiplierPct, ExtraSlots: o.ExtraSlots,
+			CostBasis: o.CostBasis, UnrealisedGain: o.UnrealisedGain,
+			Sector: o.Sector, Listed: o.Listed, OfferUntilTick: int(o.OfferUntilTick),
+		})
+	}
+	return out
+}
+
+// marketListingsFrom converts the open listings.
+func marketListingsFrom(listings []engine.MarketListing) []*model.MarketListing {
+	out := make([]*model.MarketListing, 0, len(listings))
+	for _, l := range listings {
+		out = append(out, &model.MarketListing{
+			KitchenID: l.KitchenID, Sector: l.Sector, Ask: l.Ask,
+			OfferUntilTick: int(l.OfferUntilTick),
+		})
+	}
+	return out
+}
+
+// marketHistoryFrom converts the published multiples.
+func marketHistoryFrom(history []engine.SectorHistory) []*model.SectorHistory {
+	out := make([]*model.SectorHistory, 0, len(history))
+	for _, h := range history {
+		out = append(out, &model.SectorHistory{
+			Sector: h.Sector, FirstMonth: int(h.FirstMonth),
+			Months: append([]float64(nil), h.Months...),
+		})
+	}
+	return out
+}
+
+// riskFrom converts the lever catalogue and live state; nil in, nil out.
+func riskFrom(r *engine.RiskStatus) *model.RiskView {
+	if r == nil {
+		return nil
+	}
+	view := &model.RiskView{
+		Insured: r.Insured, InsurancePremium: r.Premium,
+		SurgedDistricts: nonNil(r.Surged),
+	}
+	if r.Insurance != nil {
+		view.Insurance = &model.InsuranceOffer{
+			PremiumPerMonth: r.Insurance.PremiumPerMonth,
+			CoversTows:      r.Insurance.CoversTows,
+			CoversSpoil:     r.Insurance.CoversSpoil,
+		}
+	}
+	if r.Guarantee != nil {
+		view.Guarantee = &model.GuaranteeOffer{
+			BonusPct:               r.Guarantee.BonusPct,
+			FineMultiplierPct:      r.Guarantee.FineMultiplierPct,
+			SatisfactionPenaltyPct: r.Guarantee.SatisfactionPenaltyPct,
+		}
+	}
+	if r.Surge != nil {
+		view.Surge = &model.SurgeOffer{
+			PayBonusPct:          r.Surge.PayBonusPct,
+			CooldownPct:          r.Surge.CooldownPct,
+			SatisfactionDriftPct: r.Surge.SatisfactionDriftPct,
+		}
+	}
+	if r.Overtime != nil {
+		view.Overtime = &model.OvertimeOffer{WageMultiplierPct: r.Overtime.WageMultiplierPct}
+	}
+	return view
 }
 
 // ledgerFrom converts the counters. deliveries_by_item is a map in the domain

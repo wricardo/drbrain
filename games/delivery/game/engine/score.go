@@ -39,7 +39,9 @@ func (w *World) StartingMoney() int { return w.startMoney }
 // scoreCash is the run's cash term: hundreds of dollars above the starting
 // balance, including the fleet at its resale value. Never negative.
 func (w *World) scoreCash() int {
-	net := w.Ledger.Money - w.startMoney + w.FleetSaleValue()
+	// Owned kitchens count at their bid, exactly as the fleet counts at resale:
+	// converting money into a business must not read as a loss.
+	net := w.Ledger.Money - w.startMoney + w.FleetSaleValue() + w.BusinessHoldingsValue()
 	if net < 0 {
 		return 0
 	}
@@ -77,6 +79,15 @@ func (w *World) Score() int {
 // written before FinalScore was recorded.
 func (w *World) liveScore() int {
 	return w.Tier()*1000 + w.scoreCash() + w.scoreRate()
+}
+
+// NetWorth is what the company is worth right now: cash plus the fleet at resale
+// plus owned kitchens at bid. It is the same capital the score's cash term
+// counts, exposed on its own so analytics can chart whether the decisions
+// compounded rather than only what cash did — cash alone falls every time an
+// asset is bought.
+func (w *World) NetWorth() int {
+	return w.Ledger.Money + w.FleetSaleValue() + w.BusinessHoldingsValue()
 }
 
 // FleetSaleValue is what the fleet would return if every car were sold now. It

@@ -546,6 +546,188 @@ func (r *mutationResolver) SellCar(ctx context.Context, id string, carID string,
 	return r.snapshotView(ctx, sess.Snapshot()), nil
 }
 
+// FitMod is the resolver for the fitMod field.
+func (r *mutationResolver) FitMod(ctx context.Context, id string, carID string, mod string, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) { opErr = w.FitMod(carID, mod) })
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// RemoveMod is the resolver for the removeMod field.
+func (r *mutationResolver) RemoveMod(ctx context.Context, id string, carID string, mod string, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) { opErr = w.RemoveMod(carID, mod) })
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// LeaseCar is the resolver for the leaseCar field.
+func (r *mutationResolver) LeaseCar(ctx context.Context, id string, className string, depotID string, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) { _, opErr = w.LeaseCar(className, depotID) })
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// EndLease is the resolver for the endLease field.
+func (r *mutationResolver) EndLease(ctx context.Context, id string, carID string, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) { _, _, opErr = w.EndLease(carID) })
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// SetGigDriver is the resolver for the setGigDriver field.
+func (r *mutationResolver) SetGigDriver(ctx context.Context, id string, carID string, enabled bool, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) { opErr = w.SetGigDriver(carID, enabled) })
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// BuyBusiness is the resolver for the buyBusiness field.
+func (r *mutationResolver) BuyBusiness(ctx context.Context, id string, kitchenID string, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) { _, opErr = w.BuyBusiness(kitchenID) })
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// SellBusiness is the resolver for the sellBusiness field.
+func (r *mutationResolver) SellBusiness(ctx context.Context, id string, kitchenID string, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) { _, _, opErr = w.SellBusiness(kitchenID) })
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// SetMenuPrice is the resolver for the setMenuPrice field.
+func (r *mutationResolver) SetMenuPrice(ctx context.Context, id string, kitchenID string, pricePct int, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) { opErr = w.SetMenuPriceMultiplier(kitchenID, pricePct) })
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// BuyKitchenSlots is the resolver for the buyKitchenSlots field.
+func (r *mutationResolver) BuyKitchenSlots(ctx context.Context, id string, kitchenID string, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) { _, opErr = w.BuyKitchenSlots(kitchenID) })
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// SetInsurance is the resolver for the setInsurance field.
+func (r *mutationResolver) SetInsurance(ctx context.Context, id string, enabled bool, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) { opErr = w.SetInsurance(enabled) })
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// SetOrderGuarantee is the resolver for the setOrderGuarantee field.
+func (r *mutationResolver) SetOrderGuarantee(ctx context.Context, id string, orderID string, enabled bool, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) { opErr = w.SetOrderGuarantee(orderID, enabled) })
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// SetSurge is the resolver for the setSurge field.
+func (r *mutationResolver) SetSurge(ctx context.Context, id string, district string, enabled bool, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) { opErr = w.SetSurge(district, enabled) })
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// ActivateOvertime is the resolver for the activateOvertime field.
+func (r *mutationResolver) ActivateOvertime(ctx context.Context, id string, carID string, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) { opErr = w.ActivateOvertime(carID) })
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
 // BuyLicense is the resolver for the buyLicense field.
 func (r *mutationResolver) BuyLicense(ctx context.Context, id string, license model.License, ownerToken *string) (*model.Snapshot, error) {
 	sess, err := r.authorize(ctx, id, ownerToken)
@@ -956,6 +1138,40 @@ func (r *queryResolver) AssignQuote(ctx context.Context, id string, orderID stri
 		Energy: q.Energy, EnergyUnitPrice: q.EnergyUnitPrice, EnergyCost: q.EnergyCost,
 		Margin: q.Margin, BatteryAfter: q.BatteryAfter, DeadlineTick: int(q.DeadlineTick),
 	}, nil
+}
+
+// ModQuote is the resolver for the modQuote field. It is authoritative: the
+// refusal, the price and the stat line all come from the engine, so a client
+// never re-implements a fit rule in the browser.
+func (r *queryResolver) ModQuote(ctx context.Context, id string, carID string, mod string) (*model.ModQuote, error) {
+	sess, err := r.load(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	q, err := sess.ModQuote(carID, mod)
+	if err != nil {
+		return nil, engineMutationError(err)
+	}
+	return &model.ModQuote{
+		Mod: q.Mod, Price: q.Price, Valid: q.Valid, Reason: q.Reason,
+		Effects: nonNil(q.Effects), ResaleAfter: q.ResaleAfter,
+		Capacity: q.Capacity, MaxBattery: q.MaxBattery, StepCost: q.StepCost,
+	}, nil
+}
+
+// KitchenEconomics is the resolver for the kitchenEconomics field. A null
+// answer covers the three "no such reading" cases: unknown kitchen, hidden
+// kitchen, and a locked mechanic.
+func (r *queryResolver) KitchenEconomics(ctx context.Context, id string, kitchenID string) (*model.KitchenEconomics, error) {
+	sess, err := r.load(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	econ, ok := sess.KitchenEconomics(kitchenID)
+	if !ok {
+		return nil, nil
+	}
+	return kitchenEconomicsFrom(econ), nil
 }
 
 // BuildQuote returns the authoritative read-only quote.

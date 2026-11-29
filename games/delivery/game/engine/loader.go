@@ -82,6 +82,12 @@ func (cfg *CityConfig) validate() error {
 	problems = append(problems, validateDisruptionsConfig(cfg)...)
 	problems = append(problems, validateContractsConfig(cfg)...)
 	problems = append(problems, validateInfrastructureConfig(cfg)...)
+	problems = append(problems, validateVehicleModsConfig(cfg)...)
+	problems = append(problems, validateFleetFinancingConfig(cfg)...)
+	problems = append(problems, validateKitchenEconomicsConfig(cfg)...)
+	problems = append(problems, validateBusinessConfig(cfg)...)
+	problems = append(problems, validateMarketConfig(cfg)...)
+	problems = append(problems, validateRiskConfig(cfg)...)
 
 	positiveInt := func(v int, field string, suggested int) {
 		if v <= 0 {

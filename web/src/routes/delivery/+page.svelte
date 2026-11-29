@@ -35,6 +35,10 @@
 	import ForecastStrip from '$lib/delivery/ForecastStrip.svelte';
 	import ContractsPanel from '$lib/delivery/ContractsPanel.svelte';
 	import BuildToolbar from '$lib/delivery/BuildToolbar.svelte';
+	import KitchensPanel from '$lib/delivery/KitchensPanel.svelte';
+	import BusinessPanel from '$lib/delivery/BusinessPanel.svelte';
+	import MarketPanel from '$lib/delivery/MarketPanel.svelte';
+	import RiskPanel from '$lib/delivery/RiskPanel.svelte';
 	import type { BuildKind, BuildTile } from '$lib/delivery/lateMechanics';
 
 	// --- state ---------------------------------------------------------------
@@ -620,6 +624,64 @@
 		void apply(() => api.sellCar(snap!.id, carId));
 	}
 
+	function fitMod(carId: string, mod: string) {
+		if (!snap || !canPlay) return;
+		void apply(() => api.fitMod(snap!.id, carId, mod));
+	}
+
+	function removeMod(carId: string, mod: string) {
+		if (!snap || !canPlay) return;
+		void apply(() => api.removeMod(snap!.id, carId, mod));
+	}
+
+	/** Passed straight to the panel, which owns the quote display and errors. */
+	const modQuote = (carId: string, mod: string) => api.modQuote(snap!.id, carId, mod);
+
+	function lease(cls: string) {
+		if (!snap || !canPlay) return;
+		void apply(() => api.leaseCar(snap!.id, cls));
+	}
+
+	function endLease(carId: string) {
+		if (!snap || !canPlay) return;
+		void apply(() => api.endLease(snap!.id, carId));
+	}
+
+	function setInsurance(enabled: boolean) {
+		if (!snap || !canPlay) return;
+		void apply(() => api.setInsurance(snap!.id, enabled));
+	}
+
+	function setSurge(district: string, enabled: boolean) {
+		if (!snap || !canPlay) return;
+		void apply(() => api.setSurge(snap!.id, district, enabled));
+	}
+
+	function buyBusiness(kitchenId: string) {
+		if (!snap || !canPlay) return;
+		void apply(() => api.buyBusiness(snap!.id, kitchenId));
+	}
+
+	function sellBusiness(kitchenId: string) {
+		if (!snap || !canPlay) return;
+		void apply(() => api.sellBusiness(snap!.id, kitchenId));
+	}
+
+	function setMenuPrice(kitchenId: string, pct: number) {
+		if (!snap || !canPlay) return;
+		void apply(() => api.setMenuPrice(snap!.id, kitchenId, pct));
+	}
+
+	function buyKitchenSlots(kitchenId: string) {
+		if (!snap || !canPlay) return;
+		void apply(() => api.buyKitchenSlots(snap!.id, kitchenId));
+	}
+
+	function setGigDriver(carId: string, enabled: boolean) {
+		if (!snap || !canPlay) return;
+		void apply(() => api.setGigDriver(snap!.id, carId, enabled));
+	}
+
 	function cycleCar(delta: number) {
 		if (!snap || snap.cars.length === 0) return;
 		const i = snap.cars.findIndex((c) => c.id === selectedCarId);
@@ -1130,8 +1192,53 @@
 					onSell={canPlay && !snap.runOver && !busy ? sell : undefined}
 					buyable={canPlay && !snap.runOver && !busy ? buyable : []}
 					onBuy={canPlay && !snap.runOver && !busy ? buy : undefined}
+					mods={snap.vehicleModOffers}
+					onModQuote={canPlay && !snap.runOver ? modQuote : undefined}
+					onFitMod={canPlay && !snap.runOver && !busy ? fitMod : undefined}
+					onRemoveMod={canPlay && !snap.runOver && !busy ? removeMod : undefined}
+					leaseOffers={snap.leaseOffers}
+					gigTerms={snap.gigTerms}
+					onLease={canPlay && !snap.runOver && !busy ? lease : undefined}
+					onEndLease={canPlay && !snap.runOver && !busy ? endLease : undefined}
+					onSetGigDriver={canPlay && !snap.runOver && !busy ? setGigDriver : undefined}
 				/>
 				<MonthlyPanel months={snap.ledger.months} ticksPerMonth={snap.ledger.ticksPerMonth} />
+				{#if snap.kitchens.length > 0}
+					<KitchensPanel
+						kitchens={snap.kitchens}
+						names={Object.fromEntries(snap.city.kitchens.map((k) => [k.id, k.name]))}
+					/>
+				{/if}
+				{#if snap.risk}
+					<RiskPanel
+						risk={snap.risk}
+						districts={snap.districts.map((d) => d.name)}
+						disabled={!canPlay || busy || snap.runOver}
+						onSetInsurance={canPlay && !snap.runOver && !busy ? setInsurance : undefined}
+						onSetSurge={canPlay && !snap.runOver && !busy ? setSurge : undefined}
+					/>
+				{/if}
+				{#if snap.marketListings.length > 0 || snap.marketHistory.length > 0}
+					<MarketPanel
+						listings={snap.marketListings}
+						history={snap.marketHistory}
+						names={Object.fromEntries(snap.city.kitchens.map((k) => [k.id, k.name]))}
+						tick={snap.tick}
+						disabled={!canPlay || busy || snap.runOver}
+						onBuy={canPlay && !snap.runOver && !busy ? buyBusiness : undefined}
+					/>
+				{/if}
+				{#if snap.businesses.length > 0}
+					<BusinessPanel
+						businesses={snap.businesses}
+						names={Object.fromEntries(snap.city.kitchens.map((k) => [k.id, k.name]))}
+						disabled={!canPlay || busy || snap.runOver}
+						onBuy={canPlay && !snap.runOver && !busy ? buyBusiness : undefined}
+						onSell={canPlay && !snap.runOver && !busy ? sellBusiness : undefined}
+						onSetPrice={canPlay && !snap.runOver && !busy ? setMenuPrice : undefined}
+						onBuySlots={canPlay && !snap.runOver && !busy ? buyKitchenSlots : undefined}
+					/>
+				{/if}
 				<LedgerPanel entries={snap.ledger.cashEntries} money={snap.ledger.money} />
 				{#if canPlay}
 					<AiPromptCard

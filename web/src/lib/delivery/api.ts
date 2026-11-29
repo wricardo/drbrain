@@ -27,6 +27,14 @@ import type {
 	Delivery_FleetSeries as FleetSeries,
 	Delivery_Mode,
 	Delivery_LeaderboardRow as LeaderboardRow,
+	Delivery_ModQuote as ModQuote,
+	Delivery_LeaseOffer as LeaseOffer,
+	Delivery_KitchenEconomics as KitchenEconomics,
+	Delivery_KitchenMonth as KitchenMonth,
+	Delivery_BusinessOffer as BusinessOffer,
+	Delivery_MarketListing as MarketListing,
+	Delivery_SectorHistory as SectorHistory,
+	Delivery_RiskView as RiskView,
 	Delivery_SessionSort as SessionSort,
 	Delivery_SessionSummary as SessionSummary,
 	Delivery_Snapshot as Snapshot,
@@ -43,6 +51,7 @@ export type {
 	Delivery_CarState as CarState,
 	Delivery_BatchView as BatchView,
 	Delivery_TierView as TierView,
+	Delivery_VehicleModOffer as VehicleModOffer,
 	Delivery_CarView as CarView,
 	Delivery_CalendarView as CalendarView,
 	Delivery_DistrictView as DistrictView,
@@ -64,6 +73,14 @@ export type {
 	Delivery_OrderView as OrderView,
 	Delivery_SessionSort as SessionSort,
 	Delivery_LeaderboardRow as LeaderboardRow,
+	Delivery_ModQuote as ModQuote,
+	Delivery_LeaseOffer as LeaseOffer,
+	Delivery_KitchenEconomics as KitchenEconomics,
+	Delivery_KitchenMonth as KitchenMonth,
+	Delivery_BusinessOffer as BusinessOffer,
+	Delivery_MarketListing as MarketListing,
+	Delivery_SectorHistory as SectorHistory,
+	Delivery_RiskView as RiskView,
 	Delivery_SessionSummary as SessionSummary,
 	Delivery_Snapshot as Snapshot,
 	Delivery_TickSnapshot as TickSnapshot,
@@ -155,8 +172,10 @@ async function post<T>(query: string, variables?: Record<string, unknown>): Prom
 const CAR_FIELDS = `
 	id name className x y
 	battery maxBattery batteryPct capacity load freeBoxes
-	cargo state queuedMove queuedMoves lastReject
+	cargo cargoOrders { id item itemName quantity kind state customer { id name x y } }
+	state queuedMove queuedMoves lastReject
 	chargeDue purchasePrice resaleValue stepCost autoRun stops { x y }
+	mods lease { startTick monthly termMonths endTick exitFee } gig gigNoShow overtime
 `;
 
 /** SESSION_SUMMARY_FIELDS is the save-picker row, shared by the list queries. */
@@ -168,7 +187,7 @@ export const SESSION_SUMMARY_FIELDS = `
 const ORDER_FIELDS = `
 	id item itemName quantity kind
 	kitchen { id name x y } customer { id name x y } district payMultiplier
-	state assignedCar car { ${CAR_FIELDS} }
+	state assignedCar guaranteed car { ${CAR_FIELDS} }
 	createdTick readyTick spoilTick batchId deadlineTick declinedTick ticksLeft
 	reward paid late
 `;
@@ -207,6 +226,14 @@ export const SNAPSHOT_FIELDS = `
 	id createdAt displayName tick seq speed paused tickMs durationSeconds mode runOver endReason endTick
 	seed startingMoney creditLimit interestDueEstimate bankruptcyRisk score finalScore licenses
 	licenseOffers { license price perDay owned requires }
+	vehicleModOffers { mod name description price removalPrice classes excludes effects }
+	leaseOffers { className deposit monthly termMonths exitFee unlocked affordable }
+	gigTerms { paySharePct noShowChancePct }
+	kitchens { kitchenId trailingProfit months { index revenue foodCost waste opex orders profit } }
+	businesses { kitchenId owned ask bid trailingProfit monthProfit priceMultiplierPct extraSlots costBasis unrealisedGain sector listed offerUntilTick }
+	marketListings { kitchenId sector ask offerUntilTick }
+	marketHistory { sector firstMonth months }
+	risk { insurance { premiumPerMonth coversTows coversSpoil } guarantee { bonusPct fineMultiplierPct satisfactionPenaltyPct } surge { payBonusPct cooldownPct satisfactionDriftPct } overtime { wageMultiplierPct } insured insurancePremium surgedDistricts }
 	city {
 		id name width height rows hiddenTiles
 		kitchens { id name x y queueLength slots }
@@ -416,6 +443,17 @@ export const api = {
 			ordersUnassigned: ValueSeries[];
 			ordersCarrying: ValueSeries[];
 			streak: ValueSeries[];
+			vehicleUpgradeSpend: ValueSeries[];
+			leaseSpend: ValueSeries[];
+			gigShareSpend: ValueSeries[];
+			insuranceSpend: ValueSeries[];
+			insuranceCovered: ValueSeries[];
+			businessSpend: ValueSeries[];
+			businessIncome: ValueSeries[];
+			guaranteeBonus: ValueSeries[];
+			surgeBonus: ValueSeries[];
+			netWorth: ValueSeries[];
+			score: ValueSeries[];
 		}>(
 			`query ($ids: [ID!], $cityId: ID, $fromTick: Int, $toTick: Int, $maxPoints: Int) {
 				delivery {
@@ -479,6 +517,39 @@ export const api = {
 					streak: metricHistory(metric: STREAK, ids: $ids, cityId: $cityId, fromTick: $fromTick, toTick: $toTick, maxPoints: $maxPoints) {
 						sessionId cityId points { tick value }
 					}
+					vehicleUpgradeSpend: metricHistory(metric: VEHICLE_UPGRADE_SPEND, ids: $ids, cityId: $cityId, fromTick: $fromTick, toTick: $toTick, maxPoints: $maxPoints) {
+						sessionId cityId points { tick value }
+					}
+					leaseSpend: metricHistory(metric: LEASE_SPEND, ids: $ids, cityId: $cityId, fromTick: $fromTick, toTick: $toTick, maxPoints: $maxPoints) {
+						sessionId cityId points { tick value }
+					}
+					gigShareSpend: metricHistory(metric: GIG_SHARE_SPEND, ids: $ids, cityId: $cityId, fromTick: $fromTick, toTick: $toTick, maxPoints: $maxPoints) {
+						sessionId cityId points { tick value }
+					}
+					insuranceSpend: metricHistory(metric: INSURANCE_SPEND, ids: $ids, cityId: $cityId, fromTick: $fromTick, toTick: $toTick, maxPoints: $maxPoints) {
+						sessionId cityId points { tick value }
+					}
+					insuranceCovered: metricHistory(metric: INSURANCE_COVERED, ids: $ids, cityId: $cityId, fromTick: $fromTick, toTick: $toTick, maxPoints: $maxPoints) {
+						sessionId cityId points { tick value }
+					}
+					businessSpend: metricHistory(metric: BUSINESS_SPEND, ids: $ids, cityId: $cityId, fromTick: $fromTick, toTick: $toTick, maxPoints: $maxPoints) {
+						sessionId cityId points { tick value }
+					}
+					businessIncome: metricHistory(metric: BUSINESS_INCOME, ids: $ids, cityId: $cityId, fromTick: $fromTick, toTick: $toTick, maxPoints: $maxPoints) {
+						sessionId cityId points { tick value }
+					}
+					guaranteeBonus: metricHistory(metric: GUARANTEE_BONUS, ids: $ids, cityId: $cityId, fromTick: $fromTick, toTick: $toTick, maxPoints: $maxPoints) {
+						sessionId cityId points { tick value }
+					}
+					surgeBonus: metricHistory(metric: SURGE_BONUS, ids: $ids, cityId: $cityId, fromTick: $fromTick, toTick: $toTick, maxPoints: $maxPoints) {
+						sessionId cityId points { tick value }
+					}
+					netWorth: metricHistory(metric: NET_WORTH, ids: $ids, cityId: $cityId, fromTick: $fromTick, toTick: $toTick, maxPoints: $maxPoints) {
+						sessionId cityId points { tick value }
+					}
+					score: metricHistory(metric: SCORE, ids: $ids, cityId: $cityId, fromTick: $fromTick, toTick: $toTick, maxPoints: $maxPoints) {
+						sessionId cityId points { tick value }
+					}
 				}
 			}`,
 			{
@@ -509,7 +580,18 @@ export const api = {
 			ORDERS_OPEN: d.ordersOpen ?? [],
 			ORDERS_UNASSIGNED: d.ordersUnassigned ?? [],
 			ORDERS_CARRYING: d.ordersCarrying ?? [],
-			STREAK: d.streak ?? []
+			STREAK: d.streak ?? [],
+			VEHICLE_UPGRADE_SPEND: d.vehicleUpgradeSpend ?? [],
+			LEASE_SPEND: d.leaseSpend ?? [],
+			GIG_SHARE_SPEND: d.gigShareSpend ?? [],
+			INSURANCE_SPEND: d.insuranceSpend ?? [],
+			INSURANCE_COVERED: d.insuranceCovered ?? [],
+			BUSINESS_SPEND: d.businessSpend ?? [],
+			BUSINESS_INCOME: d.businessIncome ?? [],
+			GUARANTEE_BONUS: d.guaranteeBonus ?? [],
+			SURGE_BONUS: d.surgeBonus ?? [],
+			NET_WORTH: d.netWorth ?? [],
+			SCORE: d.score ?? []
 		};
 	},
 
@@ -807,6 +889,163 @@ export const api = {
 			{ id, ownerToken: ownerTokenFor(id), className, depotId }
 		);
 		return d.deliveryBuyCar;
+	},
+
+	/**
+	 * Prices fitting a modification on a car. The refusal, the stat line and the
+	 * resale cost all come from the server, so no fit rule is re-implemented here.
+	 */
+	modQuote: async (id: string, carId: string, mod: string): Promise<ModQuote> => {
+		const d = await post<{ modQuote: ModQuote }>(
+			`query ($id: ID!, $carId: ID!, $mod: String!) {
+				delivery { modQuote(id: $id, carId: $carId, mod: $mod) { mod price valid reason effects resaleAfter capacity maxBattery stepCost } }
+			}`,
+			{ id, carId, mod }
+		);
+		return d.modQuote;
+	},
+
+	/** Buy a modification for one car; the car must be parked at a depot. */
+	fitMod: async (id: string, carId: string, mod: string): Promise<Snapshot> => {
+		const d = await mutate<{ deliveryFitMod: Snapshot }>(
+			`mutation ($id: ID!, $ownerToken: String, $carId: ID!, $mod: String!) {
+				deliveryFitMod(id: $id, ownerToken: $ownerToken, carId: $carId, mod: $mod) { ${SNAPSHOT_FIELDS} }
+			}`,
+			{ id, ownerToken: ownerTokenFor(id), carId, mod }
+		);
+		return d.deliveryFitMod;
+	},
+
+	/** Take a fitted modification off, paying the removal price. */
+	removeMod: async (id: string, carId: string, mod: string): Promise<Snapshot> => {
+		const d = await mutate<{ deliveryRemoveMod: Snapshot }>(
+			`mutation ($id: ID!, $ownerToken: String, $carId: ID!, $mod: String!) {
+				deliveryRemoveMod(id: $id, ownerToken: $ownerToken, carId: $carId, mod: $mod) { ${SNAPSHOT_FIELDS} }
+			}`,
+			{ id, ownerToken: ownerTokenFor(id), carId, mod }
+		);
+		return d.deliveryRemoveMod;
+	},
+
+	/** Lease a class instead of buying it: a deposit now, a payment every month. */
+	leaseCar: async (id: string, className: string, depotId = 'd_main'): Promise<Snapshot> => {
+		const d = await mutate<{ deliveryLeaseCar: Snapshot }>(
+			`mutation ($id: ID!, $ownerToken: String, $className: String!, $depotId: ID!) {
+				deliveryLeaseCar(id: $id, ownerToken: $ownerToken, className: $className, depotId: $depotId) { ${SNAPSHOT_FIELDS} }
+			}`,
+			{ id, ownerToken: ownerTokenFor(id), className, depotId }
+		);
+		return d.deliveryLeaseCar;
+	},
+
+	/** Hand a leased vehicle back, paying the exit fee before its term ends. */
+	endLease: async (id: string, carId: string): Promise<Snapshot> => {
+		const d = await mutate<{ deliveryEndLease: Snapshot }>(
+			`mutation ($id: ID!, $ownerToken: String, $carId: ID!) {
+				deliveryEndLease(id: $id, ownerToken: $ownerToken, carId: $carId) { ${SNAPSHOT_FIELDS} }
+			}`,
+			{ id, ownerToken: ownerTokenFor(id), carId }
+		);
+		return d.deliveryEndLease;
+	},
+
+	/** Put a car on a gig driver, or back on the payroll. */
+	setGigDriver: async (id: string, carId: string, enabled: boolean): Promise<Snapshot> => {
+		const d = await mutate<{ deliverySetGigDriver: Snapshot }>(
+			`mutation ($id: ID!, $ownerToken: String, $carId: ID!, $enabled: Boolean!) {
+				deliverySetGigDriver(id: $id, ownerToken: $ownerToken, carId: $carId, enabled: $enabled) { ${SNAPSHOT_FIELDS} }
+			}`,
+			{ id, ownerToken: ownerTokenFor(id), carId, enabled }
+		);
+		return d.deliverySetGigDriver;
+	},
+
+	/** Enrol in or cancel the monthly insurance policy. */
+	setInsurance: async (id: string, enabled: boolean): Promise<Snapshot> => {
+		const d = await mutate<{ deliverySetInsurance: Snapshot }>(
+			`mutation ($id: ID!, $ownerToken: String, $enabled: Boolean!) {
+				deliverySetInsurance(id: $id, ownerToken: $ownerToken, enabled: $enabled) { ${SNAPSHOT_FIELDS} }
+			}`,
+			{ id, ownerToken: ownerTokenFor(id), enabled }
+		);
+		return d.deliverySetInsurance;
+	},
+
+	/** Promise an order (true) or drop the promise (false), before pickup. */
+	setOrderGuarantee: async (id: string, orderId: string, enabled: boolean): Promise<Snapshot> => {
+		const d = await mutate<{ deliverySetOrderGuarantee: Snapshot }>(
+			`mutation ($id: ID!, $ownerToken: String, $orderId: ID!, $enabled: Boolean!) {
+				deliverySetOrderGuarantee(id: $id, ownerToken: $ownerToken, orderId: $orderId, enabled: $enabled) { ${SNAPSHOT_FIELDS} }
+			}`,
+			{ id, ownerToken: ownerTokenFor(id), orderId, enabled }
+		);
+		return d.deliverySetOrderGuarantee;
+	},
+
+	/** Turn surge pricing on or off for one district. */
+	setSurge: async (id: string, district: string, enabled: boolean): Promise<Snapshot> => {
+		const d = await mutate<{ deliverySetSurge: Snapshot }>(
+			`mutation ($id: ID!, $ownerToken: String, $district: String!, $enabled: Boolean!) {
+				deliverySetSurge(id: $id, ownerToken: $ownerToken, district: $district, enabled: $enabled) { ${SNAPSHOT_FIELDS} }
+			}`,
+			{ id, ownerToken: ownerTokenFor(id), district, enabled }
+		);
+		return d.deliverySetSurge;
+	},
+
+	/** Put a parked car on overtime for the current rush hour. */
+	activateOvertime: async (id: string, carId: string): Promise<Snapshot> => {
+		const d = await mutate<{ deliveryActivateOvertime: Snapshot }>(
+			`mutation ($id: ID!, $ownerToken: String, $carId: ID!) {
+				deliveryActivateOvertime(id: $id, ownerToken: $ownerToken, carId: $carId) { ${SNAPSHOT_FIELDS} }
+			}`,
+			{ id, ownerToken: ownerTokenFor(id), carId }
+		);
+		return d.deliveryActivateOvertime;
+	},
+
+	/** Buy a kitchen at its current valuation. */
+	buyBusiness: async (id: string, kitchenId: string): Promise<Snapshot> => {
+		const d = await mutate<{ deliveryBuyBusiness: Snapshot }>(
+			`mutation ($id: ID!, $ownerToken: String, $kitchenId: ID!) {
+				deliveryBuyBusiness(id: $id, ownerToken: $ownerToken, kitchenId: $kitchenId) { ${SNAPSHOT_FIELDS} }
+			}`,
+			{ id, ownerToken: ownerTokenFor(id), kitchenId }
+		);
+		return d.deliveryBuyBusiness;
+	},
+
+	/** Sell an owned kitchen at its current bid. */
+	sellBusiness: async (id: string, kitchenId: string): Promise<Snapshot> => {
+		const d = await mutate<{ deliverySellBusiness: Snapshot }>(
+			`mutation ($id: ID!, $ownerToken: String, $kitchenId: ID!) {
+				deliverySellBusiness(id: $id, ownerToken: $ownerToken, kitchenId: $kitchenId) { ${SNAPSHOT_FIELDS} }
+			}`,
+			{ id, ownerToken: ownerTokenFor(id), kitchenId }
+		);
+		return d.deliverySellBusiness;
+	},
+
+	/** Set an owned kitchen's menu price as a percentage of the city base. */
+	setMenuPrice: async (id: string, kitchenId: string, pricePct: number): Promise<Snapshot> => {
+		const d = await mutate<{ deliverySetMenuPrice: Snapshot }>(
+			`mutation ($id: ID!, $ownerToken: String, $kitchenId: ID!, $pct: Int!) {
+				deliverySetMenuPrice(id: $id, ownerToken: $ownerToken, kitchenId: $kitchenId, pricePct: $pct) { ${SNAPSHOT_FIELDS} }
+			}`,
+			{ id, ownerToken: ownerTokenFor(id), kitchenId, pct: pricePct }
+		);
+		return d.deliverySetMenuPrice;
+	},
+
+	/** Buy one extra preparation slot for an owned kitchen. */
+	buyKitchenSlots: async (id: string, kitchenId: string): Promise<Snapshot> => {
+		const d = await mutate<{ deliveryBuyKitchenSlots: Snapshot }>(
+			`mutation ($id: ID!, $ownerToken: String, $kitchenId: ID!) {
+				deliveryBuyKitchenSlots(id: $id, ownerToken: $ownerToken, kitchenId: $kitchenId) { ${SNAPSHOT_FIELDS} }
+			}`,
+			{ id, ownerToken: ownerTokenFor(id), kitchenId }
+		);
+		return d.deliveryBuyKitchenSlots;
 	},
 
 	/** Authoritative quote; validity and price are never reconstructed in the browser. */

@@ -23,7 +23,13 @@ import (
 // config.
 
 // SavedStateVersion is the version exportState writes.
-const SavedStateVersion = 11
+//
+// 12 added Car.Mods, the fitted vehicle modifications. 13 added Car.Lease and
+// Car.Gig, fleet financing. 14 added Businesses, the kitchens the player owns.
+// All are additive and absent in older saves, so those load with none of them.
+// 15 added the risk-lever decisions: Insured, the surged districts, and each
+// car's OvertimeDay.
+const SavedStateVersion = 15
 
 // legacyEventMoved and legacyEventSpawned are event types the feed used to
 // store. Neither is emitted any more — movement is visible on the map and the
@@ -80,6 +86,13 @@ type SavedState struct {
 	// Contracts are accepted monthly commitments. Each row carries the quote it
 	// was accepted at, so a reload cannot rewrite terms or rescore a month.
 	Contracts []Contract `json:"contracts,omitempty"`
+	// Businesses are the kitchens the player owns. Each keeps the price it was
+	// bought at, so a sale can report the realised gain against the true cost.
+	Businesses map[string]OwnedBusiness `json:"businesses,omitempty"`
+	// Insured is the live insurance policy, and Surged the districts under surge
+	// pricing. Both are player decisions, so both are saved.
+	Insured bool            `json:"insured,omitempty"`
+	Surged  map[string]bool `json:"surged,omitempty"`
 	// PlacedChargers is the retired pre-Builds representation of paid chargers.
 	// Legacy saves decode it once; new exports leave it empty.
 	PlacedChargers []ChargerConfig `json:"placed_chargers,omitempty"`
@@ -153,6 +166,9 @@ func (w *World) exportState(full bool) SavedState {
 		OrderSeq:         w.orderSeq,
 		Builds:           cloneBuilds(w.Builds),
 		Contracts:        append([]Contract(nil), w.Contracts...),
+		Businesses:       cloneBusinesses(w.Businesses),
+		Insured:          w.Insured,
+		Surged:           cloneSurged(w.surged),
 		TierLog:          append([]TierApplied(nil), w.TierLog...),
 		Satisfaction:     maps.Clone(w.satisfaction),
 		ChurnedUntil:     maps.Clone(w.churnedUntil),
@@ -257,6 +273,17 @@ func (w *World) ImportState(s SavedState) error {
 			}
 		}
 	}
+	// Fitted mods are saved as ids, and the class above is only their cached
+	// effect. Re-deriving here is what keeps the two from disagreeing after a
+	// rebalance, and it is why a save written before mods existed loads with
+	// its class untouched.
+	for _, car := range w.Cars {
+		if len(car.Mods) == 0 {
+			continue
+		}
+		car.Class = w.effectiveClass(car.ClassName, car.Mods)
+		car.Battery = min(car.Battery, car.Class.MaxBattery)
+	}
 	if s.Orders != nil {
 		w.Orders = make([]*Order, len(s.Orders))
 		for i, order := range s.Orders {
@@ -320,6 +347,9 @@ func (w *World) ImportState(s SavedState) error {
 		return err
 	}
 	w.Contracts = append([]Contract(nil), s.Contracts...)
+	w.Businesses = cloneBusinesses(s.Businesses)
+	w.Insured = s.Insured
+	w.surged = cloneSurged(s.Surged)
 	w.contractOffers = nil
 	w.contractOfferMonth = -1
 

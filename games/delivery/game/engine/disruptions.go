@@ -572,15 +572,23 @@ func (w *World) disruptionCovers(d Disruption, p Position) bool {
 // disruptionMoveCost applies the same single rounding to the total drain on
 // each move. Storm step additions affect ground only; drain multipliers affect
 // every tile in the storm. Overlapping storms stack deterministically.
+//
+// The ground surcharge is the class's, not the city's: a car with off-road
+// tyres pays none, and the planner's energy estimate has to agree with what the
+// mover will charge or a full-battery car can still be refused.
 func (w *World) disruptionMoveCost(p Position, class CarClassConfig) int {
-	return w.disruptionStepCost(p, class.StepCost)
+	return w.disruptionStepCostFor(p, class.StepCost, w.classGroundExtra(class))
 }
 
 func (w *World) disruptionStepCost(p Position, stepCost int) int {
+	return w.disruptionStepCostFor(p, stepCost, w.City.GroundExtraStepCost)
+}
+
+func (w *World) disruptionStepCostFor(p Position, stepCost, groundExtra int) int {
 	terrain, _ := w.City.At(p)
 	cost := stepCost
 	if terrain == GroundTile {
-		cost += w.City.GroundExtraStepCost
+		cost += groundExtra
 	}
 	w.ensureDisruptions()
 	if w.disruptionsCfg == nil || w.disruptionsCfg.Storm == nil {

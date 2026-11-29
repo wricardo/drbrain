@@ -22,7 +22,7 @@ func TestMigrateCityJSONStampsOldDocumentsAndKeepsNumbers(t *testing.T) {
 		t.Fatalf("original version = %d, want 1", from)
 	}
 	s := string(out)
-	for _, want := range []string{`"schema_version":16`, `9007199254740993`, `5.0`, `2.50`} {
+	for _, want := range []string{`"schema_version":22`, `9007199254740993`, `5.0`, `2.50`} {
 		if !strings.Contains(s, want) {
 			t.Errorf("migrated document lost %s: %s", want, s)
 		}
@@ -30,7 +30,7 @@ func TestMigrateCityJSONStampsOldDocumentsAndKeepsNumbers(t *testing.T) {
 }
 
 func TestMigrateCityJSONLeavesCurrentDocumentUntouched(t *testing.T) {
-	in := []byte(`{"schema_version": 16,  "name":"x"}`)
+	in := []byte(`{"schema_version": 22,  "name":"x"}`)
 	out, from, err := MigrateCityJSON(in)
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestMigrateCityJSONLeavesCurrentDocumentUntouched(t *testing.T) {
 }
 
 func TestMigrateCityJSONRejectsNewerAndInvalidVersions(t *testing.T) {
-	for _, doc := range []string{`{"schema_version": 17}`, `{"schema_version": -1}`} {
+	for _, doc := range []string{`{"schema_version": 23}`, `{"schema_version": -1}`} {
 		if _, _, err := MigrateCityJSON([]byte(doc)); err == nil {
 			t.Errorf("%s was accepted", doc)
 		}

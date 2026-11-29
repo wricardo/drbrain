@@ -202,6 +202,196 @@ func TestTierDescriptionsTeachTheMechanic(t *testing.T) {
 	})
 }
 
+// TestShippedMapsSellVehicleMods checks the content the mechanic needs: every
+// shipped city prices a catalogue, unlocks the mechanic by tier 10, and every
+// mod trades something away.
+//
+// The drawback check is the design rule, not decoration: a mod with a benefit
+// and no cost would be a free upgrade and remove the decision it exists to
+// create, so a new mod that only helps fails here.
+func TestShippedMapsSellVehicleMods(t *testing.T) {
+	forEachShippedMap(t, func(t *testing.T, _ *City, cfg *CityConfig) {
+		if cfg.VehicleMods == nil || len(cfg.VehicleMods.Mods) == 0 {
+			t.Fatal("city prices no vehicle modifications")
+		}
+		if !unlockedByTier(cfg, authoredTiers-1)[MechVehicleMods] {
+			t.Error("vehicle_mods is not unlocked by tier 10")
+		}
+		for id, mod := range cfg.VehicleMods.Mods {
+			effects := mod.Effects
+			benefit := effects.CapacityPct > 0 || effects.MaxBatteryPct > 0 ||
+				effects.ChargeRatePct > 0 || effects.NoGroundSurcharge || effects.MixedCold ||
+				(effects.LaneAccess != nil && *effects.LaneAccess) ||
+				len(effects.RestrictedTerrainRemove) > 0
+			drawback := effects.CapacityPct < 0 || effects.MaxBatteryPct < 0 ||
+				effects.StepCostDelta > 0 || effects.WagePct > 0 || effects.MaintenancePct > 0 ||
+				effects.AgingStepsPct < 0 || effects.ChargePricePct > 0 ||
+				(effects.LaneAccess != nil && !*effects.LaneAccess) ||
+				len(effects.RestrictedTerrainAdd) > 0
+			if !benefit {
+				t.Errorf("%s has no benefit", id)
+			}
+			if !drawback {
+				t.Errorf("%s has no drawback, so it is a free upgrade", id)
+			}
+			if mod.Price <= 0 {
+				t.Errorf("%s costs nothing", id)
+			}
+			for _, class := range mod.Classes {
+				if _, ok := cfg.CarClasses[class]; !ok {
+					t.Errorf("%s names unknown class %q", id, class)
+				}
+			}
+		}
+	})
+}
+
+// TestShippedMapsOfferFleetFinancing checks the content the financing mechanic
+// needs: every shipped city prices leasing and gig drivers, unlocks it by tier
+// 10, and neither half is a free lunch.
+func TestShippedMapsOfferFleetFinancing(t *testing.T) {
+	forEachShippedMap(t, func(t *testing.T, _ *City, cfg *CityConfig) {
+		if cfg.FleetFinancing == nil && cfg.GigDriver == nil {
+			t.Fatal("city prices neither a lease nor a gig driver")
+		}
+		if !unlockedByTier(cfg, authoredTiers-1)[MechFleetFinancing] {
+			t.Error("fleet_financing is not unlocked by tier 10")
+		}
+		if lease := cfg.FleetFinancing; lease != nil {
+			// Leasing must cost at least the class price over its term, or it
+			// would simply be a cheaper way to buy the same vehicle.
+			if lease.DepositShare+lease.MonthlyShare*lease.TermMonths < 100 {
+				t.Errorf("lease costs less than buying over its term: %+v", *lease)
+			}
+			if lease.ExitFeeShare <= 0 {
+				t.Errorf("lease has no exit fee, so a month can be dodged for free: %+v", *lease)
+			}
+		}
+		if gig := cfg.GigDriver; gig != nil {
+			if gig.PaySharePct == 0 && gig.NoShowChancePct == 0 {
+				t.Errorf("gig driver is strictly better than a salaried one: %+v", *gig)
+			}
+		}
+	})
+}
+
+// TestShippedMapsPriceKitchens checks the content kitchen economics needs: every
+// shipped city prices every item it declares, and unlocks the mechanic by tier
+// 10. A missing item price would make a kitchen's revenue silently zero.
+func TestShippedMapsPriceKitchens(t *testing.T) {
+	forEachShippedMap(t, func(t *testing.T, _ *City, cfg *CityConfig) {
+		if cfg.KitchenEconomics == nil {
+			t.Fatal("city prices no kitchen economics")
+		}
+		if !unlockedByTier(cfg, authoredTiers-1)[MechBusiness] {
+			t.Error("business is not unlocked by tier 10")
+		}
+		for item := range cfg.Items {
+			if cfg.KitchenEconomics.ItemPrice[item] <= 0 {
+				t.Errorf("item %q has no price", item)
+			}
+		}
+		if cfg.KitchenEconomics.FoodCostPct <= 0 {
+			t.Error("food costs nothing, so a kitchen can never lose money on food")
+		}
+		if cfg.KitchenEconomics.OpexPerMonth <= 0 {
+			t.Error("a kitchen has no running cost, so it can never be a bad business")
+		}
+	})
+}
+
+// TestShippedMapsSellBusinesses checks the ownership content: every shipped city
+// prices businesses, and the menu lever has both sides, so buying a kitchen is a
+// decision rather than a free upgrade.
+func TestShippedMapsSellBusinesses(t *testing.T) {
+	forEachShippedMap(t, func(t *testing.T, _ *City, cfg *CityConfig) {
+		if cfg.Business == nil {
+			t.Fatal("city sells no businesses")
+		}
+		b := cfg.Business
+		if b.ProfitMultiplePct <= 0 || b.MinPrice <= 0 {
+			t.Errorf("a kitchen has no valuation: %+v", *b)
+		}
+		// A price band that cannot go up, or a rise that costs nothing, would
+		// make the menu lever one-sided.
+		if b.MaxPricePct <= 100 {
+			t.Errorf("the menu price cannot go above base: max_price_pct %d", b.MaxPricePct)
+		}
+		if b.PricePenaltyPerPct <= 0 {
+			t.Errorf("a higher price costs nothing: price_penalty_per_pct %g", b.PricePenaltyPerPct)
+		}
+		if b.MinPricePct >= 100 {
+			t.Errorf("the menu price cannot go below base: min_price_pct %d", b.MinPricePct)
+		}
+		if cfg.KitchenEconomics == nil {
+			t.Error("businesses are sold without kitchen economics, so nothing to value")
+		}
+	})
+}
+
+// TestShippedMapsRunAMarket checks the market content: every shipped city runs
+// cycles, prices a spread so a round trip loses money, and lists something.
+func TestShippedMapsRunAMarket(t *testing.T) {
+	forEachShippedMap(t, func(t *testing.T, city *City, cfg *CityConfig) {
+		if cfg.Market == nil {
+			t.Fatal("city runs no market, so a kitchen has one price for the whole run")
+		}
+		m := cfg.Market
+		if m.CycleMonths <= 0 || m.AmplitudePct <= 0 {
+			t.Errorf("the multiple never moves: %+v", *m)
+		}
+		if m.SpreadPct <= 0 {
+			t.Errorf("no spread, so buying and selling in one month is free: %+v", *m)
+		}
+		if m.ListingsPerMonth <= 0 {
+			t.Errorf("nothing is ever listed, so nothing can be bought: %+v", *m)
+		}
+		// Listings draw from REVEALED kitchens, and tier 0 reveals one, so the
+		// count has to stay within what the opening map can supply.
+		revealed := 0
+		for _, k := range city.Kitchens {
+			if !city.IsHidden(k.Pos) {
+				revealed++
+			}
+		}
+		if revealed < m.ListingsPerMonth {
+			t.Errorf("%d revealed kitchens cannot supply %d listings", revealed, m.ListingsPerMonth)
+		}
+		if cfg.Business == nil {
+			t.Error("a market without a business block has nothing to price")
+		}
+	})
+}
+
+// TestShippedMapsSellRiskLevers checks the lever content: every shipped city
+// prices all four, and none is a free upgrade.
+func TestShippedMapsSellRiskLevers(t *testing.T) {
+	forEachShippedMap(t, func(t *testing.T, _ *City, cfg *CityConfig) {
+		if cfg.Risk == nil {
+			t.Fatal("city sells no risk levers")
+		}
+		r := cfg.Risk
+		if r.Insurance == nil || r.Guarantee == nil || r.Surge == nil || r.Overtime == nil {
+			t.Fatalf("a shipped city should price all four levers: %+v", *r)
+		}
+		if r.Insurance.PremiumPerMonth <= 0 || (!r.Insurance.CoversTows && !r.Insurance.CoversSpoil) {
+			t.Errorf("insurance is a free donation: %+v", *r.Insurance)
+		}
+		if r.Guarantee.FineMultiplierPct <= 100 || r.Guarantee.SatisfactionPenaltyPct <= 100 {
+			t.Errorf("a guarantee with no downside: %+v", *r.Guarantee)
+		}
+		if r.Surge.CooldownPct <= 100 || r.Surge.SatisfactionDriftPct <= 0 {
+			t.Errorf("surge with no cost: %+v", *r.Surge)
+		}
+		if r.Overtime.WageMultiplierPct <= 100 {
+			t.Errorf("overtime is cheaper than the day: %+v", *r.Overtime)
+		}
+		if !unlockedByTier(cfg, authoredTiers-1)[MechRisk] {
+			t.Error("risk is not unlocked by tier 10")
+		}
+	})
+}
+
 // TestEveryMechanicIsUnlockedByTierTen is the completeness rule for the arc:
 // whatever order a map chooses, the player owns the whole game by tier 10.
 func TestEveryMechanicIsUnlockedByTierTen(t *testing.T) {
@@ -213,6 +403,9 @@ func TestEveryMechanicIsUnlockedByTierTen(t *testing.T) {
 			}
 		}
 		// A mechanic unlocked twice would make the second tier teach nothing.
+		// (The sandbox city is the exception it always has been: it opens the
+		// route planner and vehicle mods at tier 0 so they can be tried at once,
+		// which the epic-arc test below does not apply to it.)
 		count := map[Mechanic]int{}
 		for _, tier := range cfg.Tiers {
 			for _, m := range tier.Unlocks {
@@ -234,12 +427,12 @@ func TestDefaultCityFollowsTheEpicArc(t *testing.T) {
 	arc := [][]Mechanic{
 		{MechEconomy, MechCredit},
 		{MechChargingPurchase},
-		{MechDecline, MechSatisfaction, MechDistrictRep, MechRoutePlanner},
-		{MechExpress},
+		{MechDecline, MechSatisfaction, MechDistrictRep, MechRoutePlanner, MechFleetFinancing},
+		{MechExpress, MechVehicleMods},
 		{MechKitchenPrep},
 		{MechBulk, MechVehicleAccess},
-		{MechCalendar},
-		{MechContracts},
+		{MechCalendar, MechRisk},
+		{MechContracts, MechBusiness},
 		{MechInfrastructure, MechTransfer},
 		{MechDisruptions},
 		{MechColdChain, MechScheduled, MechBatch, MechVIP, MechProcedural},
@@ -298,6 +491,12 @@ func TestUnlockedMechanicsHaveTheirConfig(t *testing.T) {
 			MechInfrastructure: cfg.Infrastructure != nil && cfg.Infrastructure.Enabled,
 			MechContracts:      cfg.Contracts != nil,
 			MechDisruptions:    cfg.Disruptions != nil,
+			MechVehicleMods:    cfg.VehicleMods != nil && len(cfg.VehicleMods.Mods) > 0,
+			// Financing needs at least one of its two halves to be priced.
+			MechFleetFinancing: cfg.FleetFinancing != nil || cfg.GigDriver != nil,
+			MechBusiness:       cfg.KitchenEconomics != nil,
+			MechRisk:           cfg.Risk != nil,
+			// Ownership pricing is optional; the mechanic only needs economics.
 		}
 		for kind, rule := range cfg.OrderKinds {
 			if rule.Mechanic != "" {

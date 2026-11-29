@@ -148,6 +148,30 @@ type CityConfig struct {
 	// Fleet holds the required towing fee settings.
 	Fleet *FleetConfig `json:"fleet"`
 
+	// VehicleMods prices per-car modifications. Absent means the city sells
+	// none; the vehicle_mods mechanic then unlocks nothing.
+	VehicleMods *VehicleModsConfig `json:"vehicle_mods,omitempty"`
+
+	// FleetFinancing prices leasing a vehicle instead of buying it.
+	FleetFinancing *LeaseConfig `json:"fleet_financing,omitempty"`
+	// GigDriver prices hiring a gig driver instead of paying a salary.
+	GigDriver *GigConfig `json:"gig_driver,omitempty"`
+
+	// KitchenEconomics gives kitchens a P&L: item prices, food cost and monthly
+	// operating cost. Absent means kitchens have no economics.
+	KitchenEconomics *KitchenEconomicsConfig `json:"kitchen_economics,omitempty"`
+
+	// Business prices owning a kitchen. Absent means businesses are not sold.
+	Business *BusinessConfig `json:"business,omitempty"`
+
+	// Market runs seeded valuation cycles and monthly listings. Absent means a
+	// kitchen has one fair price that never moves.
+	Market *MarketConfig `json:"market,omitempty"`
+
+	// Risk prices the optional risk levers: insurance, guaranteed delivery,
+	// district surge pricing and rush-hour overtime.
+	Risk *RiskConfig `json:"risk,omitempty"`
+
 	// Tiers is the city's progression ladder and is required: the loader
 	// rejects a city without it. Tier 0 applies at tick 0 and unlocks the
 	// mechanics the city opens with; each later tier is pulled by the player
@@ -325,6 +349,19 @@ type CarClassConfig struct {
 	RestrictedTerrain   []string `json:"restricted_terrain,omitempty"`
 	IgnoresClosures     bool     `json:"ignores_closures,omitempty"`
 	PeakBannedDistricts []string `json:"peak_banned_districts,omitempty"`
+
+	// The four fields below are the fitted-modification overlay, derived by
+	// World.effectiveClass. They are not authored in city.json: the catalogue
+	// states them per mod, and they are marked json:"-" so a hand-written
+	// document cannot set them on a class by accident.
+	//
+	// ChargeRatePct and ChargePricePct scale what charging this car delivers and
+	// bills per tick; NoGroundSurcharge waives the city's ground surcharge;
+	// MixedCold lets cold cargo share the hold.
+	ChargeRatePct     int  `json:"-"`
+	ChargePricePct    int  `json:"-"`
+	NoGroundSurcharge bool `json:"-"`
+	MixedCold         bool `json:"-"`
 }
 
 // DistrictConfig marks a named region. Hidden districts render as unexplored

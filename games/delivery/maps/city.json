@@ -746,7 +746,7 @@
     "tip_max": 0.25,
     "win_back_price": 150
   },
-  "schema_version": 16,
+  "schema_version": 22,
   "starting_money": 100,
   "tick_ms": 600,
   "ticks_per_month": 600,
@@ -1005,7 +1005,8 @@
         "decline",
         "satisfaction",
         "district_rep",
-        "route_planner"
+        "route_planner",
+        "fleet_financing"
       ]
     },
     {
@@ -1134,7 +1135,8 @@
       },
       "title": "Market Row",
       "unlocks": [
-        "express"
+        "express",
+        "vehicle_mods"
       ]
     },
     {
@@ -1521,7 +1523,8 @@
       },
       "title": "Business District",
       "unlocks": [
-        "calendar"
+        "calendar",
+        "risk"
       ]
     },
     {
@@ -1628,7 +1631,8 @@
       },
       "title": "Industrial Park",
       "unlocks": [
-        "contracts"
+        "contracts",
+        "business"
       ]
     },
     {
@@ -1861,5 +1865,133 @@
       ]
     }
   ],
-  "width": 34
+  "width": 34,
+  "vehicle_mods": {
+    "mods": {
+      "cargo_rack": {
+        "name": "Cargo rack",
+        "description": "Straps a roof cage on: half again the hold, but a heavier vehicle that pays an extra battery unit on every step and loses bike-lane access.",
+        "price": 350,
+        "removal_price": 100,
+        "resale_penalty_share": 0.1,
+        "effects": {
+          "capacity_pct": 50,
+          "step_cost_delta": 1,
+          "lane_access": false
+        }
+      },
+      "extended_battery": {
+        "name": "Extended battery",
+        "description": "A second pack buys half again the range, at a quarter of the hold and a dearer driver.",
+        "price": 400,
+        "removal_price": 120,
+        "resale_penalty_share": 0.1,
+        "effects": {
+          "max_battery_pct": 50,
+          "capacity_pct": -25,
+          "wage_pct": 10
+        }
+      },
+      "fast_charge_port": {
+        "name": "Fast-charge port",
+        "description": "Takes a charge twice as fast, but every unit costs half again as much and the pack wears out sooner.",
+        "price": 300,
+        "removal_price": 80,
+        "resale_penalty_share": 0.1,
+        "effects": {
+          "charge_rate_pct": 100,
+          "charge_price_pct": 50,
+          "aging_steps_pct": -50
+        }
+      },
+      "insulated_box": {
+        "name": "Insulated box",
+        "description": "Carries cold cargo beside ordinary orders. It takes hold space and adds a daily handling cost.",
+        "price": 450,
+        "removal_price": 100,
+        "resale_penalty_share": 0.15,
+        "effects": {
+          "capacity_pct": -25,
+          "wage_pct": 15,
+          "mixed_cold": true
+        }
+      },
+      "offroad_tyres": {
+        "name": "Off-road tyres",
+        "description": "Rough ground costs no extra battery, but the tread is barred from bike lanes and wears maintenance faster.",
+        "price": 250,
+        "removal_price": 60,
+        "classes": [
+          "scooter",
+          "van",
+          "truck"
+        ],
+        "resale_penalty_share": 0.1,
+        "effects": {
+          "no_ground_surcharge": true,
+          "lane_access": false,
+          "maintenance_pct": 25
+        }
+      }
+    }
+  },
+  "fleet_financing": {
+    "deposit_share": 20,
+    "monthly_share": 28,
+    "term_months": 3,
+    "exit_fee_share": 20
+  },
+  "gig_driver": {
+    "pay_share_pct": 15,
+    "no_show_chance_pct": 10
+  },
+  "kitchen_economics": {
+    "item_price": {
+      "meds": 70,
+      "pizza": 40,
+      "sushi": 55
+    },
+    "food_cost_pct": 35,
+    "opex_per_month": 180,
+    "window_months": 3
+  },
+  "business": {
+    "profit_multiple_pct": 1200,
+    "min_price": 50,
+    "min_price_pct": 80,
+    "max_price_pct": 150,
+    "price_penalty_per_pct": 1.5,
+    "price_bonus_cap_tiles": 4,
+    "slot_upgrade_price": 300,
+    "slot_upgrade_opex": 60
+  },
+  "market": {
+    "cycle_months": 6,
+    "amplitude_pct": 40,
+    "noise_pct": 10,
+    "listings_per_month": 1,
+    "offer_window_months": 2,
+    "spread_pct": 12,
+    "history_months": 6
+  },
+  "risk": {
+    "insurance": {
+      "premium_per_month": 140,
+      "covers_tows": true,
+      "covers_spoil": true
+    },
+    "guarantee": {
+      "bonus_pct": 30,
+      "fine_multiplier_pct": 200,
+      "satisfaction_penalty_pct": 200
+    },
+    "surge": {
+      "pay_bonus_pct": 25,
+      "cooldown_pct": 150,
+      "satisfaction_drift_pct": 10
+    },
+    "overtime": {
+      "wage_multiplier_pct": 200
+    }
+  }
 }

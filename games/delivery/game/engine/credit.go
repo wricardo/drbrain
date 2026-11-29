@@ -75,6 +75,10 @@ func (w *World) checkBankruptcy() {
 		w.emit(EventBankruptcyWarning, nil, fmt.Sprintf("projected monthly expenses exceed the $%d credit line", w.CreditLimit()))
 	}
 	if w.Ledger.Money < -w.CreditLimit() {
+		// Kitchens are sold before the run ends, not written off: the frozen
+		// score must count what they could actually be turned into, and a
+		// finished run cannot sell anything afterwards.
+		w.LiquidateBusinesses(EndBankrupt)
 		w.EndRun(EndBankrupt)
 	}
 }

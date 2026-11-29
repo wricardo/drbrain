@@ -58,6 +58,10 @@
 			<p>Small vehicles are cheap to run and nimble; large ones carry bulk orders and batches but cost more per tile and per day, and may be barred from some terrain or districts. A mixed fleet covers more orders; a uniform one is simpler to run.</p>
 		</div>
 		<div class="card">
+			<h3>Which stat to trade</h3>
+			<p>Once a city sells modifications, each vehicle can be reshaped: more hold costs battery per step and bike lanes, more range costs hold and wage, faster charging costs money per unit and wear. The trade is the decision, and the right one depends on the work that vehicle actually does. A vehicle that never leaves the bike lanes should not take the tyres that bar them, and a vehicle that always loads to capacity should not trade hold for range. Fitting is a sunk cost: it lowers what a sale banks and removal does not refund the price.</p>
+		</div>
+		<div class="card">
 			<h3>Where and when to charge</h3>
 			<p>Depots are usually the cheapest and fastest energy but may be far from the work; chargers are closer but slower and dearer. Charging during quiet hours keeps vehicles free for peaks. A vehicle that runs dry costs a tow and the orders it was holding.</p>
 		</div>
@@ -84,6 +88,18 @@
 		<div class="card">
 			<h3>How to meet trouble</h3>
 			<p>Disruptions are announced before they start. Repositioning, charging up before an outage and steering clear of a strike's kitchen turn a disruption into an inconvenience instead of a cascade of expiries.</p>
+		</div>
+		<div class="card">
+			<h3>Which kitchens to buy</h3>
+			<p>A kitchen is worth a multiple of what it earns, and owning one makes its monthly result yours: profit paid in, losses charged like rent. Buying when trailing profit is high means paying for the past; buying a cheap kitchen that is losing money means funding its losses until it turns. The menu price is your lever, and it cuts both ways: raising it earns more per box but sends customers to cheaper kitchens, so a rival nearby is what makes a price rise a decision rather than free margin.</p>
+		</div>
+		<div class="card">
+			<h3>When to buy a kitchen</h3>
+			<p>Prices cycle per sector, and the market pays less than it charges: a kitchen bought and sold in one month loses the spread. The market shows recent history, not the rule, so the question is whether this sector is below or above its usual multiple right now. Buying cheap and holding through the cycle is the play; chasing a sector at its peak is how a profitable kitchen becomes a bad deal.</p>
+		</div>
+		<div class="card">
+			<h3>What to insure against</h3>
+			<p>Insurance is a monthly premium against tow fees and fines, and a guarantee trades a bigger reward for a bigger penalty on one order. Both are bets: cover pays for itself only if the bad outcome actually happens, and a guarantee only if you can honour it. Take cover before an announced disruption, and promise deliveries on routes you have already planned.</p>
 		</div>
 		<div class="card">
 			<h3>When to stop</h3>

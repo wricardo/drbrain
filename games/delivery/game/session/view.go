@@ -84,12 +84,30 @@ func (s *Session) BuildQuote(pos engine.Position, kind engine.BuildKind) engine.
 	return s.world.BuildPreview(pos, kind)
 }
 
+// KitchenEconomics reports one kitchen's derived trading history. It takes the
+// write lock for the same reason the other read helpers do: it walks the world,
+// and a tick must not be mutating the order list under it.
+func (s *Session) KitchenEconomics(kitchenID string) (engine.KitchenEconomics, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.world.KitchenEconomicsFor(kitchenID)
+}
+
 // AssignQuote prices an assignment without publishing or persisting a command.
 // It takes the write lock because route reads fill the world's route cache.
 func (s *Session) AssignQuote(orderID, carID string) (engine.AssignQuote, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.world.AssignQuote(orderID, carID)
+}
+
+// ModQuote prices fitting a modification on a car, read-only. It takes the
+// write lock for the same reason AssignQuote does: pricing a route fills the
+// world's route cache.
+func (s *Session) ModQuote(carID, mod string) (engine.VehicleModPreview, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.world.ModQuote(carID, mod)
 }
 
 // Summary
@@ -171,6 +189,23 @@ type Snapshot struct {
 	// LicenseOffers prices every automation licence this city sells, whether
 	// owned or not, in purchase order. Empty when the city prices none.
 	LicenseOffers []LicenseOfferView `json:"license_offers"`
+	// VehicleModOffers prices every fitted-car modification this city sells.
+	// Empty until the vehicle_mods mechanic is unlocked.
+	VehicleModOffers []engine.VehicleModInfo `json:"vehicle_mod_offers"`
+	// LeaseOffers prices leasing each class. Empty until the mechanic unlocks.
+	LeaseOffers []engine.LeaseOffer `json:"lease_offers"`
+	// GigTerms is the gig-driver contract, or nil when the city offers none.
+	GigTerms *engine.GigTerms `json:"gig_terms"`
+	// Kitchens is every revealed kitchen's trading history, ordered by id.
+	Kitchens []engine.KitchenEconomics `json:"kitchens"`
+	// Businesses is every revealed kitchen as a business, ordered by id.
+	Businesses []engine.BusinessOffer `json:"businesses"`
+	// MarketListings is this month's open listings, soonest to lapse first.
+	MarketListings []engine.MarketListing `json:"market_listings"`
+	// MarketHistory is each sector's recent multiples.
+	MarketHistory []engine.SectorHistory `json:"market_history"`
+	// Risk is the lever catalogue and live state, or nil when the city sells none.
+	Risk *engine.RiskStatus `json:"risk"`
 
 	City CityView `json:"city"`
 	// Customers includes all revealed relationships, not just active map markers.
@@ -351,6 +386,32 @@ type CarView struct {
 	// zero on an uncharged car and after the session settles, so a client can
 	// show the running cost without inventing a per-tick estimate.
 	ChargeDue int `json:"charge_due,omitempty"`
+
+	// Mods are the fitted modification ids, in fitted order. The stats above
+	// (capacity, maxBattery, stepCost) already include their effect; the ids are
+	// what a client lists and offers to remove.
+	Mods []string `json:"mods,omitempty"`
+
+	// Lease is the live lease terms, or nil for an owned or free car.
+	Lease *LeaseView `json:"lease,omitempty"`
+	// Gig is true while the car is on a gig driver: no wage, a share of each
+	// delivery, and a chance the driver does not turn up on a given day.
+	Gig bool `json:"gig"`
+	// GigNoShow is true when this car's gig driver is absent on the current
+	// day, so a client can show why the car will not move.
+	GigNoShow bool `json:"gig_no_show"`
+	// Overtime is true while the car is being paid overtime for today.
+	Overtime bool `json:"overtime"`
+}
+
+// LeaseView is one car's live lease. Terms were fixed at signing, so a later
+// city edit does not rewrite a running commitment.
+type LeaseView struct {
+	StartTick  int64 `json:"start_tick"`
+	Monthly    int   `json:"monthly"`
+	TermMonths int   `json:"term_months"`
+	EndTick    int64 `json:"end_tick"`
+	ExitFee    int   `json:"exit_fee"`
 }
 
 // PositionView is an unnamed route destination.
@@ -382,6 +443,8 @@ type OrderView struct {
 	Item     string `json:"item"`
 	ItemName string `json:"item_name"`
 	Quantity int    `json:"quantity"`
+	// Guaranteed marks an order promised under the guarantee lever.
+	Guaranteed bool `json:"guaranteed,omitempty"`
 	// KitchenID names the pickup site; like CustomerID the site itself is one
 	// shared entry in City.Kitchens.
 	KitchenID string `json:"kitchen_id"`
@@ -548,6 +611,17 @@ func BuildCarView(c *engine.Car, w *engine.World) CarView {
 		StepCost:      c.Class.StepCost,
 		Stops:         make([]PositionView, len(c.Stops)),
 		AutoRun:       c.AutoRun,
+		Mods:          nonNilStrings(c.Mods),
+		Gig:           c.Gig,
+		GigNoShow:     w.GigNoShow(c),
+		Overtime:      w.CarOnOvertime(c),
+	}
+	if c.Lease != nil {
+		out.Lease = &LeaseView{
+			StartTick: c.Lease.StartTick, Monthly: c.Lease.Monthly,
+			TermMonths: c.Lease.TermMonths, EndTick: c.Lease.EndTick,
+			ExitFee: c.Lease.ExitFee,
+		}
 	}
 	for i, p := range c.Stops {
 		out.Stops[i] = PositionView{X: p.X, Y: p.Y}
@@ -606,6 +680,13 @@ func BuildSnapshot(w *engine.World) Snapshot {
 		Events:     []EventView{},
 		// Empty when the city prices no automation.
 		LicenseOffers: []LicenseOfferView{},
+		// Non-nil so a client can iterate before the mechanic unlocks.
+		VehicleModOffers: []engine.VehicleModInfo{},
+		LeaseOffers:      []engine.LeaseOffer{},
+		Kitchens:         []engine.KitchenEconomics{},
+		Businesses:       []engine.BusinessOffer{},
+		MarketListings:   []engine.MarketListing{},
+		MarketHistory:    []engine.SectorHistory{},
 		City: CityView{
 			Name:      city.Name,
 			Width:     city.Width,
@@ -639,6 +720,16 @@ func BuildSnapshot(w *engine.World) Snapshot {
 		}
 		snap.LicenseOffers = append(snap.LicenseOffers, view)
 	}
+	for _, mod := range w.VehicleModCatalog() {
+		snap.VehicleModOffers = append(snap.VehicleModOffers, mod)
+	}
+	snap.LeaseOffers = w.LeaseOffers()
+	snap.GigTerms = w.GigTermsQuote()
+	snap.Kitchens = w.KitchenEconomicsAll()
+	snap.Businesses = w.BusinessOffers()
+	snap.MarketListings = w.MarketListings()
+	snap.MarketHistory = w.MarketHistory()
+	snap.Risk = w.Risk()
 	for _, d := range w.Districts() {
 		snap.Districts = append(snap.Districts, DistrictView{
 			Name: d.Name, Rate: d.Rate, Outcomes: d.Outcomes,
@@ -731,6 +822,7 @@ func BuildSnapshot(w *engine.World) Snapshot {
 			Reward:        o.Reward,
 			Paid:          o.Paid,
 			Late:          o.Late,
+			Guaranteed:    o.Guaranteed,
 		})
 	}
 	snap.Batches = w.Batches()

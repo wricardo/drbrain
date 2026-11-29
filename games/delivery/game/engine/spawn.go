@@ -283,6 +283,8 @@ func (w *World) advanceCooldown(cu Customer, item string) {
 		interval = 40
 	}
 	scale := w.cooldownScale() * w.customerFrequency(cu.ID) / (w.DemandMultiplier() * w.festivalDemandMult(cu.Pos))
+	// A surged district raises fewer orders: that is the cost of its bonus.
+	scale *= w.surgeCooldownScale(cu.ID)
 	interval = int(float64(interval)*scale + 0.5)
 	if interval < 1 {
 		interval = 1
@@ -340,24 +342,30 @@ func (w *World) customerIsServable(cu Customer) bool {
 	return false
 }
 
-// nearestKitchenFor finds the kitchen serving item whose walking distance to
-// dest is smallest. Ties break by kitchen id so the choice is reproducible.
+// nearestKitchenFor finds the kitchen serving item that a customer would choose:
+// the one with the lowest routing cost, which is the route plus the kitchen's
+// price penalty.
+//
+// With no ownership and no menu pricing every penalty is zero, so this is
+// exactly the shortest-route rule it was before — the owned-pricing test pins
+// that so a city without businesses cannot drift. Ties break by kitchen id so
+// the choice stays reproducible.
 func (w *World) nearestKitchenFor(dest Position, item string) (Kitchen, bool) {
 	var best Kitchen
-	bestDist := -1
+	bestCost := -1
 	for _, k := range w.City.Kitchens {
 		if !k.Serves(item) || !w.City.Walkable(k.Pos) || w.KitchenOnStrike(k.ID) {
 			continue
 		}
-		d := w.routeDistance(k.Pos, dest)
-		if d < 0 {
+		cost, ok := w.kitchenRoutingCost(k, dest)
+		if !ok {
 			continue
 		}
-		if bestDist < 0 || d < bestDist || (d == bestDist && k.ID < best.ID) {
-			best, bestDist = k, d
+		if bestCost < 0 || cost < bestCost || (cost == bestCost && k.ID < best.ID) {
+			best, bestCost = k, cost
 		}
 	}
-	return best, bestDist >= 0
+	return best, bestCost >= 0
 }
 
 // estimateTicks is how long a competent driver needs, used to derive a

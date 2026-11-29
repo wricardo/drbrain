@@ -27,8 +27,10 @@ type EconomyStatus struct {
 	WagePerDay          int
 	MaintenancePerDay   int
 	RentPerMonth        int
-	AutomationPerDay    int
-	DaysPerMonth        int
+	// LeasePerMonth is the fleet's committed lease bill, already signed for.
+	LeasePerMonth    int
+	AutomationPerDay int
+	DaysPerMonth     int
 }
 
 func (w *World) economyEnabled() bool {
@@ -48,7 +50,14 @@ func (w *World) billingDayTicks() int64 {
 func (w *World) carDailyCosts(car *Car, forecast bool) (wage, maintenance int) {
 	parked := w.Parked(car)
 	moved := car.StepsTaken > car.LastDayOdometer || (forecast && !parked)
-	return w.classDailyCosts(&car.Class, parked, car.StepsTaken, moved)
+	wage, maintenance = w.classDailyCosts(&car.Class, parked, car.StepsTaken, moved)
+	// A gig driver is not on the payroll: they take a share of each delivery
+	// instead, so the wage is zero whether the car moved or not. That is the
+	// whole trade — no fixed cost, a variable one.
+	if car.Gig {
+		wage = 0
+	}
+	return wage, maintenance
 }
 
 func (w *World) classDailyCosts(class *CarClassConfig, parked bool, steps int, moved bool) (wage, maintenance int) {
@@ -72,16 +81,26 @@ func (w *World) monthlyRent() int {
 
 // CarSaleValue prices actual paid capital. Without the economy mechanic there
 // is no aging: the ordinary 70-percent resale rule remains in effect.
+//
+// Fitted modifications lower the value: each mod's resale_penalty_share is a cut
+// to the sale, which is what stops a player fitting a mod for one job and
+// selling the car at no cost. Removing the mod removes the penalty.
 func (w *World) CarSaleValue(car *Car) int {
 	if car.PurchasePrice <= 0 {
 		return 0
 	}
+	value := 0
 	if !w.economyEnabled() {
-		return car.PurchasePrice * 70 / 100
+		value = car.PurchasePrice * 70 / 100
+	} else {
+		cfg := w.economyCfg
+		wear := max(cfg.ResaleFloor, 1-float64(car.StepsTaken)/(float64(car.Class.AgingSteps)*cfg.ResaleLifeFactor))
+		value = int(float64(car.PurchasePrice) * cfg.ResaleShare * wear)
 	}
-	cfg := w.economyCfg
-	wear := max(cfg.ResaleFloor, 1-float64(car.StepsTaken)/(float64(car.Class.AgingSteps)*cfg.ResaleLifeFactor))
-	return int(float64(car.PurchasePrice) * cfg.ResaleShare * wear)
+	if penalty := w.modResalePenalty(car); penalty > 0 {
+		value -= int(math.Round(float64(car.PurchasePrice) * penalty * 0.7))
+	}
+	return max(0, value)
 }
 
 // Economy reports nil until configured and unlocked. Quotes assume cars away
@@ -103,7 +122,8 @@ func (w *World) Economy() *EconomyStatus {
 	view.RentPerMonth = w.monthlyRent()
 	view.DaysPerMonth = int(w.ticksPerMonth / day)
 	view.DailyCostEstimate = view.WagePerDay + view.MaintenancePerDay + view.AutomationPerDay
-	view.MonthlyCostEstimate = view.DailyCostEstimate*view.DaysPerMonth + view.RentPerMonth + w.InterestDueEstimate()
+	view.LeasePerMonth = w.LeaseMonthly()
+	view.MonthlyCostEstimate = view.DailyCostEstimate*view.DaysPerMonth + view.RentPerMonth + view.LeasePerMonth + w.InterestDueEstimate()
 	if view.MonthlyCostEstimate > 0 {
 		view.RunwayMonths = float64(max(0, w.Ledger.Money)) / float64(view.MonthlyCostEstimate)
 	}
@@ -126,6 +146,9 @@ func (w *World) billEconomy() {
 		if economy {
 			for _, car := range w.Cars {
 				wage, maintenance := w.carDailyCosts(car, false)
+				// Overtime multiplies the day's wage, which is the price of
+				// putting a parked car back to work.
+				wage = w.overtimeWage(car, wage)
 				total -= w.recordCash(CashWage, -wage, car, "", "daily wages")
 				total -= w.recordCash(CashMaintenance, -maintenance, car, "", "daily maintenance")
 				car.LastDayOdometer = car.StepsTaken
@@ -135,6 +158,11 @@ func (w *World) billEconomy() {
 	}
 	if economy && w.Tick%w.ticksPerMonth == 0 {
 		total -= w.recordCash(CashRent, -w.monthlyRent(), nil, "", "monthly property rent")
+		total -= w.billLeases()
+		total -= w.billInsurance()
+		// Owned kitchens settle their own month. A kitchen with no economics
+		// contributes nothing, so a city that does not price them is unaffected.
+		total -= w.billBusinesses()
 	}
 	if total > 0 {
 		w.emit(EventOperatingBill, nil, fmt.Sprintf("operating bill $%d; balance $%d", total, w.Ledger.Money))

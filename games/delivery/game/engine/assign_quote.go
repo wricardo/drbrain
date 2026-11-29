@@ -41,7 +41,7 @@ func (w *World) AssignQuote(orderID, carID string) (AssignQuote, error) {
 	if err != nil {
 		return AssignQuote{}, err
 	}
-	q := AssignQuote{Valid: true, Pay: w.adjustPay(o, o.Reward), EnergyUnitPrice: w.energyUnitPrice()}
+	q := AssignQuote{Valid: true, Pay: w.adjustPay(o, o.Reward), EnergyUnitPrice: w.carEnergyUnitPrice(car)}
 	q.DeadlineTick, _ = w.AssignmentDeadline(o, car.Pos)
 	refuse := func(err error) {
 		if q.Valid {
@@ -81,12 +81,26 @@ func (w *World) AssignQuote(orderID, carID string) (AssignQuote, error) {
 // depot or charger that is charging right now (an outage does not count as
 // free). Zero when charging is free somewhere or nowhere sells it.
 func (w *World) energyUnitPrice() float64 {
+	return w.cheapestUnitPrice(nil)
+}
+
+// carEnergyUnitPrice prices the same top-up for a specific car, so a
+// fast-charge port's dearer unit price shows up in that car's assignment quote.
+func (w *World) carEnergyUnitPrice(car *Car) float64 {
+	return w.cheapestUnitPrice(car)
+}
+
+func (w *World) cheapestUnitPrice(car *Car) float64 {
 	best, found := 0.0, false
 	consider := func(p Position) {
 		if w.City.IsHidden(p) || w.chargeRate(p) <= 0 {
 			return
 		}
-		if price := w.unitPrice(p); !found || price < best {
+		price := w.unitPrice(p)
+		if car != nil {
+			price = w.carUnitPrice(car, p)
+		}
+		if !found || price < best {
 			best, found = price, true
 		}
 	}

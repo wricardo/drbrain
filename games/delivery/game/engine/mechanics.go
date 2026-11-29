@@ -32,6 +32,22 @@ const (
 	MechInfrastructure Mechanic = "infrastructure"
 	MechContracts      Mechanic = "contracts"
 	MechDisruptions    Mechanic = "disruptions"
+	// MechVehicleMods gates per-car modifications purchased from the city's
+	// vehicle_mods catalogue.
+	MechVehicleMods Mechanic = "vehicle_mods"
+	// MechFleetFinancing gates leasing a vehicle and hiring a gig driver. One
+	// mechanic for both: they are the same decision seen from two sides, buy vs
+	// rent and salary vs share, and a city that offers one almost always offers
+	// the other.
+	MechFleetFinancing Mechanic = "fleet_financing"
+	// MechBusiness gates kitchen economics and, later, owning and pricing a
+	// kitchen. It is one mechanic because a P&L nobody can trade on is just a
+	// readout: the decision arrives with the ownership it enables.
+	MechBusiness Mechanic = "business"
+	// MechRisk gates the risk levers: insurance, guaranteed delivery, district
+	// surge pricing and rush-hour overtime. One gate for four levers because they
+	// are the same decision — buy certainty, sell upside — at different scales.
+	MechRisk Mechanic = "risk"
 )
 
 // knownMechanics is the registry the tier validator checks `unlocks` against.
@@ -58,6 +74,10 @@ var knownMechanics = map[Mechanic]bool{
 	MechInfrastructure:   true,
 	MechContracts:        true,
 	MechDisruptions:      true,
+	MechVehicleMods:      true,
+	MechFleetFinancing:   true,
+	MechBusiness:         true,
+	MechRisk:             true,
 }
 
 // ErrLocked is returned when a mechanic has not been unlocked by a tier yet.

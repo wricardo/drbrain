@@ -54,6 +54,23 @@ type Snapshot struct {
 	Licenses            []License
 	// TMPGEN
 	LicenseOffers []*LicenseOffer
+	// VehicleModOffers prices every modification this city sells, in id order,
+	// for the current pressure. Empty until the mechanic is unlocked.
+	VehicleModOffers []*VehicleModOffer
+	// LeaseOffers prices leasing each class; empty until the mechanic unlocks.
+	LeaseOffers []*LeaseOffer
+	// GigTerms is the gig-driver contract, or nil when none is offered.
+	GigTerms *GigTerms
+	// Kitchens is every revealed kitchen's trading history.
+	Kitchens []*KitchenEconomics
+	// Businesses is every revealed kitchen as a business.
+	Businesses []*BusinessOffer
+	// MarketListings is this month's open listings.
+	MarketListings []*MarketListing
+	// MarketHistory is each sector's recent multiples.
+	MarketHistory []*SectorHistory
+	// Risk is the lever catalogue and live state, or nil.
+	Risk *RiskView
 
 	City *CityView
 	// Customers includes every revealed relationship, even idle or churned.

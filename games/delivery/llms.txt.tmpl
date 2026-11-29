@@ -109,11 +109,11 @@ adds one decision, not just bigger numbers:
 | 0 | economy, credit | drive a route; money matters from tick 0 |
 | 1 | charging purchase | charge now vs one more job |
 | 2 | decline, satisfaction, district reputation, route planner | which orders to give up |
-| 3 | express | fast money vs a reliable queue |
+| 3 | express, vehicle mods | fast money vs a reliable queue; which stat to trade |
 | 4 | kitchen prep | wait at the kitchen vs do another drop |
 | 5 | bulk, vehicle access | fleet composition (van, truck, bike lanes) |
-| 6 | calendar | rush hours: positioning, charge before the peak |
-| 7 | contracts | bet on your own capacity |
+| 6 | calendar, risk | rush hours: positioning, charge before the peak; buy cover or sell upside |
+| 7 | contracts, kitchen economics, business ownership | bet on your own capacity; buy the kitchens that pay |
 | 8 | infrastructure, transfer | network design (hub and spoke) |
 | 9 | disruptions | hedge against announced storms/outages |
 | 10 | cold chain, scheduled, batch, VIP, procedural | specialised fleets |
@@ -204,6 +204,71 @@ A too-expensive purchase fails CONFLICT and names the price.
   The last vehicle cannot be sold, and a car carrying cargo or holding an order
   assignment is refused too: deliver or unassign first. Any open charging bill is settled from the proceeds before
   the refund is banked.
+- `fitMod` / `removeMod` change one car's class once `vehicle_mods` unlocks
+  (`session.vehicleModOffers` lists the catalogue with `price`, `removalPrice`
+  and both sides of the trade in `effects`). Every modification has a drawback:
+  a cargo rack adds hold but costs battery per step and bike lanes, an extended
+  battery adds range but eats hold and wage, a fast-charge port doubles the rate
+  but raises the unit price and wear, an insulated box lets cold cargo share the
+  hold at a hold and wage cost, and off-road tyres waive the ground surcharge at
+  a bike-lane and maintenance cost. The car must be parked at a depot with an
+  empty hold. Removal charges `removalPrice` and never refunds the purchase, and
+  a fitted mod lowers `cars[].resaleValue`, so fitting is a commitment. Quote
+  first with `delivery { modQuote(id, carId, mod) { price valid reason effects
+  resaleAfter capacity maxBattery stepCost } }`; `valid: false` carries the
+  refusal. Exclusions are mutual: a mod listing another in `excludes` cannot be
+  fitted beside it.
+- `leaseCar` / `endLease` trade buying a vehicle for renting it: a deposit now
+  and a payment every accounting month for a fixed term, with nothing to sell.
+  `session.leaseOffers` prices each class (`deposit monthly termMonths exitFee`).
+  A leased car has `resaleValue` 0 and `sellCar` refuses it; `endLease` hands it
+  back, charging `exitFee` before the term ends and nothing after. No deposit is
+  refunded. Lease when the cash to buy is better spent on capacity now; buy when
+  the vehicle is worth reselling later.
+- `setGigDriver` puts one car on a driver who takes `gigTerms.paySharePct` of each
+  delivery instead of a wage and costs nothing while parked. The risk is
+  `gigTerms.noShowChancePct`: on those days `cars[].gigNoShow` is true and every
+  queued step is refused with `lastReject: NO_DRIVER` until the next day, so do
+  not give a tight deadline to a gig car. Keep salaried cars for the work that
+  must happen every day.
+- `session.kitchens` gives each revealed kitchen a P&L once `business` unlocks:
+  `revenue` (booked at pickup), `foodCost`, `waste` (food bought for orders that
+  never left the kitchen), `opex`, and `profit` per accounting month, plus
+  `trailingProfit` over the city's window. Deliver promptly: an order that expires
+  before you collect it is waste on that kitchen's books, while one picked up is
+  a sale even if it spoils later. `kitchenEconomics(id, kitchenId)` reads one.
+  These are the kitchen's books, not your cash; phase 5 lets you buy the kitchen.
+- Risk levers (`session.risk`) each trade a cost for certainty. `setInsurance`
+  bills a monthly premium that pays back covered tow fees and fines: worth it
+  before an announced storm or outage. `setOrderGuarantee` pays more on time and
+  charges a doubled fine and satisfaction loss if the order slips, so promise
+  only work you are confident of. `setSurge` pays more per order out of a
+  district but raises its customer cooldowns and costs relationship, so surge a
+  district you can serve, not one you cannot. `activateOvertime` wakes a
+  depot-parked car during a peak at multiplied wage: refused outside a rush hour.
+  Every lever has a real downside; none is a free upgrade.
+- The market moves. `session.marketHistory` gives each sector's recent valuation
+  multiples (a kitchen's sector is its first menu item); read the trend to judge
+  whether a sector is dear or cheap now. `session.marketListings` is what is
+  actually for sale: `offerUntilTick` is exclusive, and `buyBusiness` refuses a
+  kitchen that is not listed (`CONFLICT`). `bid` is always below `ask` by the
+  spread, so buying and selling in the same month loses money: buy when a sector
+  is cheap, hold while its monthly profit is positive, sell when it is dear.
+- `buyBusiness` / `sellBusiness` buy and sell a kitchen. `session.businesses`
+  gives each one's `ask`, `bid`, `trailingProfit` and, when owned,
+  `costBasis` and `unrealisedGain`. Buy when the trailing profit times the city
+  multiple beats the floor and you can carry its monthly cost; sell when the bid
+  is above what you put in. An owned kitchen's profit or **loss** posts to your
+  account every month, so a loss-making kitchen can bankrupt a standard run.
+- `buyKitchenSlots` buys one extra preparation slot for an owned kitchen: a
+  one-off price that raises the cost basis, plus a monthly running cost, so
+  capacity is a commitment rather than a purchase.
+- `setMenuPrice` sets an owned kitchen's price as a percentage of the city base
+  inside the city band (80-150% shipped). **Both sides matter:** a higher price
+  earns more per box but adds a routing penalty, so customers pick cheaper
+  kitchens further away; a lower price wins those customers at less per box. Do
+  not raise prices on your only kitchen at a customer with no rival nearby - that
+  is free margin; do raise them where a rival undercuts you anyway.
 - `waitUntil` blocks until the running clock reaches a target and returns that
   snapshot. Pass exactly one of `tick` (an absolute future tick) or `ticks` (a
   count from the tick when the call starts, at most 1000). One call may wait at

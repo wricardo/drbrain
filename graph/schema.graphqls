@@ -231,6 +231,417 @@ type Delivery_LicenseOffer {
 	requires: Delivery_License
 }
 """
+One purchasable vehicle modification, priced for the current pressure. Every
+modification trades one stat for another; `effects` lists both sides so a client
+can show the drawback beside the benefit.
+"""
+type Delivery_VehicleModOffer {
+	"""
+	Modification id, used by deliveryFitMod, deliveryRemoveMod and modQuote.
+	"""
+	mod: String!
+	"""
+	Display name.
+	"""
+	name: String!
+	"""
+	What the modification does, in one sentence.
+	"""
+	description: String!
+	"""
+	Dollars fitting it charges right now, pressure multiplier included.
+	"""
+	price: Int!
+	"""
+	Dollars removing it charges right now. Removing never refunds the price.
+	"""
+	removalPrice: Int!
+	"""
+	Vehicle classes it fits; empty means every class.
+	"""
+	classes: [String!]!
+	"""
+	Modifications it cannot be fitted with. Exclusions are mutual: fitting
+	either one blocks the other.
+	"""
+	excludes: [String!]!
+	"""
+	Every stat change, benefit and drawback alike, e.g. "+50% battery capacity"
+	and "-25% hold size".
+	"""
+	effects: [String!]!
+}
+"""
+A read-only quote for fitting one modification to one car.
+"""
+type Delivery_ModQuote {
+	"""
+	Modification id the quote is for.
+	"""
+	mod: String!
+	"""
+	Dollars fitting it would charge now.
+	"""
+	price: Int!
+	"""
+	True when deliveryFitMod would succeed. False carries the exact refusal in
+	`reason`.
+	"""
+	valid: Boolean!
+	"""
+	Why the fit would be refused; empty when `valid` is true.
+	"""
+	reason: String!
+	"""
+	Every stat change the fit would apply, benefit and drawback alike.
+	"""
+	effects: [String!]!
+	"""
+	Cash a sale would bank with this modification fitted, so the resale cost is
+	visible before paying for the fit.
+	"""
+	resaleAfter: Int!
+	"""
+	Hold size in boxes after the fit.
+	"""
+	capacity: Int!
+	"""
+	Charge capacity after the fit.
+	"""
+	maxBattery: Int!
+	"""
+	Battery spent per road step after the fit.
+	"""
+	stepCost: Int!
+}
+"""
+One class priced as a lease. Leasing trades a large payment today for a bill
+every month and nothing to sell.
+"""
+type Delivery_LeaseOffer {
+	"""
+	Class name accepted by deliveryLeaseCar.
+	"""
+	className: String!
+	"""
+	Cash charged now to start the lease.
+	"""
+	deposit: Int!
+	"""
+	Cash billed every accounting month while the lease runs.
+	"""
+	monthly: Int!
+	"""
+	Accounting months the lease is agreed for.
+	"""
+	termMonths: Int!
+	"""
+	Cash charged to end the lease before its term; zero after.
+	"""
+	exitFee: Int!
+	"""
+	True when deliveryLeaseCar would accept this class right now.
+	"""
+	unlocked: Boolean!
+	"""
+	True when the current balance covers the deposit.
+	"""
+	affordable: Boolean!
+}
+"""
+The live lease on one car. Terms were fixed at signing, so a later city edit
+does not rewrite a running commitment.
+"""
+type Delivery_LeaseView {
+	"""
+	Tick the lease started.
+	"""
+	startTick: Int!
+	"""
+	Cash billed every accounting month.
+	"""
+	monthly: Int!
+	"""
+	Accounting months the lease is agreed for.
+	"""
+	termMonths: Int!
+	"""
+	Tick the term completes; ending it before then costs exitFee.
+	"""
+	endTick: Int!
+	"""
+	Cash charged to end it before endTick.
+	"""
+	exitFee: Int!
+}
+"""
+The gig-driver contract this city offers. A gig driver takes no wage, is paid a
+share of each delivery, and may not turn up on a given day.
+"""
+type Delivery_GigTerms {
+	"""
+	Share of each completed delivery's pay the driver keeps, as a percentage.
+	"""
+	paySharePct: Int!
+	"""
+	Chance in any given accounting day that the driver does not turn up, as a
+	percentage. The roll is derived from the session seed and the day, so it
+	replays exactly.
+	"""
+	noShowChancePct: Int!
+}
+"""
+One kitchen's trading in one accounting month. Revenue is recognised at pickup;
+an order that never left the kitchen books its food as waste instead.
+"""
+type Delivery_KitchenMonth {
+	"""
+	Zero-based accounting month.
+	"""
+	index: Int!
+	"""
+	Boxes sold times the item price, at pickup.
+	"""
+	revenue: Int!
+	"""
+	Ingredients for what was sold.
+	"""
+	foodCost: Int!
+	"""
+	Ingredients bought for orders that never left the kitchen.
+	"""
+	waste: Int!
+	"""
+	The kitchen's monthly running cost.
+	"""
+	opex: Int!
+	"""
+	Boxes sold this month.
+	"""
+	orders: Int!
+	"""
+	revenue - foodCost - waste - opex.
+	"""
+	profit: Int!
+}
+"""
+One kitchen's trading history and current standing. Every figure is derived from
+the session's orders, so it survives a reload without being saved.
+"""
+type Delivery_KitchenEconomics {
+	"""
+	Kitchen id, matching city.kitchens.
+	"""
+	kitchenId: ID!
+	"""
+	Trading history, oldest first with no gaps: a quiet month is a zero row.
+	"""
+	months: [Delivery_KitchenMonth!]!
+	"""
+	Mean monthly profit over the configured window, the figure a valuation will
+	be based on. Can be negative.
+	"""
+	trailingProfit: Int!
+}
+"""
+One kitchen as a business: what it is worth, what it would cost, and how its
+owner is running it. Every kitchen with a valuation appears here; `owned`
+separates the ones the player already has.
+"""
+type Delivery_BusinessOffer {
+	"""
+	Kitchen id, matching city.kitchens.
+	"""
+	kitchenId: ID!
+	"""
+	True for a kitchen the player already owns.
+	"""
+	owned: Boolean!
+	"""
+	Dollars buying it costs now: the trailing-profit multiple, floored.
+	"""
+	ask: Int!
+	"""
+	Dollars selling it banks now. Equal to `ask` for an unowned kitchen.
+	"""
+	bid: Int!
+	"""
+	Mean monthly profit over the city's window, which the price is derived from.
+	Can be negative.
+	"""
+	trailingProfit: Int!
+	"""
+	Profit of the newest accounting month.
+	"""
+	monthProfit: Int!
+	"""
+	The owner's menu price as a percentage of the city's base price; 100 when
+	unowned.
+	"""
+	priceMultiplierPct: Int!
+	"""
+	Preparation capacity bought beyond the authored slots.
+	"""
+	extraSlots: Int!
+	"""
+	Everything put into the kitchen, purchase and capacity; 0 when unowned.
+	"""
+	costBasis: Int!
+	"""
+	`bid` against `costBasis`: the gain or loss selling now would realise.
+	"""
+	unrealisedGain: Int!
+	"""
+	Market sector this kitchen is priced with: its first menu item, or "core".
+	"""
+	sector: String!
+	"""
+	True while a market listing is open for this kitchen.
+	"""
+	listed: Boolean!
+	"""
+	Tick that listing lapses on, exclusive; 0 when not listed.
+	"""
+	offerUntilTick: Int!
+}
+"""
+One kitchen offered for sale by the market, with the exclusive tick its offer
+lapses on.
+"""
+type Delivery_MarketListing {
+	"""
+	Kitchen id.
+	"""
+	kitchenId: ID!
+	"""
+	Market sector this kitchen is priced with: its first menu item.
+	"""
+	sector: String!
+	"""
+	Dollars buying it costs now.
+	"""
+	ask: Int!
+	"""
+	Tick the offer lapses on, exclusive: it cannot be accepted at this tick.
+	"""
+	offerUntilTick: Int!
+}
+"""
+One sector's recent valuation multiples, oldest first. The formula is not
+published: read the history to place the cycle.
+"""
+type Delivery_SectorHistory {
+	"""
+	Sector name (a menu item id).
+	"""
+	sector: String!
+	"""
+	Index of the accounting month the first multiple belongs to.
+	"""
+	firstMonth: Int!
+	"""
+	The multiples as fractions of the base; 1.0 is the base valuation.
+	"""
+	months: [Float!]!
+}
+"""
+The risk levers this city sells. Each block is optional; a null one means the
+city does not offer that lever.
+"""
+type Delivery_RiskView {
+	"""
+	The monthly insurance policy, or null when the city sells none.
+	"""
+	insurance: Delivery_InsuranceOffer
+	"""
+	The per-order guarantee, or null when the city sells none.
+	"""
+	guarantee: Delivery_GuaranteeOffer
+	"""
+	Per-district surge pricing, or null when the city sells none.
+	"""
+	surge: Delivery_SurgeOffer
+	"""
+	Peak-hour overtime, or null when the city sells none.
+	"""
+	overtime: Delivery_OvertimeOffer
+	"""
+	True while the policy is active.
+	"""
+	insured: Boolean!
+	"""
+	Dollars this month's premium costs; zero without a policy.
+	"""
+	insurancePremium: Int!
+	"""
+	Districts currently under surge pricing, sorted.
+	"""
+	surgedDistricts: [String!]!
+}
+"""
+The insurance policy: a monthly premium against tow fees and spoil fines.
+"""
+type Delivery_InsuranceOffer {
+	"""
+	Dollars billed each accounting month while active.
+	"""
+	premiumPerMonth: Int!
+	"""
+	True when the policy pays tow fees back.
+	"""
+	coversTows: Boolean!
+	"""
+	True when the policy pays spoil and expiry fines back.
+	"""
+	coversSpoil: Boolean!
+}
+"""
+The per-order guarantee: more pay on time, a bigger fine and relationship loss
+if it slips.
+"""
+type Delivery_GuaranteeOffer {
+	"""
+	Extra share of pay on an on-time delivery, as a percentage.
+	"""
+	bonusPct: Int!
+	"""
+	The expiry fine as a percentage of its normal value; above 100.
+	"""
+	fineMultiplierPct: Int!
+	"""
+	The relationship loss as a percentage of its normal value; above 100.
+	"""
+	satisfactionPenaltyPct: Int!
+}
+"""
+Per-district surge pricing: more pay out of the district, at the cost of
+frequency and relationship.
+"""
+type Delivery_SurgeOffer {
+	"""
+	Extra share of pay for orders out of a surged district, as a percentage.
+	"""
+	payBonusPct: Int!
+	"""
+	Customer cooldown as a percentage of normal; above 100 means fewer orders.
+	"""
+	cooldownPct: Int!
+	"""
+	Relationship points lost per month in a surged district, as a percentage of
+	the configured per-outcome change.
+	"""
+	satisfactionDriftPct: Int!
+}
+"""
+Peak-hour overtime: waking a parked car during a rush for double pay.
+"""
+type Delivery_OvertimeOffer {
+	"""
+	The day's wage as a percentage of normal while on overtime; above 100.
+	"""
+	wageMultiplierPct: Int!
+}
+"""
 Order rule family. Kind selection and sizes are city-configured pressure curves.
 """
 enum Delivery_OrderKind {
@@ -735,6 +1146,45 @@ type Delivery_Snapshot {
 	the city prices no automation, so a price can be checked before spending.
 	"""
 	licenseOffers: [Delivery_LicenseOffer!]!
+	"""
+	Every vehicle modification this city sells, in id order, priced for the
+	current pressure. Empty until the vehicle_mods mechanic is unlocked.
+	"""
+	vehicleModOffers: [Delivery_VehicleModOffer!]!
+	"""
+	Every class priced as a lease, cheapest deposit first. Empty until the
+	fleet_financing mechanic is unlocked.
+	"""
+	leaseOffers: [Delivery_LeaseOffer!]!
+	"""
+	The gig-driver contract, or null when this city offers none.
+	"""
+	gigTerms: Delivery_GigTerms
+	"""
+	Every revealed kitchen's trading history, ordered by id. Empty until the
+	business mechanic is unlocked.
+	"""
+	kitchens: [Delivery_KitchenEconomics!]!
+	"""
+	Every revealed kitchen as a business: worth, ask, bid and how it is run.
+	Empty until the business mechanic is unlocked and the city prices ownership.
+	"""
+	businesses: [Delivery_BusinessOffer!]!
+	"""
+	This month's open market listings, soonest to lapse first. Empty when the city
+	runs no market or nothing is for sale.
+	"""
+	marketListings: [Delivery_MarketListing!]!
+	"""
+	Each sector's recent multiples, oldest first, so the cycle can be read without
+	being told the formula.
+	"""
+	marketHistory: [Delivery_SectorHistory!]!
+	"""
+	The risk levers this city sells and their live state, or null when it sells
+	none.
+	"""
+	risk: Delivery_RiskView
 	"""
 	Wall-clock length of one tick at 1x, from the city config.
 	"""
@@ -1377,6 +1827,31 @@ type Delivery_CarView {
 	of the car, and an assignment quote needs it for every candidate.
 	"""
 	stepCost: Int!
+	"""
+	Fitted modification ids, in fitted order. `capacity`, `maxBattery`,
+	`stepCost` and `resaleValue` above already include their effect; these ids
+	are what a client lists and offers to remove.
+	"""
+	mods: [String!]!
+	"""
+	The live lease on this car, or null for an owned or free car. A leased car
+	has no resale value: ending the lease hands it back rather than banking
+	anything.
+	"""
+	lease: Delivery_LeaseView
+	"""
+	True while a gig driver runs this car: no wage, a share of each delivery.
+	"""
+	gig: Boolean!
+	"""
+	True when this car's gig driver is absent on the current accounting day, so
+	the car cannot move until the next one.
+	"""
+	gigNoShow: Boolean!
+	"""
+	True while this car is being paid overtime for the current day.
+	"""
+	overtime: Boolean!
 }
 """
 What a car is doing right now.
@@ -1557,7 +2032,12 @@ type Delivery_OrderView {
 	"""
 	Tick the order was declined. Zero if it has not been declined.
 	"""
-	declinedTick: Int!
+	declinedTick: Int
+	"""
+	True when the order is promised under the guarantee lever: more pay on time,
+	a bigger fine and relationship loss if it slips.
+	"""
+	guaranteed: Boolean!
 	"""
 	Ticks until the deadline. Signed: negative means already past it but not yet swept.
 	"""
@@ -1894,6 +2374,62 @@ enum Delivery_CashKind {
 	Reward or grant (achievement, opening bonus).
 	"""
 	GRANT
+	"""
+	Fitted or removed vehicle modification.
+	"""
+	VEHICLE_MOD
+	"""
+	Up-front deposit that starts a vehicle lease.
+	"""
+	LEASE_DEPOSIT
+	"""
+	Recurring monthly lease payment.
+	"""
+	LEASE
+	"""
+	Fee for ending a lease before its term.
+	"""
+	LEASE_EXIT
+	"""
+	Gig driver's share of a completed delivery.
+	"""
+	GIG_SHARE
+	"""
+	Purchase of a kitchen.
+	"""
+	BUSINESS_PURCHASE
+	"""
+	Sale of a kitchen.
+	"""
+	BUSINESS_SALE
+	"""
+	An owned kitchen's monthly profit.
+	"""
+	BUSINESS_INCOME
+	"""
+	An owned kitchen's monthly loss.
+	"""
+	BUSINESS_LOSS
+	"""
+	Extra preparation capacity bought for a kitchen.
+	"""
+	BUSINESS_CAPEX
+	"""
+	Monthly insurance premium.
+	"""
+	INSURANCE
+	"""
+	Insurance paying a covered tow fee or fine back.
+	"""
+	INSURANCE_COVERED
+	"""
+	Extra pay for a guarantee that was honoured.
+	"""
+	GUARANTEE_BONUS
+	"""
+	Extra pay for an order out of a surged district.
+	"""
+	SURGE_BONUS
 }
 """
 Economic bucket used by the monthly report. Income buckets are positive;
@@ -1940,6 +2476,14 @@ enum Delivery_CashCategory {
 	Builds and city upgrades.
 	"""
 	BUILDS
+	"""
+	An owned kitchen's own trading: its monthly profit and loss.
+	"""
+	BUSINESS
+	"""
+	Capital turning back into cash, such as selling a kitchen. Not income.
+	"""
+	CASH_FROM_ASSETS
 	"""
 	Anything that does not fit another bucket.
 	"""
@@ -2396,6 +2940,51 @@ enum Delivery_AnalyticsMetric {
 	tick bucket. A late delivery or an expiry resets it to zero.
 	"""
 	STREAK
+	"""
+	Cash spent fitting or removing vehicle modifications.
+	"""
+	VEHICLE_UPGRADE_SPEND
+	"""
+	Lease deposits, monthly payments and exit fees.
+	"""
+	LEASE_SPEND
+	"""
+	Gig drivers' share of deliveries.
+	"""
+	GIG_SHARE_SPEND
+	"""
+	Insurance premiums paid.
+	"""
+	INSURANCE_SPEND
+	"""
+	Tow fees and fines the insurance policy paid back.
+	"""
+	INSURANCE_COVERED
+	"""
+	Kitchen purchases, capacity and monthly losses.
+	"""
+	BUSINESS_SPEND
+	"""
+	Owned kitchens' monthly profit.
+	"""
+	BUSINESS_INCOME
+	"""
+	Extra pay earned by honoured guarantees.
+	"""
+	GUARANTEE_BONUS
+	"""
+	Extra pay earned by orders out of surged districts.
+	"""
+	SURGE_BONUS
+	"""
+	Cash plus fleet resale plus owned kitchens at bid: the one number that says
+	whether the decisions compounded. A level, not a running total.
+	"""
+	NET_WORTH
+	"""
+	The live run score, frozen once the run ends. A level.
+	"""
+	SCORE
 }
 """
 One rung of the city's progression ladder.
@@ -2537,6 +3126,16 @@ type Delivery_Query {
 	reason, unknown ids are NOT_FOUND.
 	"""
 	assignQuote(id: ID!, orderId: ID!, carId: ID!): Delivery_AssignQuote!
+	"""
+	Price fitting a vehicle modification to a car before paying for it. Read-only;
+	a refusal is valid=false with the reason, unknown ids are NOT_FOUND.
+	"""
+	modQuote(id: ID!, carId: ID!, mod: String!): Delivery_ModQuote!
+	"""
+	One kitchen's trading history and trailing profit. Read-only; null when the
+	kitchen is unknown, hidden, or the business mechanic is locked.
+	"""
+	kitchenEconomics(id: ID!, kitchenId: ID!): Delivery_KitchenEconomics
 	buildQuote(id: ID!, kind: Delivery_BuildKind!, x: Int!, y: Int!): Delivery_BuildQuote!
 	"""
 	Liveness probe.
@@ -5700,6 +6299,71 @@ type Mutation {
 	assigned, so an order can never be orphaned. Creator-only, as moveCar.
 	"""
 	deliverySellCar(id: ID!, carId: ID!, ownerToken: String): Delivery_Snapshot!
+	"""
+	Buy a vehicle modification for one car. The car must be parked at a depot with
+	an empty hold. Fitting costs its price and lowers the car's resale value;
+	creator-only, as deliveryMoveCar.
+	"""
+	deliveryFitMod(id: ID!, carId: ID!, mod: String!, ownerToken: String): Delivery_Snapshot!
+	"""
+	Take a fitted vehicle modification off, charging the removal price. No
+	purchase money is refunded. Same parking and hold rules as deliveryFitMod.
+	"""
+	deliveryRemoveMod(id: ID!, carId: ID!, mod: String!, ownerToken: String): Delivery_Snapshot!
+	"""
+	Lease a vehicle at a depot instead of buying it: a deposit now and a payment
+	every accounting month, with nothing to sell. Creator-only, as deliveryMoveCar.
+	"""
+	deliveryLeaseCar(id: ID!, className: String!, depotId: ID! = "d_main", ownerToken: String): Delivery_Snapshot!
+	"""
+	Hand a leased vehicle back, paying the exit fee if the term has not ended.
+	No deposit is refunded. Creator-only.
+	"""
+	deliveryEndLease(id: ID!, carId: ID!, ownerToken: String): Delivery_Snapshot!
+	"""
+	Put a car on a gig driver (true) or back on the payroll (false). A gig driver
+	costs no wage, takes a share of each delivery, and may not turn up on a day.
+	Creator-only.
+	"""
+	deliverySetGigDriver(id: ID!, carId: ID!, enabled: Boolean!, ownerToken: String): Delivery_Snapshot!
+	"""
+	Buy a kitchen at its current valuation. From then on its monthly profit, or
+	its loss, posts to the checking account. Creator-only.
+	"""
+	deliveryBuyBusiness(id: ID!, kitchenId: ID!, ownerToken: String): Delivery_Snapshot!
+	"""
+	Sell an owned kitchen at its current bid. Creator-only.
+	"""
+	deliverySellBusiness(id: ID!, kitchenId: ID!, ownerToken: String): Delivery_Snapshot!
+	"""
+	Set an owned kitchen's menu price as a percentage of the city base, bounded by
+	the city band. A higher price earns more per box and costs orders to cheaper
+	rivals; a lower price does the opposite. Creator-only.
+	"""
+	deliverySetMenuPrice(id: ID!, kitchenId: ID!, pricePct: Int!, ownerToken: String): Delivery_Snapshot!
+	"""
+	Buy one extra preparation slot for an owned kitchen: more throughput, paid for
+	up front and in the monthly running cost. Creator-only.
+	"""
+	deliveryBuyKitchenSlots(id: ID!, kitchenId: ID!, ownerToken: String): Delivery_Snapshot!
+	"""
+	Enrol in (true) or cancel (false) the monthly insurance policy. Creator-only.
+	"""
+	deliverySetInsurance(id: ID!, enabled: Boolean!, ownerToken: String): Delivery_Snapshot!
+	"""
+	Promise an order under the guarantee lever. Must be set before pickup; a
+	delivered or picked-up order cannot be guaranteed. Creator-only.
+	"""
+	deliverySetOrderGuarantee(id: ID!, orderId: ID!, enabled: Boolean!, ownerToken: String): Delivery_Snapshot!
+	"""
+	Turn district surge pricing on or off. Creator-only.
+	"""
+	deliverySetSurge(id: ID!, district: String!, enabled: Boolean!, ownerToken: String): Delivery_Snapshot!
+	"""
+	Put a parked car on overtime for the current rush hour at multiplied wage.
+	Creator-only; refused outside a peak or off a depot.
+	"""
+	deliveryActivateOvertime(id: ID!, carId: ID!, ownerToken: String): Delivery_Snapshot!
 	"""
 	Buy an unlocked automation licence. A one-time licence price is charged now;
 	daily automation fees are billed while owned. Creator-only; CONFLICT when

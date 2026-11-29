@@ -291,7 +291,7 @@ func (w *World) detourRoutes(from Position, class CarClassConfig, avoid Position
 		distance: make([]int32, n), parent: make([]int32, n), ground: make([]int32, n),
 	}
 	floodRoutes(w.City, from, allowed, m.ground, table, m.queue)
-	routes := autopilotMap{table: table, stepCost: class.StepCost, groundCost: w.City.GroundExtraStepCost}
+	routes := autopilotMap{table: table, stepCost: class.StepCost, groundCost: w.classGroundExtra(class)}
 	if m.hasStorm {
 		routes.stormWorld = w
 	}
@@ -394,7 +394,7 @@ func (routes autopilotMap) get(p Position) (autopilotNode, bool) {
 	index, _ := routes.table.index(p)
 	for routes.table.distance[index] > 0 {
 		tile := Position{index % routes.table.width, index / routes.table.width}
-		node.energy += routes.stormWorld.disruptionStepCost(tile, routes.stepCost)
+		node.energy += routes.stormWorld.disruptionStepCostFor(tile, routes.stepCost, routes.groundCost)
 		index = int(routes.table.parent[index])
 	}
 	return node, true
@@ -405,7 +405,7 @@ func (routes autopilotMap) get(p Position) (autopilotNode, bool) {
 func (w *World) autopilotRoutes(from Position, class CarClassConfig) autopilotMap {
 	routes := autopilotMap{
 		table: w.cachedRoutes(from, &class), stepCost: class.StepCost,
-		groundCost: w.City.GroundExtraStepCost,
+		groundCost: w.classGroundExtra(class),
 	}
 	if w.routeCache.hasStorm {
 		routes.stormWorld = w
@@ -466,13 +466,13 @@ func nearerAutopilot(a Position, an autopilotNode, b Position, bn autopilotNode)
 	return a.X < b.X
 }
 
-func (w *World) nearestAutoCharger(nodes autopilotMap, battery int) (Position, bool) {
+func (w *World) nearestAutoCharger(car *Car, nodes autopilotMap, battery int) (Position, bool) {
 	var best Position
 	var bestNode autopilotNode
 	found := false
 	for _, pos := range nodes.table.charging {
 		node, reachable := nodes.get(pos)
-		if !reachable || w.chargeRate(pos) <= 0 || node.energy > battery {
+		if !reachable || w.carChargeRate(car, pos) <= 0 || node.energy > battery {
 			continue
 		}
 		if !found || nearerAutopilot(pos, node, best, bestNode) {
@@ -493,7 +493,7 @@ func (w *World) nearestAutoCharger(nodes autopilotMap, battery int) (Position, b
 func (w *World) autoChargeTarget(car *Car, nodes autopilotMap) (Position, bool) {
 	tickValue := w.automationCfg.ChargeTickValue
 	if tickValue <= 0 {
-		return w.nearestAutoCharger(nodes, car.Battery)
+		return w.nearestAutoCharger(car, nodes, car.Battery)
 	}
 	target := int(math.Ceil(float64(car.Class.MaxBattery) * w.automationCfg.RechargeTo))
 	var best Position
@@ -502,13 +502,13 @@ func (w *World) autoChargeTarget(car *Car, nodes autopilotMap) (Position, bool) 
 	found := false
 	for _, pos := range nodes.table.charging {
 		node, reachable := nodes.get(pos)
-		rate := w.chargeRate(pos)
+		rate := w.carChargeRate(car, pos)
 		if !reachable || rate <= 0 || node.energy > car.Battery {
 			continue
 		}
 		units := max(0, target-(car.Battery-node.energy))
 		ticks := node.steps + (units+rate-1)/rate
-		score := float64(w.refillCost(pos, units)) + float64(ticks)*tickValue
+		score := float64(w.carRefillCost(car, pos, units)) + float64(ticks)*tickValue
 		if !found || score < bestScore || (score == bestScore && nearerAutopilot(pos, node, best, bestNode)) {
 			best, bestNode, bestScore, found = pos, node, score, true
 		}
@@ -534,12 +534,12 @@ func (w *World) canCompleteAutoLeg(car *Car, goal Position, nodes autopilotMap) 
 		}
 		need += w.disruptionMoveCost(neighbor, car.Class) + w.disruptionMoveCost(goal, car.Class)
 	}
-	if w.chargeRate(goal) <= 0 {
+	if w.carChargeRate(car, goal) <= 0 {
 		returnRoutes := nodes
 		if goal != car.Pos {
 			returnRoutes = w.autopilotRoutes(goal, car.Class)
 		}
-		charger, found := w.nearestAutoCharger(returnRoutes, car.Class.MaxBattery)
+		charger, found := w.nearestAutoCharger(car, returnRoutes, car.Class.MaxBattery)
 		if !found {
 			return false
 		}
@@ -565,7 +565,7 @@ func (w *World) replanAutoRun(car *Car) {
 		}
 	}
 	threshold := int(math.Ceil(float64(car.Class.MaxBattery) * w.automationCfg.RechargeTo))
-	if car.AutoCharging && w.City.ChargingAt(car.Pos) && w.chargeRate(car.Pos) > 0 {
+	if car.AutoCharging && w.City.ChargingAt(car.Pos) && w.carChargeRate(car, car.Pos) > 0 {
 		if car.Battery < threshold {
 			car.Stops = nil
 			car.clearMoves()
@@ -589,7 +589,7 @@ func (w *World) replanAutoRun(car *Car) {
 		return
 	}
 	if !w.canCompleteAutoLeg(car, goal, nodes) {
-		if w.chargeRate(car.Pos) > 0 && car.Full() {
+		if w.carChargeRate(car, car.Pos) > 0 && car.Full() {
 			w.autopilotStuck(car, "route exceeds battery capacity")
 			return
 		}

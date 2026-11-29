@@ -78,6 +78,10 @@ type Order struct {
 	// forever without driving.
 	DeadlineQuoted bool `json:"deadline_quoted,omitempty"`
 
+	// Guaranteed marks an order promised under the guarantee lever: more pay on
+	// time, a doubled fine and satisfaction loss if it slips.
+	Guaranteed bool `json:"guaranteed,omitempty"`
+
 	// Reward is the full on-time payment; a late delivery pays
 	// OrdersConfig.LatePayMultiplier of it. Penalty is the cash fine charged on
 	// expiry (recorded as CashOrderFine), not the reputation loss.
@@ -495,10 +499,30 @@ func (w *World) settleOrder(car *Car, o *Order, cu Customer) {
 
 	w.recordCash(kind, pay, car, o.ID,
 		fmt.Sprintf("%s to %s", w.itemLabel(o.Item), cu.Name))
+	// A guarantee pays extra only when it was honoured: a late delivery keeps
+	// its reduced pay and earns no bonus, which is what makes the promise a bet.
+	if !late && o.Guaranteed {
+		if bonus := w.guaranteeBonus(pay); bonus > 0 {
+			w.recordCash(CashGuaranteeBonus, bonus, car, o.ID, "guarantee honoured")
+			pay += bonus
+		}
+	}
+	// A surged district pays more per order out of it, on the same terms.
+	if bonus := w.surgeBonus(o, pay); bonus > 0 {
+		w.recordCash(CashSurgeBonus, bonus, car, o.ID, "surge bonus")
+		pay += bonus
+	}
 	if tip > 0 {
 		w.recordCash(CashTip, tip, car, o.ID, "tip from "+cu.Name)
 		pay += tip
 		o.Paid = pay
+	}
+	// A gig driver takes a share of the delivery pay, deducted as its own row so
+	// the fleet's per-car P&L shows what the gig actually cost. The share is of
+	// the pay the order earned, not of a tip: a tip is the customer's thanks for
+	// the service, and the driver already earned the fare.
+	if share := w.gigPayShare(car, pay-tip); share > 0 {
+		w.recordCash(CashGigShare, -share, car, o.ID, "gig driver share")
 	}
 	w.Ledger.MoneyEarned += pay
 	if late {
@@ -567,8 +591,16 @@ func (w *World) expireOrders() {
 		if o.AssignedCar != "" {
 			car, _ = w.Car(o.AssignedCar)
 		}
-		w.recordCash(CashOrderFine, -o.Penalty, car, o.ID,
-			fmt.Sprintf("%s expired", w.itemLabel(o.Item)))
+		fine := w.guaranteeFine(o, o.Penalty)
+		if fine > 0 {
+			w.recordCash(CashOrderFine, -fine, car, o.ID,
+				fmt.Sprintf("%s expired", w.itemLabel(o.Item)))
+			// Insurance pays a covered fine back as its own row, so the statement
+			// shows both the charge and what the policy actually saved.
+			if w.insuredCovers(CashOrderFine) {
+				w.recordCash(CashInsuranceCovered, fine, car, o.ID, "insurance covered the fine")
+			}
+		}
 		before := w.Ledger.Reputation
 		w.recordOutcome(o, OutcomeExpired)
 		rep := w.Ledger.Reputation - before

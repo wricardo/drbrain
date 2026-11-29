@@ -893,3 +893,9 @@ func (c *City) growGrid(width, height int) error {
 	c.topoVersion++
 	return nil
 }
+
+// GrowGridForTest enlarges the grid through the same path a grow_grid tier
+// effect uses. It exists so a caller outside this package can reproduce that
+// transition without duplicating the Grid/Hidden bookkeeping; production grows a
+// city only through a tier effect.
+func (c *City) GrowGridForTest(width, height int) error { return c.growGrid(width, height) }

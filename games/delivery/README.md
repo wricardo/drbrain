@@ -164,11 +164,11 @@ that tick.
 | 0 | Old Town | — | economy, credit | depot, Pizza Palace, 2 customers |
 | 1 | River Charge | 240 / 5 / – | charging purchase | riverside, charger, pharmacy, 2 customers |
 | 2 | Harbour Gate | 700 / 20 / 3.0 | decline, satisfaction, district reputation, route planner | bridge, harbour, fish market, 3 customers |
-| 3 | Market Row | 1200 / 45 / 3.5 | express orders | market quarter, **van** class |
+| 3 | Market Row | 1200 / 45 / 3.5 | express orders, vehicle modifications | market quarter, **van** class |
 | 4 | Food Court | 1900 / 80 / 3.5 | kitchen prep time and throughput | two single-slot kitchens |
 | 5 | Downtown | 2700 / 130 / 3.5 | bulk orders, vehicle access rules | downtown (bike lanes, peak truck ban), **truck** class |
 | 6 | Business District | 3600 / 190 / 3.5 | daily rush hours (calendar) | offices |
-| 7 | Industrial Park | 4600 / 260 / 3.8 | contracts | warehouses, canteen |
+| 7 | Industrial Park | 4600 / 260 / 3.8 | contracts, kitchen economics | warehouses, canteen |
 | 8 | Freight Yard | 5700 / 340 / 3.8 | infrastructure builds, cargo transfer | second depot `d_yard`, **e-cargo bike** class |
 | 9 | The Hills | 6900 / 430 / 4.0 | forecast disruptions | hills with rough ground |
 | 10 | Operations Centre | 8200 / 530 / 4.0 | cold-chain, scheduled, batch and VIP orders, procedural growth | depot bays |
@@ -295,6 +295,15 @@ history failure never turns a saved session into an error. Cash is incremental
 by `seq`; orders are upserted only when their signature changes. A reload seeds
 both watermarks from the tables, so a restart does not replay the whole ledger.
 Terminal orders never regress to an open state.
+
+Analytics also charts the decisions this game is made of, so a player can tell
+whether a trade-off paid: `NET_WORTH` and `SCORE` are per-tick levels captured by
+the tick hook (`delivery_order_ticks.net_worth`/`score`, migration 019), and one
+spend/income series exists per lever — `VEHICLE_UPGRADE_SPEND`, `LEASE_SPEND`,
+`GIG_SHARE_SPEND`, `INSURANCE_SPEND` against `INSURANCE_COVERED`,
+`BUSINESS_SPEND` against `BUSINESS_INCOME`, `GUARANTEE_BONUS` and `SURGE_BONUS`.
+They are cash-kind sums, so a new ledger kind is charted without a new table. The
+`decisions` chart group on the analytics screen is where they are shown.
 
 Rebuild the derived tables from the authoritative payloads at any time:
 
@@ -825,6 +834,224 @@ Licences, stops and auto-run/charging intent survive saves. UI controls cover
 the licence, per-car/fleet auto-run, click-to-drive and visible stops. `g`
 selects drive-to mode and `r` toggles auto-run.
 
+## Vehicle modifications
+
+An optional `vehicle_mods` block prices per-car modifications; a tier must also
+unlock the `vehicle_mods` mechanic (tier 3 of the shipped maps). A modification
+is a purchase on one car that changes its effective class, which every rule
+already reads, so nothing else in the engine needed a new branch.
+
+**Every modification trades one thing for another, and that trade is the
+decision.** The shipped catalogue, whose numbers each city sets:
+
+| mod | benefit | drawback |
+|---|---|---|
+| `cargo_rack` | +50% hold | +1 battery per step, no bike lanes |
+| `extended_battery` | +50% max battery | −25% hold, +10% wage |
+| `fast_charge_port` | 2× charge rate | +50% energy price, −50% mileage interval |
+| `insulated_box` | cold cargo may share the hold | −25% hold, +15% wage |
+| `offroad_tyres` | no ground surcharge | no bike lanes, +25% maintenance |
+
+`deliveryFitMod(id, carId, mod, ownerToken)` buys one and
+`deliveryRemoveMod(...)` takes it off. Both require the car to be parked at a
+depot with an empty hold: a modification cannot be swapped mid-route to squeeze
+one delivery. Removal charges `removal_price` and never refunds the purchase, so
+a fitted mod is a sunk cost. Mods cannot be fitted together when either lists the
+other in `excludes`; exclusions must be mutual or the fit order would decide
+which one was allowed, and the loader rejects a one-sided pair.
+
+A fitted mod lowers what a sale banks by its `resale_penalty_share`, which is
+what stops a player fitting a mod for one job and selling at no cost. Cars keep
+their class copy, so mods persist as ids on the car and are re-derived from the
+city config on load: a rebalance applies to a running save exactly as it does to
+a new one. `saved_state` version 12 added `Car.Mods`.
+
+`delivery { modQuote(id, carId, mod) }` prices one before paying: the price, the
+refusal reason a fit would give, both sides of the trade, the stat line after
+fitting and the resale value then, so the choice can be made on real numbers
+rather than on the benefit alone. The snapshot exposes `vehicleModOffers` (the
+priced catalogue, empty until unlocked) and each car's `mods`.
+
+## Kitchen economics
+
+An optional `kitchen_economics` block gives every kitchen a P&L; a tier must also
+unlock the `business` mechanic (tier 7 of the shipped maps). Each item gets a
+per-box price and a food-cost share, and every kitchen carries a monthly running
+cost, scaled by the pressure cost multiplier.
+
+**Revenue is recognised at pickup.** That is the moment the food leaves the
+kitchen, so a picked-up order is a sale even if it later spoils in the customer's
+hands or is still in transit; an order that never left — expired or declined
+before pickup — books its food as **waste** instead. The consequence is the
+point of the feature: how well the player delivers changes what every kitchen is
+worth, because a kitchen whose orders keep expiring before collection is a worse
+business than one whose orders move.
+
+The figures are derived, never stored. `KitchenEconomicsFor` walks the session's
+orders and folds them into accounting months, exactly as `Ledger.Months` folds
+the cash statement, so an old save backfills without a migration and the order
+list stays the only source of truth. Each month reports `revenue`, `foodCost`,
+`waste`, `opex`, `orders` and `profit`; quiet months are zero rows so a chart
+does not skip them. `trailingProfit` averages the last `window_months` months —
+the number phase 6 will price a kitchen on — and can be negative: a kitchen that
+cannot cover its running cost is a bad business, which is exactly what makes
+buying it a decision later.
+
+Read it as `session.kitchens` (every revealed kitchen, ordered by id) or
+`delivery { kitchenEconomics(id, kitchenId) }` for one. The dashboard's Kitchens
+panel lists them by trailing profit.
+
+This phase changes nothing about the player's own cash: the delivery fee is still
+the courier's income and the kitchen's economics are its own books. Owning a
+kitchen, and having it post to the ledger, is phase 5.
+
+## Risk levers
+
+An optional `risk` block sells four ways to trade a known cost for an uncertain
+one; a tier must also unlock the `risk` mechanic (tier 6 of the shipped maps).
+Each lever is independent: a city can price one, several or none.
+
+- **Insurance** (`deliverySetInsurance`): `premium_per_month`, billed with the
+  other recurring bills while active, pays back `covers_tows` and/or
+  `covers_spoil` — the fee or fine is charged as usual and the policy writes a
+  matching `INSURANCE_COVERED` row, so the statement shows both the charge and
+  what it saved. Worth it before an announced storm or outage; wasted in a quiet
+  month.
+- **Guaranteed delivery** (`deliverySetOrderGuarantee`): set before pickup. An
+  on-time delivery earns `bonus_pct` extra; a late one earns no bonus, and an
+  expiry charges `fine_multiplier_pct` of the normal fine and
+  `satisfaction_penalty_pct` of the normal relationship loss. The bet is on your
+  own route.
+- **District surge** (`deliverySetSurge`): `pay_bonus_pct` on orders out of the
+  district, paid for with `cooldown_pct` (fewer orders — a customer's interval is
+  multiplied) and `satisfaction_drift_pct` of relationship each month. It is the
+  one lever that changes *which* orders exist rather than only what they pay.
+- **Rush-hour overtime** (`deliveryActivateOvertime`): a car parked at a depot
+  during a peak can be activated for the day at `wage_multiplier_pct` of its
+  wage. Refused outside a peak and off a depot. The activation is stamped with
+  the day, so it expires by itself when the day turns.
+
+**Every lever has a real downside, and the loader enforces it:** a policy that
+covers nothing, a guarantee whose fine is not raised, a surge that does not raise
+cooldowns, and overtime cheaper than a normal day are all load errors. A lever
+without a cost would not be a decision.
+
+All four are saved as decisions (`SavedState` version 15: `Insured`, `Surged` and
+each car's `OvertimeDay`), and `snapshot.risk` publishes the terms with their live
+state so a client never recomputes a price.
+
+## The business market
+
+With a `market` block the same kitchen is not always worth the same. Each
+**sector** — a kitchen's first menu item — has a valuation multiple that swings on
+a slow wave plus seeded noise, so a kitchen is dear in one month and cheap in
+another and *when* to buy becomes a decision.
+
+Everything here is **derived, never stored**: the wave, the noise and the
+listings are pure functions of `(seed, month, sector)`, exactly as disruptions
+are. Asking what a kitchen is worth cannot change the world, and a save replayed
+from the same seed sees the same market it saw the first time. Only the trades
+are decisions, and those are already saved.
+
+- **Ask and bid.** `BuyPrice` is this month's ask (`fair value × sector multiple`,
+  floored); `SellBid` is the ask less `spread_pct`. The spread is what makes a
+  buy-and-sell in one month always lose money, so the cycle is a timing decision
+  and not a money printer. Without a market both are the fair value, which is
+  phase 5's behaviour.
+- **Listings.** `listings_per_month` kitchens are offered each month from a
+  seeded permutation, each with an **exclusive** `offer_until_tick` —
+  `offer_window_months` after it opened. Only a listed kitchen can be bought, and
+  an owned one is never listed. A listing that lapses simply goes away; the price
+  keeps moving for the next month's seller.
+- **The formula is not published.** `snapshot.marketHistory` gives each sector's
+  recent multiples so a player can *read* where the cycle is, not compute it.
+  That reading is the decision the market exists to create.
+
+The dashboard's Market panel ranks sectors by their latest multiple against their
+own mean ("dear: a bad month to buy" / "cheap: a good month to buy") with a
+sparkline, and lists this month's offers with a tick countdown.
+
+## Business ownership
+
+With `kitchen_economics` present and a `business` block, the player can **own a
+kitchen** and run its menu. It needs the `business` mechanic (tier 7 of the
+shipped maps; tier 0 of the sandbox city).
+
+**Valuation is one function.** `BusinessValue` prices a kitchen at
+`max(min_price, profit_multiple_pct% of its trailing monthly profit)`. The buy
+price, the sell bid, the score's holdings term and the bankruptcy liquidation all
+call it, so they cannot disagree. A kitchen with no history or a loss is worth
+the floor, not nothing: the market will not pay much for it, it will not pay you
+to take it.
+
+**Ownership posts its own results.** Each month `billBusinesses` posts the closed
+month's profit as `BUSINESS_INCOME` or its loss as `BUSINESS_LOSS`, with the other
+recurring bills. A loss is owed like rent, so a kitchen bought at the top of a
+cycle can push a standard run toward bankruptcy — that risk is the point.
+Holdings count in the score's cash term at their bid, exactly as the fleet counts
+at resale, so converting cash into a business is not a score loss; bankruptcy
+sells them first, so the frozen score counts what they could actually be turned
+into.
+
+**A menu price is a lever with two sides.** `deliverySetMenuPrice(id, kitchenId,
+pricePct)` sets a percentage of the city base inside the city's band (80–150% on
+the shipped maps). Above base, each percent adds `price_penalty_per_pct` tiles to
+the cost a customer compares between kitchens: the kitchen earns more per box and
+loses orders to cheaper rivals. Below base the penalty turns into a discount,
+capped at `price_bonus_cap_tiles` so a kitchen cannot be made infinitely
+attractive. Ingredient cost is a share of the **base** price, so a rise is margin,
+not a dearer supplier.
+
+`kitchenRoutingCost` (`route + price_penalty`) is now what `nearestKitchenFor`
+minimises. With no ownership every penalty is zero, so this is exactly the
+shortest-route rule it was; `TestUnpricedCityKeepsTheShortestRouteKitchen` pins
+that, and `TestPriceAwareKitchenChoice` proves a raised price can move a
+customer to a kitchen further away.
+
+**Capacity is a running commitment.** `deliveryBuyKitchenSlots` buys one extra
+preparation slot: a one-off `slot_upgrade_price` that raises the cost basis (so a
+sale reports it) and `slot_upgrade_opex` added to the kitchen's monthly cost.
+Zero price is how a city says it does not sell slots.
+
+`deliveryBuyBusiness` and `deliverySellBusiness` are the trades. Selling reports
+the realised gain against everything put in (`purchase + capex`), which is the
+only honest measure of whether the decision paid. Ownership is saved
+(`SavedState` version 14) as decisions with the price they were bought at, so a
+reload resumes the same commitment and a sale cannot rewrite history.
+
+## Fleet financing
+
+Two optional blocks change the *shape* of a vehicle's cost instead of its price.
+Both need the `fleet_financing` mechanic (tier 2 of the shipped maps), and either
+can be present alone.
+
+- **Lease** (`fleet_financing`): `deliveryLeaseCar(id, className, depotId,
+  ownerToken)` charges `deposit_share` of the class price now and
+  `monthly_share` every accounting month for `term_months`, with nothing to sell:
+  a leased car has no resale value and cannot be sold, only handed back. Ending
+  it before the term costs `exit_fee_share` of the price; after the term it is
+  free. The term's shares must add up to at least the class price, or leasing
+  would just be a cheaper way to buy the same vehicle — the loader rejects such a
+  city. A deposit is capital and reports under BUILDS; the monthly payment is an
+  operating cost and is included in the economy forecast.
+- **Gig driver** (`gig_driver`): `deliverySetGigDriver(carId, enabled)` puts one
+  car on a driver who takes `pay_share_pct` of each completed delivery instead of
+  a wage, and costs nothing while parked. The trade is `no_show_chance_pct`: on
+  that share of days the driver does not turn up and the car cannot move. The
+  roll is derived from `(seed, day, car)` so it replays exactly and is never
+  saved; the refusal reports `lastReject: NO_DRIVER` and is spent like any other.
+  A gig contract with no share and no chance of absence is rejected at load: it
+  would be strictly better than a salaried driver.
+
+The gig share is charged as its own `GIG_SHARE` row when the delivery settles, so
+a car's per-entry costs show what the gig actually took. Both choices survive
+saves: `SavedState` version 13 added `Car.Lease` and `Car.Gig`.
+
+The decision each one creates: **buy vs lease** is cash today against a bill
+later, with a car you can sell against one you cannot; **salary vs share** is a
+fixed cost against a variable one, paid for with the risk of a driver who does
+not arrive.
+
 ## Depot cargo transfer
 
 An applied tier must explicitly unlock `transfer`. `deliveryTransferOrder(id, orderId, toCarId, ownerToken)` moves one
@@ -1348,12 +1575,14 @@ category breakdown. The categories group the statement kinds:
 | `DELIVERY_INCOME` | `DELIVERY`, `LATE_DELIVERY`, `TIP`, `BATCH_BONUS` | income |
 | `REWARDS` | `GRANT` (achievements), `CONTRACT_BONUS` | income |
 | `ORDER_FINES` | `ORDER_FINE` (expired orders), `CONTRACT_PENALTY` | expense |
-| `OPERATIONS` | `WAGE`, `MAINTENANCE`, `RENT`, `AUTOMATION`, `INTEREST` | expense |
+| `OPERATIONS` | `WAGE`, `MAINTENANCE`, `RENT`, `AUTOMATION`, `INTEREST`, `LEASE`, `LEASE_EXIT`, `GIG_SHARE`, `INSURANCE`, `INSURANCE_COVERED` | either |
 | `CHARGING` | `CHARGING` (paid charging sessions) | expense |
 | `TOWS` | `TOW` | expense |
 | `CAR_PURCHASES` | `CAR_PURCHASE` | expense |
 | `CAR_SALES` | `CAR_SALE` | income |
-| `BUILDS` | `BUILD`, `LICENSE` (tier and automation licences) | expense |
+| `BUILDS` | `BUILD`, `LICENSE` (tier and automation licences), `VEHICLE_MOD`, `LEASE_DEPOSIT`, `BUSINESS_PURCHASE`, `BUSINESS_CAPEX` | expense |
+| `BUSINESS` | `BUSINESS_INCOME`, `BUSINESS_LOSS` (a kitchen's own trading) | either |
+| `CASH_FROM_ASSETS` | `BUSINESS_SALE` (capital released, not earned) | income |
 | `OTHER` | `WIN_BACK` and any future kind | either |
 | `OPENING` | `OPENING` (starting balance) | excluded from monthly totals |
 
@@ -1549,6 +1778,35 @@ so if two consecutive runs disagree, the *tree* changed between them and neither
 result says anything about balance. A single seed is not evidence either; seeds
 disagree, which is why `-seeds` and `escalation` exist. Quote figures with the
 command, the seeds and the tree state you ran them on.
+
+### The trade-off decisions in the harness
+
+Both drivers take the new decisions, and both print what they took so a balance
+result can be read against what was actually exercised rather than against what
+the city merely offers.
+
+- `perfect` runs `manageDecisions` (insurance before a forecast shock, overtime
+  during a peak with work waiting, business buy/sell and menu pricing), `fitMods`
+  and `gigTheIdle` each tick, and its summary ends with a
+  `decisions mods=… leased=… gig=… insured=… kitchens=…` line.
+- `sim` runs `botDecisions` before each step (`sim_decisions.go`): a naive policy
+  per decision, so the reactive floor touches the same content.
+- `escalation` reports per window: `mod_upgrade_spend`, `lease_spend`,
+  `lease_deposit_spend`, `gig_share_spend`, `insurance_spend`,
+  `insurance_covered`, `guarantee_bonus`, `surge_bonus`, `business_spend`,
+  `business_income` and `business_holdings`. Each is a slice of `costs` except
+  `business_holdings`, which is a level.
+
+**A zero counter is only a finding if the policy could have fired.**
+`TestBotDecisionsAreExercised` asserts the floor actually takes each decision, and
+it exists because two harness bugs made decisions look merely unused: a lease
+branch placed after an early return, and an idle check that read a car's odometer
+before the tick and so compared it with itself, leaving every car permanently
+"busy". Both were invisible in the report — the counters simply stayed at zero.
+
+The gates need a long horizon. `balanceMaxTicks` is 120000 and runs end around
+tier 16–17, so a short run (a few thousand ticks) cannot test the wall gate at
+all: nothing ends, and "no seed survives" is untestable rather than passing.
 
 The drivers never tire or misread the screen, so they bound what a human can do
 on the planning side; they are not a promise. Late-ladder difficulty (decline

@@ -82,6 +82,12 @@ func (w *World) targetOrderCount() int {
 var errColdChain = errors.New("cold chain: deliver first")
 
 func (w *World) canCarryWithCold(o *Order, car *Car) error {
+	// An insulated box lets cold cargo share a hold with other orders. Without
+	// one the rule is absolute, which is what makes the box a purchase: it is
+	// the only way to turn a cold pickup into a second job on the same trip.
+	if car.Class.MixedCold {
+		return nil
+	}
 	for _, id := range car.Cargo {
 		carried, ok := w.Order(id)
 		if ok && carried.State == OrderPickedUp && carried.EffectiveKind() == KindCold {
@@ -113,7 +119,13 @@ func (coldKindRules) onTick(w *World, o *Order) {
 		car.removeCargo(o.ID, o.Boxes())
 	}
 	o.State = OrderSpoiled
-	w.recordCash(CashOrderFine, -o.Penalty, car, o.ID, w.itemLabel(o.Item)+" spoiled")
+	fine := w.guaranteeFine(o, o.Penalty)
+	if fine > 0 {
+		w.recordCash(CashOrderFine, -fine, car, o.ID, w.itemLabel(o.Item)+" spoiled")
+		if w.insuredCovers(CashOrderFine) {
+			w.recordCash(CashInsuranceCovered, fine, car, o.ID, "insurance covered the spoilage fine")
+		}
+	}
 	w.recordOutcome(o, OutcomeSpoiled)
 	if cu, ok := w.customerByID(o.CustomerID); ok {
 		w.advanceCooldown(cu, o.Item)

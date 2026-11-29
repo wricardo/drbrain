@@ -500,7 +500,7 @@ func TestDisruptionCachedOutageChargerSelectionAndEnd(t *testing.T) {
 		t.Fatalf("outage chargers = %v", chargers)
 	}
 	nodes := w.autopilotRoutes(w.Cars[0].Pos, w.Cars[0].Class)
-	if selected, ok := w.nearestAutoCharger(nodes, 100); !ok || selected != east {
+	if selected, ok := w.nearestAutoCharger(nil, nodes, 100); !ok || selected != east {
 		t.Fatalf("automatic charger = %v, %v", selected, ok)
 	}
 	installTestDisruption(w, d, 10)

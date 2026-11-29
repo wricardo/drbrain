@@ -58,6 +58,22 @@ type windowStats struct {
 	TroughOutcomes int `json:"trough_outcomes"`
 	PeakDeclined   int `json:"peak_declined"`
 	TroughDeclined int `json:"trough_declined"`
+
+	// Decision spend in this window, by decision. Each is a slice of Costs, so a
+	// balance report can show what the new choices cost rather than only what the
+	// run as a whole cost. BusinessHoldings is a level, not a flow: what the
+	// owned kitchens would sell for at the window's end.
+	ModUpgradeSpend   int `json:"mod_upgrade_spend"`
+	LeaseSpend        int `json:"lease_spend"`
+	LeaseDepositSpend int `json:"lease_deposit_spend"`
+	GigShareSpend     int `json:"gig_share_spend"`
+	InsuranceSpend    int `json:"insurance_spend"`
+	InsuranceCovered  int `json:"insurance_covered"`
+	GuaranteeBonus    int `json:"guarantee_bonus"`
+	SurgeBonus        int `json:"surge_bonus"`
+	BusinessSpend     int `json:"business_spend"`
+	BusinessIncome    int `json:"business_income"`
+	BusinessHoldings  int `json:"business_holdings"`
 }
 
 // runReport is one seed's windows plus run-level fields.
@@ -185,7 +201,33 @@ func (r *reporter) close() {
 		} else {
 			ws.Costs += -e.Amount
 		}
+		// Attribute the decision kinds to their own counters, so a report can
+		// answer "what did the new choices cost" without re-reading the ledger.
+		// Amounts are signed in the ledger; these fields are magnitudes.
+		switch e.Kind {
+		case engine.CashVehicleMod:
+			ws.ModUpgradeSpend += -e.Amount
+		case engine.CashLease, engine.CashLeaseExit:
+			ws.LeaseSpend += -e.Amount
+		case engine.CashLeaseDeposit:
+			ws.LeaseDepositSpend += -e.Amount
+		case engine.CashGigShare:
+			ws.GigShareSpend += -e.Amount
+		case engine.CashInsurance:
+			ws.InsuranceSpend += -e.Amount
+		case engine.CashInsuranceCovered:
+			ws.InsuranceCovered += e.Amount
+		case engine.CashGuaranteeBonus:
+			ws.GuaranteeBonus += e.Amount
+		case engine.CashSurgeBonus:
+			ws.SurgeBonus += e.Amount
+		case engine.CashBusinessPurchase, engine.CashBusinessCapex:
+			ws.BusinessSpend += -e.Amount
+		case engine.CashBusinessIncome:
+			ws.BusinessIncome += e.Amount
+		}
 	}
+	ws.BusinessHoldings = w.BusinessHoldingsValue()
 	span := ws.EndTick - ws.StartTick
 	costsPerMonth := float64(ws.Costs) * float64(r.perMonth) / float64(span)
 	ws.RunwayMonths = float64(ws.MoneyEnd) / math.Max(1, costsPerMonth)
@@ -305,6 +347,19 @@ var reportFields = []reportField{
 	{"pressure_end", func(w windowStats) float64 { return w.PressureEnd }},
 	{"peak_on_time_rate", func(w windowStats) float64 { return w.PeakOnTimeRate }},
 	{"trough_on_time_rate", func(w windowStats) float64 { return w.TroughOnTimeRate }},
+	// Decision spend, so a balance result can be read against what the new
+	// choices actually cost rather than only against the run total.
+	{"mod_upgrade_spend", func(w windowStats) float64 { return float64(w.ModUpgradeSpend) }},
+	{"lease_spend", func(w windowStats) float64 { return float64(w.LeaseSpend) }},
+	{"lease_deposit_spend", func(w windowStats) float64 { return float64(w.LeaseDepositSpend) }},
+	{"gig_share_spend", func(w windowStats) float64 { return float64(w.GigShareSpend) }},
+	{"insurance_spend", func(w windowStats) float64 { return float64(w.InsuranceSpend) }},
+	{"insurance_covered", func(w windowStats) float64 { return float64(w.InsuranceCovered) }},
+	{"guarantee_bonus", func(w windowStats) float64 { return float64(w.GuaranteeBonus) }},
+	{"surge_bonus", func(w windowStats) float64 { return float64(w.SurgeBonus) }},
+	{"business_spend", func(w windowStats) float64 { return float64(w.BusinessSpend) }},
+	{"business_income", func(w windowStats) float64 { return float64(w.BusinessIncome) }},
+	{"business_holdings", func(w windowStats) float64 { return float64(w.BusinessHoldings) }},
 }
 
 // fieldStats summarises one field across seeds.
@@ -399,10 +454,22 @@ func parseSeeds(s string) ([]uint64, error) {
 }
 
 // driverTick builds one driver's per-tick function (decide, then Advance).
+//
+// The sim branch runs the decision policies before the bot's step, exactly as
+// cmdSim does. Without that, `escalation -driver sim` and `drbrain sim` would be
+// two different bots wearing the same name, and the escalation floor would never
+// exercise the decisions at all — a balance report would show zero spend on
+// mechanics the reactive bot in `sim` does use.
 func driverTick(name string, w *engine.World, cfg *engine.CityConfig) (func(), error) {
 	switch name {
 	case "sim":
-		return func() { botStep(w); w.Advance() }, nil
+		memory := newBotMemory()
+		return func() {
+			memory.botDecisions(w)
+			botStep(w)
+			w.Advance()
+			memory.observe(w)
+		}, nil
 	case "perfect":
 		pl := newPilot(w, cfg, false)
 		return func() { pl.step(); pl.after(w.Advance()) }, nil

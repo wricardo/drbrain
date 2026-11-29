@@ -72,6 +72,22 @@ export const OVERVIEW_CHARTS: MetricChart[] = [
 		id: 'reputation',
 		title: 'Reputation by tick',
 		description: 'Recorded standing, scaled 0–5.'
+	},
+	{
+		metric: 'NET_WORTH',
+		level: true,
+		id: 'net-worth',
+		title: 'Net worth by tick',
+		description:
+			'Cash plus fleet resale plus owned kitchens at bid: whether the decisions compounded. Cash alone falls every time an asset is bought.',
+		money: true
+	},
+	{
+		metric: 'SCORE',
+		level: true,
+		id: 'score',
+		title: 'Score by tick',
+		description: 'The live run score, frozen once the run ends.'
 	}
 ];
 
@@ -207,6 +223,80 @@ export const OPERATING_CHARTS: MetricChart[] = [
 	}
 ];
 
+/**
+ * The trade-off decisions, one chart per lever plus a combined spend.
+ *
+ * These are the numbers the epic exists to make visible: without them a player
+ * cannot tell whether upgrading, leasing, insuring or buying a kitchen paid for
+ * itself. Spend series are magnitudes (what left the account); the income series
+ * are what came back.
+ */
+export const DECISION_CHARTS: MetricChart[] = [
+	{
+		metric: 'VEHICLE_UPGRADE_SPEND',
+		id: 'vehicle-upgrade-spend',
+		title: 'Vehicle upgrades by tick',
+		description: 'Cumulative cash spent fitting and removing vehicle modifications, as spend.',
+		money: true
+	},
+	{
+		metric: 'LEASE_SPEND',
+		id: 'lease-spend',
+		title: 'Leases by tick',
+		description: 'Cumulative lease deposits, monthly payments and exit fees, as spend.',
+		money: true
+	},
+	{
+		metric: 'GIG_SHARE_SPEND',
+		id: 'gig-share-spend',
+		title: 'Gig driver shares by tick',
+		description: "Cumulative gig drivers' share of delivery pay, as spend.",
+		money: true
+	},
+	{
+		metric: 'INSURANCE_SPEND',
+		id: 'insurance-spend',
+		title: 'Insurance premiums by tick',
+		description: 'Cumulative premiums paid, as spend. Read it against what it covered.',
+		money: true
+	},
+	{
+		metric: 'INSURANCE_COVERED',
+		id: 'insurance-covered',
+		title: 'Insurance paybacks by tick',
+		description: 'Cumulative tow fees and fines the policy paid back. The vertical gap to premiums is the answer to "was it worth it".',
+		money: true
+	},
+	{
+		metric: 'BUSINESS_SPEND',
+		id: 'business-spend',
+		title: 'Kitchen costs by tick',
+		description: 'Cumulative kitchen purchases, capacity and monthly losses, as spend.',
+		money: true
+	},
+	{
+		metric: 'BUSINESS_INCOME',
+		id: 'business-income',
+		title: 'Kitchen profit by tick',
+		description: 'Cumulative monthly profit from owned kitchens.',
+		money: true
+	},
+	{
+		metric: 'GUARANTEE_BONUS',
+		id: 'guarantee-bonus',
+		title: 'Guarantee bonuses by tick',
+		description: 'Cumulative extra pay from honoured guarantees.',
+		money: true
+	},
+	{
+		metric: 'SURGE_BONUS',
+		id: 'surge-bonus',
+		title: 'Surge bonuses by tick',
+		description: 'Cumulative extra pay from orders out of surged districts.',
+		money: true
+	}
+];
+
 /** Empty metric set, so a component can render before its first fetch. */
 export function emptyMetrics(): Record<AnalyticsMetric, ValueSeries[]> {
 	return {
@@ -229,7 +319,18 @@ export function emptyMetrics(): Record<AnalyticsMetric, ValueSeries[]> {
 		ORDERS_OPEN: [],
 		ORDERS_UNASSIGNED: [],
 		ORDERS_CARRYING: [],
-		STREAK: []
+		STREAK: [],
+		VEHICLE_UPGRADE_SPEND: [],
+		LEASE_SPEND: [],
+		GIG_SHARE_SPEND: [],
+		INSURANCE_SPEND: [],
+		INSURANCE_COVERED: [],
+		BUSINESS_SPEND: [],
+		BUSINESS_INCOME: [],
+		GUARANTEE_BONUS: [],
+		SURGE_BONUS: [],
+		NET_WORTH: [],
+		SCORE: []
 	};
 }
 
