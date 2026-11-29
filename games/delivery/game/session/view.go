@@ -763,7 +763,14 @@ func BuildSnapshot(w *engine.World) Snapshot {
 		}
 	}
 
+	// The fog hides entities, not just terrain: a point inside an unexplored
+	// district is not yet in play, and a car may not step onto it (Walkable
+	// rejects hidden tiles), so listing one would hand the client a goal it can
+	// never reach and leak the layout the fog withholds.
 	for _, k := range city.Kitchens {
+		if city.IsHidden(k.Pos) {
+			continue
+		}
 		queue, slots := w.KitchenQueue(k.ID), w.KitchenSlots(k.ID)
 		snap.City.Kitchens = append(snap.City.Kitchens, PointView{ID: k.ID, Name: k.Name, X: k.Pos.X, Y: k.Pos.Y, QueueLength: &queue, Slots: &slots})
 	}
@@ -785,9 +792,15 @@ func BuildSnapshot(w *engine.World) Snapshot {
 		snap.Customers = append(snap.Customers, p)
 	}
 	for _, d := range city.Depots {
+		if city.IsHidden(d.Pos) {
+			continue
+		}
 		snap.City.Depots = append(snap.City.Depots, PointView{ID: d.ID, Name: d.Name, X: d.Pos.X, Y: d.Pos.Y, ChargeSlots: d.ChargeSlots})
 	}
 	for _, ch := range city.Chargers {
+		if city.IsHidden(ch.Pos) {
+			continue
+		}
 		snap.City.Chargers = append(snap.City.Chargers, PointView{ID: ch.ID, X: ch.Pos.X, Y: ch.Pos.Y})
 	}
 
