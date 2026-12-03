@@ -60,7 +60,7 @@ jobs:
             cp -r "games/$game/maps" "/tmp/pkg/games/$game/maps"
           done
           tar czf /tmp/deploy.tgz -C /tmp/pkg .
-          tar tzf /tmp/deploy.tgz | head -20
+          tar tzf /tmp/deploy.tgz | sed -n '1,20p'
 
       - name: Setup SSH
         env:

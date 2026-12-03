@@ -229,15 +229,15 @@ func TestCustomCitySessionSnapshotAndPersistence(t *testing.T) {
 		t.Fatalf("live session changed with its city: %q", got)
 	}
 	// Saving a published city as its owner puts it back in DRAFT and changes
-	// future loads: a reload re-reads current content, while a live session
-	// keeps its own snapshot. The owner must still see their draft city.
+	// what a NEW session gets. A save freezes the city document it started
+	// from, so an edit to the catalogue never rewrites a reloaded run.
 	mgr.Evict("on-b")
 	reloaded, err = mgr.GetOrLoad("on-b")
 	if err != nil {
 		t.Fatalf("owner could not reload a session on their draft city: %v", err)
 	}
-	if got := reloaded.Snapshot().City.Name; got != "Bravo Edited" {
-		t.Fatalf("reloaded draft-city session = %q, want the edited content", got)
+	if got := reloaded.Snapshot().City.Name; got != "Bravo" {
+		t.Fatalf("reloaded draft-city session = %q, want the frozen content", got)
 	}
 	newB, _, err := mgr.Create("new-b", 9, ownerA, "bravo", engine.ModeStandard, "")
 	if err != nil {
@@ -250,21 +250,25 @@ func TestCustomCitySessionSnapshotAndPersistence(t *testing.T) {
 		t.Fatalf("editing b changed a: %q", got)
 	}
 
-	// Deleting b fails a reload with a clear city error, but leaves the live
-	// session and a's (builtin) city untouched.
+	// Deleting b cannot break a reload: the save carries its own city. It also
+	// leaves the live session and a's (builtin) city untouched.
 	if err := cat.DeleteOwned("bravo", cityconfig.Actor{AccountID: ownerA}); err != nil {
 		t.Fatal(err)
 	}
 	reloaded.Do(func(w *engine.World) { w.Advance() })
-	if got := reloaded.Snapshot().City.Name; got != "Bravo Edited" {
+	if got := reloaded.Snapshot().City.Name; got != "Bravo" {
 		t.Fatalf("live session broke on city deletion: %q", got)
 	}
 	if err := reloaded.Save(); err != nil {
 		t.Fatal(err)
 	}
 	mgr.Evict("on-b")
-	if _, err := mgr.GetOrLoad("on-b"); !errors.Is(err, ErrCityNotFound) {
-		t.Fatalf("reload of deleted city = %v, want ErrCityNotFound", err)
+	reloaded, err = mgr.GetOrLoad("on-b")
+	if err != nil {
+		t.Fatalf("reload of a saved deleted city should use the frozen document: %v", err)
+	}
+	if got := reloaded.Snapshot().City.Name; got != "Bravo" {
+		t.Fatalf("frozen city after deletion = %q", got)
 	}
 	// Listing a save whose city was deleted must still work for a save picker.
 	var listed bool

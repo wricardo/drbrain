@@ -19,6 +19,7 @@ func TestEconomyKitchenSnapshotAPI(t *testing.T) {
 	}
 	for i := range cfg.Kitchens {
 		k := &cfg.Kitchens[i]
+		k.Slots = 2
 		k.PrepTicks = make(map[string]int, len(k.Menu))
 		for _, item := range k.Menu {
 			k.PrepTicks[item] = 80
