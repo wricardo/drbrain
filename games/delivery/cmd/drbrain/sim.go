@@ -223,7 +223,10 @@ func botStep(w *engine.World) {
 	// ticks, the fleet never grew past two cars and 155 of 184 expiries were
 	// unclaimed. One of the pair steps aside.
 	for _, c := range w.Cars {
-		if c.State(w.City) == engine.CarStranded {
+		// A resting car cannot move, so queuing a step every tick would build a
+		// backlog it replays blind once the cooldown ends. The engine's own
+		// autopilot skips these cars; the scripted bot must too.
+		if c.State(w.City) == engine.CarStranded || c.TowCooldownUntil > w.Tick {
 			continue
 		}
 		step := driveStep(w, c)

@@ -19,6 +19,7 @@ func oracleRegressionWorld(t *testing.T, battery, prep int) (*oracle, *driver, *
 	cfg.Kitchens = []engine.KitchenConfig{{ID: "k", Pos: P{X: 2, Y: 1}, Menu: []string{"pizza"}, PrepTicks: map[string]int{"pizza": prep}, Slots: 1}}
 	if prep == 0 {
 		cfg.Kitchens[0].PrepTicks = nil
+		cfg.Kitchens[0].Slots = 0
 	}
 	cfg.Orders.RewardBase = map[string]int{"pizza": cfg.Orders.RewardBase["pizza"]}
 	cfg.Customers = []engine.CustomerConfig{{ID: "c", Pos: P{X: 8, Y: 1}, Demands: []string{"pizza"}, OrderIntervalTicks: 10000}}
@@ -133,7 +134,11 @@ func TestOracleWaitsForRealKitchenPreparation(t *testing.T) {
 	}
 }
 
-func TestOracleRetriesSlippedPickupWithoutLosingWork(t *testing.T) {
+// A kitchen holds any number of cars, so a second car standing on it must not
+// turn the pickup into a refused final step. Before that rule the oracle had to
+// slip and retry; now the first arrival collects the order, once, for one
+// step's travel.
+func TestOracleSecondCarOnKitchenDoesNotBlockPickup(t *testing.T) {
 	ox, d, o := oracleRegressionWorld(t, 40, 0)
 	blocker, err := engine.NewCar("blocker", "Blocker", "test", ox.w.City.Kitchens[0].Pos, ox.cfg.CarClasses)
 	if err != nil {
@@ -142,16 +147,11 @@ func TestOracleRetriesSlippedPickupWithoutLosingWork(t *testing.T) {
 	ox.w.Cars = append(ox.w.Cars, blocker)
 	ox.stepOnto(d, ox.w.City.Kitchens[0].Pos)
 	ox.after(ox.w.Advance())
-	if ox.slips != 1 || o.State != engine.OrderAssigned {
-		t.Fatalf("slip changed work: slips %d, state %s", ox.slips, o.State)
+	if ox.slips != 0 || o.State != engine.OrderPickedUp || len(d.car.Cargo) != 1 {
+		t.Fatalf("shared kitchen blocked pickup: slips %d, state %s, cargo %v", ox.slips, o.State, d.car.Cargo)
 	}
-	if err := ox.w.QueueMove(blocker.ID, engine.East); err != nil {
-		t.Fatal(err)
-	}
-	ox.stepOnto(d, ox.w.City.Kitchens[0].Pos)
-	ox.after(ox.w.Advance())
-	if o.State != engine.OrderPickedUp || len(d.car.Cargo) != 1 || d.car.Battery != 39 {
-		t.Fatalf("retry lost work or double-billed travel: state %s, cargo %v, battery %d", o.State, d.car.Cargo, d.car.Battery)
+	if d.car.Battery != 39 {
+		t.Fatalf("pickup double-billed travel: battery %d, want 39", d.car.Battery)
 	}
 }
 

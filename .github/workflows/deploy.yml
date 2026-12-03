@@ -112,7 +112,7 @@ jobs:
         run: |
           ssh deploy '
             for attempt in $(seq 1 12); do
-              if BASE_URL=http://127.0.0.1:8080 /opt/drbrain/current/deploy/smoke.sh; then
+              if BASE_URL=http://127.0.0.1:8080 GAMES="mazes motor tesla delivery" /opt/drbrain/current/deploy/smoke.sh; then
                 exit 0
               fi
               sleep 5
