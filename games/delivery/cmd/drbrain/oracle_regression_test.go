@@ -16,10 +16,9 @@ func oracleRegressionWorld(t *testing.T, battery, prep int) (*oracle, *driver, *
 	cfg.Layout = []string{"WWWWWWWWWWW", "WDKRRRRRHRW", "WWWWWWWWWWW", "WWWWWWWWWWW", "WWWWWWWWWWW"}
 	cfg.Legend = map[string]string{"W": "water", "D": "depot", "K": "kitchen", "R": "road", "H": "house"}
 	cfg.Items = map[string]string{"pizza": "Pizza"}
-	cfg.Kitchens = []engine.KitchenConfig{{ID: "k", Pos: P{X: 2, Y: 1}, Menu: []string{"pizza"}, PrepTicks: map[string]int{"pizza": prep}, Slots: 1, Bays: 1}}
+	cfg.Kitchens = []engine.KitchenConfig{{ID: "k", Pos: P{X: 2, Y: 1}, Menu: []string{"pizza"}, PrepTicks: map[string]int{"pizza": prep}, Slots: 1}}
 	if prep == 0 {
 		cfg.Kitchens[0].PrepTicks = nil
-		cfg.Kitchens[0].Slots, cfg.Kitchens[0].Bays = 0, 0
 	}
 	cfg.Orders.RewardBase = map[string]int{"pizza": cfg.Orders.RewardBase["pizza"]}
 	cfg.Customers = []engine.CustomerConfig{{ID: "c", Pos: P{X: 8, Y: 1}, Demands: []string{"pizza"}, OrderIntervalTicks: 10000}}

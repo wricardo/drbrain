@@ -184,6 +184,9 @@
 					<div class="flex items-center justify-between text-xs text-faint">
 						<span>
 							at ({car.x},{car.y})
+							{#if car.tows > 0}
+								<span title="Tow history raises the rest period after the next recall">· towed {car.tows}×</span>
+							{/if}
 							{#if car.chargeDue > 0}
 								<span class="text-[var(--color-warn)]">· ${car.chargeDue} due</span>
 							{/if}
@@ -196,6 +199,13 @@
 							{/if}
 						</span>
 					</div>
+
+					{#if car.towCooldownTicks > 0}
+						<div class="text-xs text-[var(--color-warn)]">
+							Resting at the depot after a tow · {car.towCooldownTicks} tick{car.towCooldownTicks === 1 ? '' : 's'} to go
+							<span class="text-faint">— the car may not move, but it can still charge</span>
+						</div>
+					{/if}
 
 					{#if car.lastReject}
 						<div class="text-xs text-[var(--color-warn)]">
@@ -210,6 +220,8 @@
 								<span class="text-faint">— this vehicle cannot enter that lane, terrain or district during peak hours; choose another route or vehicle</span>
 							{:else if car.lastReject === 'NO_BATTERY'}
 								<span class="text-faint">— charge up</span>
+							{:else if car.lastReject === 'TOWED'}
+								<span class="text-faint">— resting at the depot after a tow; the queued move waits</span>
 							{/if}
 						</div>
 					{/if}

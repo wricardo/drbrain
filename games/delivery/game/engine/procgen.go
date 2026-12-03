@@ -322,15 +322,14 @@ func proceduralChunkEffects(city *City, cfg *ProceduralConfig, seed uint64, inde
 
 func proceduralKitchen(city *City, id string, pos Position, menu []string) KitchenConfig {
 	// A city may declare items no restaurant yet serves. Such an item gets an
-	// explicit generated recipe (one tick, one slot/bay), not a runtime default.
-	k := KitchenConfig{ID: id, Name: id, Pos: pos, Menu: menu, PrepTicks: make(map[string]int, len(menu)), Slots: 1, Bays: 1}
+	// explicit generated recipe (one tick, one slot), not a runtime default.
+	k := KitchenConfig{ID: id, Name: id, Pos: pos, Menu: menu, PrepTicks: make(map[string]int, len(menu)), Slots: 1}
 	for _, item := range menu {
 		k.PrepTicks[item] = 1
 		for _, template := range city.Kitchens {
-			if prep, ok := template.PrepTicks[item]; template.Serves(item) && ok && prep > 0 && template.Slots > 0 && template.Bays > 0 {
+			if prep, ok := template.PrepTicks[item]; template.Serves(item) && ok && prep > 0 && template.Slots > 0 {
 				k.PrepTicks[item] = prep
 				k.Slots = max(k.Slots, template.Slots)
-				k.Bays = max(k.Bays, template.Bays)
 				break
 			}
 		}

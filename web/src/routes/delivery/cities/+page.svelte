@@ -109,7 +109,9 @@
 				<li class="db-panel flex min-w-0 flex-col gap-4 p-4">
 					<div class="min-w-0">
 						<div class="flex flex-wrap items-center gap-2">
-							<h2 class="truncate text-lg font-bold tracking-tight">{city.name}</h2>
+							<h2 class="truncate text-lg font-bold tracking-tight">
+								<a class="hover:underline" href={`/delivery/cities/${encodeURIComponent(city.id)}`}>{city.name}</a>
+							</h2>
 							<span
 								class="rounded border px-2 py-0.5 text-[11px] font-semibold {city.status ===
 								'PUBLISHED'

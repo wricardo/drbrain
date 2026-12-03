@@ -29,6 +29,10 @@ export interface Mutation {
 	deliverySetSpeed: Delivery_Snapshot;
 	/** Point an order at a car. Only the first assignment re-quotes its deadline from that car's position; later assignments keep the deadline, so re-assigning cannot outrun expiry. With the autopilot licence owned, the first assignment to a car that is not already in auto-run enables auto-run and plans the pickup, so assigning is the whole instruction; a car already driving its assigned work is not interrupted. Without the licence the car stays manual. Creator-only, as moveCar. */
 	deliveryAssignOrder: Delivery_Snapshot;
+	/** Apply several order-to-car assignments atomically: either every one is committed or none is, and a refusal leaves the world exactly as it was. An empty list is INVALID_ARGUMENT. Creator-only, as moveCar. */
+	deliveryAssignOrders: Delivery_Snapshot;
+	/** Move an assigned order to another car in one atomic step. The deadline is kept (assignment never shortens it), and a refusal leaves the original assignment untouched instead of returning the order to the pending pool the way unassign + assign can. Batch members move as their whole batch. Only ASSIGNED orders are accepted; picked-up cargo cannot be reassigned. Creator-only, as moveCar. */
+	deliveryReassignOrder: Delivery_Snapshot;
 	/** Remove the car from an order, returning it to PENDING. Creator-only, as moveCar. */
 	deliveryUnassignOrder: Delivery_Snapshot;
 	/** Transfer a PICKED_UP order between distinct cars standing on the same depot tile. Requires transfer to be unlocked, room after other reservations and compatible cold cargo. No time or cash cost; delivery and spoil clocks stay unchanged. Creator-only; finished runs return GAME_OVER. */
@@ -63,7 +67,7 @@ export interface Mutation {
 	deliveryBuyKitchenSlots: Delivery_Snapshot;
 	/** Enrol in (true) or cancel (false) the monthly insurance policy. Creator-only. */
 	deliverySetInsurance: Delivery_Snapshot;
-	/** Promise an order under the guarantee lever. Must be set before pickup; a delivered or picked-up order cannot be guaranteed. Creator-only. */
+	/** Promise an order under the guarantee lever. Must be set before pickup; a delivered or picked-up order cannot be guaranteed. Any failure — late, expired, spoiled, or declining the promised order — scales its satisfaction loss by the lever's penalty, so a promise cannot be abandoned for free. Creator-only. */
 	deliverySetOrderGuarantee: Delivery_Snapshot;
 	/** Turn district surge pricing on or off. Creator-only. */
 	deliverySetSurge: Delivery_Snapshot;
@@ -77,7 +81,7 @@ export interface Mutation {
 	deliverySetAutoRun: Delivery_Snapshot;
 	/** Cancel a car's route, queued movement and automatic driving. Creator-only; returns GAME_OVER after the run ends. */
 	deliveryCancelDrive: Delivery_Snapshot;
-	/** Return a stranded car to its nearest depot for a fee. Creator-only, as moveCar. */
+	/** Return a stranded car to its nearest depot for a fee. Orders assigned to it but not yet picked up return to the pending pool; cargo already aboard stays with the car. The car then rests for a cooldown that grows with its tow history. Creator-only, as moveCar. */
 	deliveryTowCar: Delivery_Snapshot;
 	/** Persist the save to PostgreSQL now. Creator-only, as moveCar. */
 	deliverySaveSession: Delivery_Snapshot;
@@ -128,7 +132,7 @@ export interface Subscription {
  * Operational series available from metricHistory: cumulative counters, balances,
  * and per-tick order-state levels.
  */
-export type Delivery_AnalyticsMetric = 'MONEY' | 'BOXES_DELIVERED' | 'REPUTATION' | 'DELIVERIES' | 'LATE_DELIVERIES' | 'EXPIRED_ORDERS' | 'ORDERS_SPOILED' | 'ORDERS_CREATED' | 'DELIVERY_INCOME' | 'ORDER_FINES' | 'OPERATIONS_SPEND' | 'WAGE_SPEND' | 'MAINTENANCE_SPEND' | 'RENT_SPEND' | 'CHARGING_SPEND' | 'TOW_SPEND' | 'ORDERS_OPEN' | 'ORDERS_UNASSIGNED' | 'ORDERS_CARRYING' | 'STREAK' | 'VEHICLE_UPGRADE_SPEND' | 'LEASE_SPEND' | 'GIG_SHARE_SPEND' | 'INSURANCE_SPEND' | 'INSURANCE_COVERED' | 'BUSINESS_SPEND' | 'BUSINESS_INCOME' | 'GUARANTEE_BONUS' | 'SURGE_BONUS' | 'NET_WORTH' | 'SCORE';
+export type Delivery_AnalyticsMetric = 'MONEY' | 'BOXES_DELIVERED' | 'REPUTATION' | 'DELIVERIES' | 'LATE_DELIVERIES' | 'EXPIRED_ORDERS' | 'ORDERS_SPOILED' | 'ORDERS_CREATED' | 'DELIVERY_INCOME' | 'ORDER_FINES' | 'OPERATIONS_SPEND' | 'WAGE_SPEND' | 'MAINTENANCE_SPEND' | 'RENT_SPEND' | 'CHARGING_SPEND' | 'TOW_SPEND' | 'TOWS' | 'ORDERS_OPEN' | 'ORDERS_UNASSIGNED' | 'ORDERS_CARRYING' | 'STREAK' | 'VEHICLE_UPGRADE_SPEND' | 'LEASE_SPEND' | 'GIG_SHARE_SPEND' | 'INSURANCE_SPEND' | 'INSURANCE_COVERED' | 'BUSINESS_SPEND' | 'BUSINESS_INCOME' | 'GUARANTEE_BONUS' | 'SURGE_BONUS' | 'NET_WORTH' | 'SCORE';
 
 export type Delivery_BuildKind = 'CHARGER' | 'ROAD' | 'BRIDGE' | 'DEPOT' | 'CHARGING_HUB';
 
@@ -193,7 +197,7 @@ export type Delivery_OrderState = 'PENDING' | 'ASSIGNED' | 'PICKED_UP' | 'DONE' 
  * the car stays where it is. Checks run in a fixed order and the first failure is
  * reported.
  */
-export type Delivery_RejectReason = 'BAD_DIRECTION' | 'OFF_GRID' | 'BLOCKED' | 'NO_BATTERY' | 'CLOSED' | 'OCCUPIED' | 'RESTRICTED';
+export type Delivery_RejectReason = 'BAD_DIRECTION' | 'OFF_GRID' | 'BLOCKED' | 'NO_BATTERY' | 'CLOSED' | 'OCCUPIED' | 'RESTRICTED' | 'TOWED';
 
 /**
  * How to order the session list.
@@ -343,6 +347,10 @@ export interface Delivery_AdminDeleteResult {
  * charges, because battery already in the car still has to be bought back.
  */
 export interface Delivery_AssignQuote {
+	/** Order this quote prices, so a batch of quotes keeps every row identifiable. */
+	orderId: string;
+	/** Car this quote prices. */
+	carId: string;
 	/** Whether assignOrder would accept it and this car's class can drive both legs. */
 	valid: boolean;
 	/** Why not, when valid is false; empty otherwise. */
@@ -565,6 +573,10 @@ export interface Delivery_CarView {
 	gigNoShow: boolean;
 	/** True while this car is being paid overtime for the current day. */
 	overtime: boolean;
+	/** How many times this car has been towed to a depot over its life. The rest period after each tow grows with this count, so repeat recalls cost more time as well as money. */
+	tows: number;
+	/** Ticks remaining before this car may move again after a tow; zero when it is free to drive. The car still charges at the depot during the rest. */
+	towCooldownTicks: number;
 }
 
 /**
@@ -1283,6 +1295,12 @@ export interface Delivery_Position {
 export interface Delivery_Query {
 	/** Price assigning orderId to carId: on-time pay, the energy both legs burn and its cost, the margin and the deadline it would set. Read-only; refusals are valid=false with the reason, unknown ids are NOT_FOUND. */
 	assignQuote: Delivery_AssignQuote;
+	/** Price one order on several cars, or on the whole fleet when `carIds` is omitted, in the order asked. One call replaces a round trip per candidate. Unknown order or car ids are NOT_FOUND; duplicate car ids collapse to the first occurrence. */
+	assignQuotes: Delivery_AssignQuote[];
+	/** Price the open orders this car could take: pending orders and orders already assigned to it, newest first, up to `limit` (1..200, default 50). Orders held by another car are omitted because assigning them would be refused; an order this car cannot take stays in the list with valid=false. Unknown car id is NOT_FOUND. */
+	carQuotes: Delivery_AssignQuote[];
+	/** Price driving one car to a tile without moving it, using the engine's class-aware routing so the answer matches what an assignment or the route planner would drive. No directions are returned: the route-planner licence still owns planning. Unknown car id is NOT_FOUND; a tile off the map is INVALID_ARGUMENT; an unreachable tile returns reachable=false with a reason. */
+	routeQuote: Delivery_RouteQuote;
 	/** Price fitting a vehicle modification to a car before paying for it. Read-only; a refusal is valid=false with the reason, unknown ids are NOT_FOUND. */
 	modQuote: Delivery_ModQuote;
 	/** One kitchen's trading history and trailing profit. Read-only; null when the kitchen is unknown, hidden, or the business mechanic is locked. */
@@ -1308,6 +1326,8 @@ export interface Delivery_Query {
 	tickDurations: Delivery_ValueSeries[];
 	/** One session's full state. Loads the PostgreSQL row when not in memory. */
 	session: Delivery_Snapshot;
+	/** The city document this run was created from, frozen into its save at creation and reloaded from that save rather than from the catalogue. Its keys are the ones players author, exactly like `cityConfig`, but a later edit to the catalogue city never changes it. Unknown session is NOT_FOUND. */
+	sessionConfig: string;
 	/** Per-tick world frames recorded for one session, oldest first. This is the replayable tick log, not the save: the authoritative latest state is `session`. Frames carry cars, live orders, balances and counters; the append-only cash/reputation statements, the event feed and terminal (done or expired) orders are not repeated per frame.  Every completed tick is kept for the life of the session, so tick 1 is always readable. `fromTick`/`toTick` are inclusive tick bounds. `afterTick` is a keyset cursor returning only frames with tick > afterTick, which makes forward paging exact and cheap: pass the last returned tick. `limit` defaults to 100 and is capped at 500. An unknown session is NOT_FOUND. */
 	tickSnapshots: Delivery_TickSnapshot[];
 	/** A window of the city around one car, for cheap agent polling.  radius is the half-width in tiles and is clamped to 10; a larger value returns the same window as 10. */
@@ -1337,6 +1357,30 @@ export interface Delivery_RiskView {
 	insurancePremium: number;
 	/** Districts currently under surge pricing, sorted. */
 	surgedDistricts: string[];
+}
+
+/**
+ * The read-only price of driving one car to one tile: the class-aware route the
+ * engine itself would take, not a client's own search. It respects closures,
+ * terrain access, storms and the car's step cost, and ignores other cars, exactly
+ * like an assignment quote. Reachability is false, with a reason, when no route
+ * exists.
+ */
+export interface Delivery_RouteQuote {
+	/** True when a route exists. */
+	reachable: boolean;
+	/** Why no route exists; empty when reachable. */
+	reason: string;
+	/** Tiles on the route. Zero when the car is already there. */
+	tiles: number;
+	/** Battery units the drive burns, including ground and storm surcharge. */
+	energy: number;
+	/** Cheapest dollars per battery unit at a working depot or charger. */
+	energyUnitPrice: number;
+	/** ceil(energy × energyUnitPrice). */
+	energyCost: number;
+	/** The car's battery after the drive; negative means it must charge. */
+	batteryAfter: number;
 }
 
 /**
@@ -1516,7 +1560,7 @@ export interface Delivery_SurgeOffer {
 	payBonusPct: number;
 	/** Customer cooldown as a percentage of normal; above 100 means fewer orders. */
 	cooldownPct: number;
-	/** Relationship points lost per month in a surged district, as a percentage of the configured per-outcome change. */
+	/** Relationship lost per accounting month by every revealed, non-churned customer in a surged district, as a whole percentage of the configured expiry loss (|satisfaction.expired|). Applied after the ordinary drift and can push a customer below the churn threshold. */
 	satisfactionDriftPct: number;
 }
 
@@ -1550,6 +1594,10 @@ export interface Delivery_TickCar {
 	lastReject: string;
 	/** Successful moves taken by this tick. */
 	stepsTaken: number;
+	/** Tows this car had taken by this tick. */
+	tows: number;
+	/** Ticks still to wait before this car could move again at this tick. */
+	towCooldownTicks: number;
 }
 
 /**
@@ -3152,6 +3200,14 @@ export interface Tesla_VisitedPark {
 	id: string;
 	/** True once the Tesla has entered the park. */
 	visited: boolean;
+}
+
+/**
+ * One order-to-car commitment in an atomic batch.
+ */
+export interface Delivery_AssignInput {
+	orderId: string;
+	carId: string;
 }
 
 export interface Delivery_SessionClaimInput {

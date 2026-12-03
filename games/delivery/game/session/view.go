@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
@@ -99,6 +100,41 @@ func (s *Session) AssignQuote(orderID, carID string) (engine.AssignQuote, error)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.world.AssignQuote(orderID, carID)
+}
+
+// AssignQuotes prices one order on several cars (nil means the whole fleet).
+// It takes the write lock for the same route-cache reason as AssignQuote.
+func (s *Session) AssignQuotes(orderID string, carIDs []string) ([]engine.AssignQuote, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.world.AssignQuotes(orderID, carIDs)
+}
+
+// CarQuotes prices the open orders one car could take, newest first.
+func (s *Session) CarQuotes(carID string, limit int) ([]engine.AssignQuote, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.world.CarQuotes(carID, limit)
+}
+
+// CarRouteQuote prices driving one car to a tile without moving it.
+func (s *Session) CarRouteQuote(carID string, pos engine.Position) (engine.RouteQuote, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.world.CarRouteQuote(carID, pos)
+}
+
+// ConfigJSON returns the city document this session was created from. The
+// config is immutable for the session's life, so this needs no lock.
+func (s *Session) ConfigJSON() (string, error) {
+	if s.cfg == nil {
+		return "", fmt.Errorf("session %s has no city config", s.ID)
+	}
+	raw, err := json.Marshal(s.cfg)
+	if err != nil {
+		return "", fmt.Errorf("encode session %s city config: %w", s.ID, err)
+	}
+	return string(raw), nil
 }
 
 // ModQuote prices fitting a modification on a car, read-only. It takes the
@@ -402,6 +438,13 @@ type CarView struct {
 	GigNoShow bool `json:"gig_no_show"`
 	// Overtime is true while the car is being paid overtime for today.
 	Overtime bool `json:"overtime"`
+
+	// Tows is how many times this car has been recalled to a depot. It is
+	// history that raises the rest period after the next tow.
+	Tows int `json:"tows"`
+	// TowCooldownTicks is the remaining depot rest after a tow; zero when the
+	// car may move. It is a countdown, not the configured duration.
+	TowCooldownTicks int `json:"tow_cooldown_ticks"`
 }
 
 // LeaseView is one car's live lease. Terms were fixed at signing, so a later
@@ -596,25 +639,27 @@ func BuildCarView(c *engine.Car, w *engine.World) CarView {
 		ID: c.ID, Name: c.Name, Class: c.ClassName,
 		X: c.Pos.X, Y: c.Pos.Y,
 		Battery: c.Battery, MaxBattery: c.Class.MaxBattery,
-		BatteryPct:    c.BatteryPct(),
-		Capacity:      c.Class.Capacity,
-		Load:          c.Load(),
-		FreeBoxes:     c.FreeBoxes(),
-		Cargo:         nonNilStrings(c.Cargo),
-		State:         string(c.State(w.City)),
-		Queued:        string(c.QueuedMove),
-		QueuedMoves:   queuedDirections(c),
-		LastReject:    string(c.LastReject),
-		ChargeDue:     c.ChargeDue,
-		PurchasePrice: c.PaidPrice(),
-		ResaleValue:   w.CarSaleValue(c),
-		StepCost:      c.Class.StepCost,
-		Stops:         make([]PositionView, len(c.Stops)),
-		AutoRun:       c.AutoRun,
-		Mods:          nonNilStrings(c.Mods),
-		Gig:           c.Gig,
-		GigNoShow:     w.GigNoShow(c),
-		Overtime:      w.CarOnOvertime(c),
+		BatteryPct:       c.BatteryPct(),
+		Capacity:         c.Class.Capacity,
+		Load:             c.Load(),
+		FreeBoxes:        c.FreeBoxes(),
+		Cargo:            nonNilStrings(c.Cargo),
+		State:            string(c.State(w.City)),
+		Queued:           string(c.QueuedMove),
+		QueuedMoves:      queuedDirections(c),
+		LastReject:       string(c.LastReject),
+		ChargeDue:        c.ChargeDue,
+		PurchasePrice:    c.PaidPrice(),
+		ResaleValue:      w.CarSaleValue(c),
+		StepCost:         c.Class.StepCost,
+		Stops:            make([]PositionView, len(c.Stops)),
+		AutoRun:          c.AutoRun,
+		Mods:             nonNilStrings(c.Mods),
+		Gig:              c.Gig,
+		GigNoShow:        w.GigNoShow(c),
+		Overtime:         w.CarOnOvertime(c),
+		Tows:             c.Tows,
+		TowCooldownTicks: int(w.TowCooldownRemaining(c)),
 	}
 	if c.Lease != nil {
 		out.Lease = &LeaseView{

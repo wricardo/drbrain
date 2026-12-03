@@ -126,7 +126,7 @@ export function starterCityConfig(name = 'New city'): Record<string, unknown> {
 				disruption_rate: { base: 0, per_p: 0.1, min: 0, max: 3 }
 			}
 		},
-		fleet: { tow_fee_per_tile: 2, tow_fee_min: 25 },
+		fleet: { tow_fee_per_tile: 2, tow_fee_min: 25, tow_cooldown_ticks: 20, tow_cooldown_growth: 10 },
 		charging: {
 			depot_rate: 6,
 			charger_rate: 2,

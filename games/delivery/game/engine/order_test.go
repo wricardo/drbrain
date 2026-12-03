@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/json"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -213,6 +214,60 @@ func TestAssignToFullCarIsRejected(t *testing.T) {
 		if err := w.AssignOrder(o.ID, car.ID); err == nil {
 			t.Fatal("expected assignment to a full car to fail")
 		}
+	}
+}
+
+// TestAssignToStrandedCarIsRejected pins that a car out of battery away from a
+// charger cannot be promised work: it cannot drive, so the assignment would
+// only surface as a refusal at pickup. A flat car parked on a charger is
+// CHARGING rather than stranded, because it can recover on its own, and that
+// one must still accept work.
+func TestAssignToStrandedCarIsRejected(t *testing.T) {
+	w := orderWorld(t)
+	w.Advance()
+	o := firstOrder(t, w)
+	car := w.Cars[0]
+
+	// A plain road tile, so nothing recharges it.
+	car.Pos = Position{3, 1}
+	car.Battery = 0
+	if got := car.State(w.City); got != CarStranded {
+		t.Fatalf("state at %s with no battery = %q, want %q", car.Pos, got, CarStranded)
+	}
+
+	err := w.AssignOrder(o.ID, car.ID)
+	if err == nil {
+		t.Fatal("assigned an order to a stranded car")
+	}
+	if !strings.Contains(err.Error(), "stranded") {
+		t.Fatalf("refusal = %q, want it to name the stranding", err)
+	}
+	if o.State != OrderPending || o.AssignedCar != "" {
+		t.Fatalf("refused assignment changed the order: state=%s car=%q", o.State, o.AssignedCar)
+	}
+	if car.AutoRun {
+		t.Fatal("refused assignment enabled auto-run on a stranded car")
+	}
+
+	quote, err := w.AssignQuote(o.ID, car.ID)
+	if err != nil {
+		t.Fatalf("quote: %v", err)
+	}
+	if quote.Valid {
+		t.Fatal("quote called a stranded car a valid target")
+	}
+	if !strings.Contains(quote.Reason, "stranded") {
+		t.Fatalf("quote reason = %q, want it to name the stranding", quote.Reason)
+	}
+
+	// Back onto the depot charger: still flat, but recovering, so it is
+	// charging rather than stranded and the order may be promised to it.
+	car.Pos = Position{1, 1}
+	if got := car.State(w.City); got != CarCharging {
+		t.Fatalf("state on the depot charger with no battery = %q, want %q", got, CarCharging)
+	}
+	if err := w.AssignOrder(o.ID, car.ID); err != nil {
+		t.Fatalf("assign to a charging car: %v", err)
 	}
 }
 

@@ -328,7 +328,6 @@ func TestScheduledPromisesSurviveSameTickKitchenReservations(t *testing.T) {
 	w := specializedWorld(t, KindScheduled)
 	w.City.Kitchens[0].PrepTicks = map[string]int{"pizza": 200}
 	w.City.Kitchens[0].Slots = 1
-	w.City.Kitchens[0].Bays = 1
 	grant(w, MechKitchenPrep)
 	first := spawnSpecialized(t, w)
 	if first.ReadyTick != 200 || first.DeadlineTick != 230 {

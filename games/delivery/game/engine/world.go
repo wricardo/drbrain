@@ -789,6 +789,16 @@ type plannedMove struct {
 // cars did this tick — which is what lets Advance decide the whole fleet's moves
 // before applying any of them.
 func (w *World) planMove(car *Car) (plannedMove, bool) {
+	// A towed car rests at the depot before it may drive again. The check runs
+	// before the queue is consumed: the rest is not the player's plan failing,
+	// and draining their route while the car cannot move would lose it. The
+	// message names the end tick rather than the remaining count so the feed
+	// announces the rest period once instead of every tick.
+	if car.TowCooldownUntil > w.Tick {
+		w.blocked(car, RejectTowed,
+			fmt.Sprintf("%s is resting at the depot until tick %d after a tow", car.Name, car.TowCooldownUntil))
+		return plannedMove{}, false
+	}
 	dir := car.popMove()
 	if dir == "" {
 		return plannedMove{}, false
@@ -971,10 +981,10 @@ func (w *World) CarsAt(p Position) int {
 func (w *World) carsAt(p Position) int { return w.CarsAt(p) }
 
 // HasRoom reports whether p holds one more car right now: it compares the live
-// car count with City.CarCapacity. Depots are unlimited, a standalone charger
-// holds its authored capacity (default 1), every other on-grid tile holds one,
-// and off-grid holds none. This checks occupancy only, not whether a car could
-// drive there.
+// car count with City.CarCapacity. Depots, kitchens and customer addresses are
+// unlimited; a standalone charger holds its authored capacity (default 1);
+// every other on-grid tile holds one, and off-grid holds none. This checks
+// occupancy only, not whether a car could drive there.
 func (w *World) HasRoom(p Position) bool {
 	return w.carsAt(p) < w.City.CarCapacity(p)
 }
@@ -1384,14 +1394,35 @@ func (w *World) Tow(carID string) error {
 
 	car.Pos = dest.Pos
 	car.Battery = 1 // towed in, not repaired: it must charge up properly
-	cancelAutomation(car)
+	// The tow interrupts the leg, not the player's instruction: a self-driving
+	// car stays self-driving and resumes once its cooldown ends.
+	stopAutopilotLeg(car)
+	released := w.releaseAssignedOrders(car)
 	car.LastReject = RejectNone
 	car.rejectAnnounced = ""
+	car.Tows++
 	w.Ledger.Tows++
-	if fee > 0 {
-		w.emit(EventTowed, car, fmt.Sprintf("%s towed to %s (-$%d)", car.Name, dest.ID, fee))
+	cooldown := w.TowCooldownAfter(car)
+	if cooldown > 0 {
+		car.TowCooldownUntil = w.Tick + cooldown
 	} else {
-		w.emit(EventTowed, car, fmt.Sprintf("%s towed to %s", car.Name, dest.ID))
+		car.TowCooldownUntil = 0
+	}
+	notes := ""
+	if cooldown > 0 {
+		notes = fmt.Sprintf(", resting %d ticks", cooldown)
+	}
+	if released > 0 {
+		word := "orders"
+		if released == 1 {
+			word = "order"
+		}
+		notes += fmt.Sprintf(", %d assigned %s released", released, word)
+	}
+	if fee > 0 {
+		w.emit(EventTowed, car, fmt.Sprintf("%s towed to %s (-$%d%s)", car.Name, dest.ID, fee, notes))
+	} else {
+		w.emit(EventTowed, car, fmt.Sprintf("%s towed to %s%s", car.Name, dest.ID, notes))
 	}
 	return nil
 }

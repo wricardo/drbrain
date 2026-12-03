@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import OrdersPanel from './OrdersPanel.svelte';
-import { api, type OrderView, type Snapshot } from './api';
+import { api, type CarView, type OrderView, type Snapshot } from './api';
 
 beforeEach(() => localStorage.clear());
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -209,6 +209,41 @@ describe('specialized order presentation', () => {
 		await rerender({ ...props, selectedCarCapacity: 13 });
 		await fireEvent.click(screen.getAllByRole('button', { name: 'Assign batch' })[0]);
 		expect(onAssign).toHaveBeenCalledExactlyOnceWith('first', 'car');
+	});
+});
+
+describe('stranded cars', () => {
+	// Kitchen (K) with the customer (H) across a short road, so the client can
+	// price a route to each car.
+	const city = { width: 6, height: 5, rows: ['WWWWWW', 'WKRHRW', 'WRRRRW', 'WRRRRW', 'WWWWWW'] };
+	const stranded = {
+		id: 'car_1', name: 'Car 1', x: 1, y: 1, battery: 0, stepCost: 1,
+		capacity: 24, load: 0, cargo: [], state: 'STRANDED'
+	} as unknown as CarView;
+	const healthy = {
+		id: 'car_2', name: 'Car 2', x: 2, y: 2, battery: 18, stepCost: 1,
+		capacity: 24, load: 0, cargo: [], state: 'IDLE'
+	} as unknown as CarView;
+
+	it('disables a stranded candidate and says why', async () => {
+		const onAssign = vi.fn();
+		render(OrdersPanel, { orders: [order], cars: [stranded, healthy], city, tick: 0, selectedCarId: 'car_2', onAssign });
+		const stuck = screen.getByTitle('Car 1 is stranded; tow it to a depot before assigning work');
+		expect((stuck as HTMLButtonElement).disabled).toBe(true);
+		expect(screen.getByText(/stranded · tow it to a depot first/)).toBeTruthy();
+		await fireEvent.click(stuck);
+		expect(onAssign).not.toHaveBeenCalled();
+		expect((screen.getByTitle('Assign Pizza to Car 2') as HTMLButtonElement).disabled).toBe(false);
+	});
+
+	it('blocks the selected-car fallback when that car is stranded', async () => {
+		const onAssign = vi.fn();
+		render(OrdersPanel, { orders: [order], cars: [stranded], selectedCarId: 'car_1', selectedCarCapacity: 24, onAssign });
+		const button = screen.getByRole('button', { name: 'Car is stranded' });
+		expect((button as HTMLButtonElement).disabled).toBe(true);
+		expect(screen.getByText(/Tow it to a depot first/)).toBeTruthy();
+		await fireEvent.click(button);
+		expect(onAssign).not.toHaveBeenCalled();
 	});
 });
 

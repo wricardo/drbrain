@@ -201,10 +201,9 @@ type KitchenConfig struct {
 	Menu []string `json:"menu"`
 
 	// PrepTicks is the preparation duration per menu item. Declaring prep or
-	// unlocking kitchen_prep requires every menu item, Slots and Bays.
+	// unlocking kitchen_prep requires every menu item and Slots.
 	PrepTicks map[string]int `json:"prep_ticks,omitempty"`
 	Slots     int            `json:"slots,omitempty"`
-	Bays      int            `json:"bays,omitempty"`
 }
 
 // CustomerConfig is a dropoff point that raises orders for the items it
@@ -661,7 +660,11 @@ type AutomationConfig struct {
 	AutopilotPerDay    int     `json:"autopilot_per_day"`
 	RechargeTo         float64 `json:"recharge_to"`
 	IdleReturnDepot    bool    `json:"idle_return_depot"`
-	ChargeMargin       int     `json:"charge_margin"`
+	// ChargeMargin is the reserve the autopilot keeps so a car can always reach
+	// a charger after a leg, counted in STEPS of the car's class rather than
+	// battery units: a van spends two units per step and a truck three, so a
+	// unit margin of 3 (one van step) let those classes plan themselves dry.
+	ChargeMargin int `json:"charge_margin"`
 	// ChargeTickValue is the dollars one tick of a car's time is worth when
 	// the autopilot chooses where to recharge: it minimises the refill bill
 	// plus (drive + charge ticks) × this value. Optional: 0 (absent) keeps the
@@ -779,6 +782,18 @@ type FleetConfig struct {
 	// and the move-one-tile-per-tow exploit is never cheaper than driving.
 	// Required: non-negative. Suggested: 25.
 	TowFeeMin int `json:"tow_fee_min"`
+
+	// TowCooldownTicks is how many ticks a car sits at the depot after its
+	// first tow before it may move again. Required: non-negative. Suggested:
+	// 20 on a city with 120-tick days. Zero disables the rest period.
+	TowCooldownTicks int `json:"tow_cooldown_ticks"`
+
+	// TowCooldownGrowth is the extra cooldown added for every tow the car has
+	// already had, so a repeat offender is parked longer each time:
+	// TowCooldownTicks + (car.Tows-1) * TowCooldownGrowth after the tow.
+	// Required: non-negative. Suggested: 10. Ignored when TowCooldownTicks is
+	// zero.
+	TowCooldownGrowth int `json:"tow_cooldown_growth"`
 }
 
 // TierConfig is one rung of the progression ladder.

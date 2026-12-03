@@ -22,6 +22,72 @@ func (w *World) TowFee(car *Car, dest Position) int {
 	return fee
 }
 
+// TowCooldownAfter is the depot rest period a car earns by being towed for the
+// Nth time, where car.Tows already counts the tow that just happened.
+//
+// The first tow costs TowCooldownTicks; every prior tow adds
+// TowCooldownGrowth, so money cannot keep buying the same shortcut. A zero
+// base disables the mechanic, which is the default for maps written before it
+// existed.
+func (w *World) TowCooldownAfter(car *Car) int64 {
+	if w.fleet.TowCooldownTicks <= 0 {
+		return 0
+	}
+	tows := car.Tows
+	if tows < 1 {
+		tows = 1
+	}
+	return int64(w.fleet.TowCooldownTicks) + int64(tows-1)*int64(w.fleet.TowCooldownGrowth)
+}
+
+// TowCooldownRemaining is how many ticks the car must still sit before it may
+// move. It is zero for a car that has never been towed and for one whose rest
+// period has expired.
+func (w *World) TowCooldownRemaining(car *Car) int64 {
+	if car.TowCooldownUntil <= w.Tick {
+		return 0
+	}
+	return car.TowCooldownUntil - w.Tick
+}
+
+// releaseAssignedOrders returns every order this car claimed but had not
+// picked up to the pending pool, so the rest of the fleet can take the work
+// while the car sits out its tow cooldown. Cargo already aboard stays aboard:
+// a tow moves the vehicle, and the boxes travel with it rather than being
+// teleported back to the kitchen. The count is the number of orders released.
+//
+// Batch members are released together, matching UnassignOrder's rule that one
+// unpicked member takes the whole batch back. Terminal and picked-up members
+// are never touched.
+func (w *World) releaseAssignedOrders(car *Car) int {
+	released := 0
+	batches := map[string]bool{}
+	for _, o := range w.Orders {
+		if o.AssignedCar != car.ID || o.State != OrderAssigned {
+			continue
+		}
+		if o.BatchID != "" {
+			batches[o.BatchID] = true
+			continue
+		}
+		o.AssignedCar, o.State = "", OrderPending
+		released++
+	}
+	if len(batches) > 0 {
+		for _, o := range w.Orders {
+			if o.BatchID == "" || !batches[o.BatchID] || o.State != OrderAssigned {
+				continue
+			}
+			o.AssignedCar, o.State = "", OrderPending
+			released++
+		}
+	}
+	// The wait permission refers to orders that are no longer assigned; the
+	// next car to take them must make its own kitchen arrival.
+	car.WaitingAt, car.WaitingOrders = nil, nil
+	return released
+}
+
 // towDistance is the distance a tow is priced on, and the distance used to pick
 // which depot is nearest.
 //

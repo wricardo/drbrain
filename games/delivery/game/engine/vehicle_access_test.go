@@ -192,14 +192,14 @@ func TestVehicleAccessDeadlineDistanceRemainsClassAgnostic(t *testing.T) {
 	goal := Position{4, 3}
 	w.City.Grid[3][3] = LaneTile
 	before := w.routeDistance(car.Pos, goal)
-	estimate := w.estimateFrom(car.Pos, car.Pos, goal, 0)
+	estimate := w.estimateFrom(car.Pos, car.Pos, goal, 0, 0)
 	car.Class.RestrictedTerrain = []string{"road", "lane"}
 	car.Class.PeakBannedDistricts = []string{"downtown"}
 	car.Class.IgnoresClosures = true
 	if got := w.routeDistance(car.Pos, goal); got != before || got != 2 {
 		t.Fatalf("access/peak changed customer route: got %d, before %d", got, before)
 	}
-	if got := w.estimateFrom(car.Pos, car.Pos, goal, 0); got != estimate {
+	if got := w.estimateFrom(car.Pos, car.Pos, goal, 0, 0); got != estimate {
 		t.Fatalf("access/peak changed deadline estimate: got %d, before %d", got, estimate)
 	}
 }

@@ -1,5 +1,5 @@
 {
-  "schema_version": 22,
+  "schema_version": 23,
   "name": "DrBrain Sandbox",
   "width": 34,
   "height": 25,
@@ -67,8 +67,7 @@
       "prep_ticks": {
         "pizza": 8
       },
-      "slots": 2,
-      "bays": 2
+      "slots": 2
     }
   ],
   "customers": [
@@ -817,8 +816,7 @@
               "prep_ticks": {
                 "meds": 5
               },
-              "slots": 2,
-              "bays": 2
+              "slots": 2
             }
           ]
         },
@@ -942,8 +940,7 @@
               "prep_ticks": {
                 "sushi": 10
               },
-              "slots": 2,
-              "bays": 2
+              "slots": 2
             }
           ]
         },
@@ -1074,8 +1071,7 @@
                 "pizza": 8,
                 "sushi": 10
               },
-              "slots": 2,
-              "bays": 2
+              "slots": 2
             }
           ]
         },
@@ -1199,8 +1195,7 @@
                 "pizza": 8,
                 "meds": 5
               },
-              "slots": 1,
-              "bays": 2
+              "slots": 1
             },
             {
               "id": "k_court_b",
@@ -1217,8 +1212,7 @@
                 "sushi": 10,
                 "meds": 5
               },
-              "slots": 1,
-              "bays": 2
+              "slots": 1
             }
           ]
         },
@@ -1333,8 +1327,7 @@
                 "pizza": 8,
                 "sushi": 10
               },
-              "slots": 3,
-              "bays": 2
+              "slots": 3
             }
           ]
         },
@@ -1458,8 +1451,7 @@
               "prep_ticks": {
                 "meds": 5
               },
-              "slots": 2,
-              "bays": 2
+              "slots": 2
             }
           ]
         },
@@ -1581,8 +1573,7 @@
                 "pizza": 8,
                 "meds": 5
               },
-              "slots": 2,
-              "bays": 2
+              "slots": 2
             }
           ]
         },
@@ -1773,8 +1764,7 @@
                 "meds": 5,
                 "pizza": 8
               },
-              "slots": 2,
-              "bays": 2
+              "slots": 2
             }
           ]
         },

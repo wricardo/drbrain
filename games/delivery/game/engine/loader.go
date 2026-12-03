@@ -409,11 +409,10 @@ func (cfg *CityConfig) validate() error {
 		}
 	}
 	validateKitchen := func(k KitchenConfig, prefix string) {
-		if !prepUnlocked && k.PrepTicks == nil && k.Slots == 0 && k.Bays == 0 {
+		if !prepUnlocked && k.PrepTicks == nil && k.Slots == 0 {
 			return
 		}
 		positiveInt(k.Slots, prefix+".slots", 2)
-		positiveInt(k.Bays, prefix+".bays", 1)
 		for _, item := range k.Menu {
 			positiveInt(k.PrepTicks[item], prefix+".prep_ticks."+item, 8)
 		}
@@ -488,6 +487,9 @@ func (cfg *CityConfig) validate() error {
 		if math.IsNaN(s.FrequencyAt100) || math.IsInf(s.FrequencyAt100, 0) || s.FrequencyAt100 <= 0 {
 			problems = append(problems, "satisfaction.frequency_at_100 must be finite and > 0 (suggested 0.7)")
 		}
+		if s.FrequencyAtZero > 0 && s.FrequencyAt100 > 0 && s.FrequencyAtZero < s.FrequencyAt100 {
+			problems = append(problems, "satisfaction.frequency_at_zero must be >= satisfaction.frequency_at_100: the curve would make unhappy customers order more often than happy ones")
+		}
 		if math.IsNaN(s.TipMax) || math.IsInf(s.TipMax, 0) || s.TipMax < 0 || s.TipMax > 1 {
 			problems = append(problems, "satisfaction.tip_max must be finite and in [0, 1] (suggested 0.25)")
 		}
@@ -553,6 +555,8 @@ func (cfg *CityConfig) validate() error {
 	} else {
 		nonNegativeInt(cfg.Fleet.TowFeePerTile, "fleet.tow_fee_per_tile", 2)
 		nonNegativeInt(cfg.Fleet.TowFeeMin, "fleet.tow_fee_min", 25)
+		nonNegativeInt(cfg.Fleet.TowCooldownTicks, "fleet.tow_cooldown_ticks", 20)
+		nonNegativeInt(cfg.Fleet.TowCooldownGrowth, "fleet.tow_cooldown_growth", 10)
 	}
 
 	if len(problems) > 0 {

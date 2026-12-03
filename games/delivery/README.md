@@ -281,7 +281,11 @@ should scroll, not the document), or a bottom panel clipped by the viewport.
 ## History projections
 
 `platform_sessions` remains the authoritative session snapshot: one JSON payload
-per session, loaded and saved as one aggregate. Analytics must not parse that
+per session, loaded and saved as one aggregate. The payload carries the city
+document the run was created from (`city_config`), so a reload rebuilds the same
+geography even if the catalogue city was edited or republished afterwards.
+Payloads written before that field existed fall back to the catalogue once and
+are frozen by their next save. Analytics must not parse that
 bytea on every request, so the save path also maintains indexed derived tables:
 
 |table|contents|
@@ -918,14 +922,16 @@ Each lever is independent: a city can price one, several or none.
   what it saved. Worth it before an announced storm or outage; wasted in a quiet
   month.
 - **Guaranteed delivery** (`deliverySetOrderGuarantee`): set before pickup. An
-  on-time delivery earns `bonus_pct` extra; a late one earns no bonus, and an
-  expiry charges `fine_multiplier_pct` of the normal fine and
-  `satisfaction_penalty_pct` of the normal relationship loss. The bet is on your
-  own route.
+  on-time delivery earns `bonus_pct` extra; a late one earns no bonus, and any
+  failure — late, expired, spoiled, or declining the promised order — loses
+  `satisfaction_penalty_pct` of the normal relationship change. Expiry also
+  charges `fine_multiplier_pct` of the normal fine. The bet is on your own route.
 - **District surge** (`deliverySetSurge`): `pay_bonus_pct` on orders out of the
   district, paid for with `cooldown_pct` (fewer orders — a customer's interval is
-  multiplied) and `satisfaction_drift_pct` of relationship each month. It is the
-  one lever that changes *which* orders exist rather than only what they pay.
+  multiplied) and a monthly relationship loss: `satisfaction_drift_pct` percent
+  of the configured expiry loss (`|satisfaction.expired|`) for every revealed,
+  non-churned customer in the district. It is the one lever that changes *which*
+  orders exist rather than only what they pay.
 - **Rush-hour overtime** (`deliveryActivateOvertime`): a car parked at a depot
   during a peak can be activated for the day at `wage_multiplier_pct` of its
   wage. Refused outside a peak and off a depot. The activation is stamped with
@@ -1169,11 +1175,11 @@ adapters over `game/engine`, which knows nothing about HTTP or rendering.
 - **Rejected moves cost nothing.** Blocked (water, unexplored, closed for
   works) and insufficient-battery moves leave position and battery untouched,
   and record a reason on the car.
-- **Cars cannot share a tile, except depots.** A road holds one car; a depot
-  accepts any number of cars (fleet size is money-gated) and a charger holds its
-  authored `capacity`, so fast charging still has a queue. The limit is on
-  *entry*: a car already on a full tile may always drive off, the same rule as
-  street works.
+- **Roads hold one car; depots, kitchens and customer addresses hold any
+  number.** That keeps a shared pickup or dropoff from blocking a second
+  delivery. A charger holds its authored `capacity`, so fast charging still has
+  a queue. The limit is on *entry*: a car already on a full tile may always
+  drive off, the same rule as street works.
   Occupancy is the **last** check evaluated, because it is the only one that
   depends on what the *other* cars did this tick. A flat car aiming at an
   occupied tile therefore reports `no_battery`, not `occupied`, so the player is
@@ -1286,6 +1292,12 @@ adapters over `game/engine`, which knows nothing about HTTP or rendering.
   `deadhead_slack` unset both legs use the curve; the shipped maps set 1.2, so a
   farther car is quoted roughly the ticks it drives (at 3.2 slack, 20 extra
   approach tiles used to buy 64 extra ticks).
+- **A stranded car cannot be given work.** Assignment is refused — and
+  `assignQuote` reports `valid: false` — while a car has no battery and is not
+  standing on a charging tile, which is exactly the `STRANDED` snapshot state.
+  A flat car on a charger is `CHARGING` and stays assignable, because it
+  recovers by itself. Tow it first: `towCar` returns it to a depot and releases
+  the orders it had been assigned but not yet collected.
 - **Deadlines and rewards respect closures.** Route distance comes from a
   closure-aware path query, so a street closed mid-job lengthens the deadline
   rather than silently making a reachable order impossible. A car standing *on* a
@@ -1521,9 +1533,15 @@ the explicit economy block.
 `game/engine/economy_pacing_test.go` retains the stable canary workload.
 
 `deliveryTowCar` charges route distance times `fleet.tow_fee_per_tile`, floored at
-`fleet.tow_fee_min` (the required `fleet` block holds only the tow fees), clamped
-to available cash so a broke stranded car can recover. It can also recall a
-healthy car.
+`fleet.tow_fee_min`, clamped to available cash so a broke stranded car can
+recover. It can also recall a healthy car. The recalled car then rests at the
+depot for `fleet.tow_cooldown_ticks` plus `fleet.tow_cooldown_growth` for every
+prior tow it has taken (20 + 10 per prior tow on the shipped maps). It may not
+move during the rest but still charges; its queued route is kept, and the
+rejection is `TOWED`. Orders it had been assigned but not yet picked up return
+to the pending pool so another car can take them; cargo already aboard stays
+aboard, because a tow moves the vehicle rather than its boxes. Both cooldown
+fields default to 0 on older custom maps, which disables the rest period.
 
 Every balance movement lands in `Ledger.Cash`, exposed as `cashEntries`: signed
 amount, resulting balance and car attribution where applicable. Wages and
@@ -1534,9 +1552,11 @@ the same recent window, bounded at 200 rows.
 
 ## Kitchen preparation
 
-The optional `kitchen_prep` mechanic gives kitchens `prep_ticks` per menu item,
-parallel `slots`, and physical car `bays`. Without it, pickup remains immediate
-on arrival and kitchens hold one car unless bays are explicitly authored.
+The optional `kitchen_prep` mechanic gives kitchens `prep_ticks` per menu item
+and parallel `slots`. Without it, pickup remains immediate on arrival. Kitchens
+and customer addresses hold any number of cars, so a shared pickup or dropoff
+never blocks a second delivery; a standalone charger is still bounded by its own
+`capacity`, and roads still hold one car.
 
 Food reserves preparation slots when an order spawns, in deterministic
 creation-tick/ID order. `readyTick` is saved; finished preparation frees its slot

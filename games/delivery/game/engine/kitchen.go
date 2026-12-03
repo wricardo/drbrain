@@ -87,9 +87,12 @@ func (w *World) scheduleKitchen(spawned *Order) {
 }
 
 // markKitchenArrival records eligibility to wait only when work was assigned
-// before arrival. Merely assigning a car that was already parked is not a visit.
+// before arrival. Merely assigning a car that was already parked is not a
+// visit, so the orders this arrival covers are captured here, once: an order
+// assigned later still needs an arrival of its own.
 func (w *World) markKitchenArrival(car *Car) {
 	car.WaitingAt = nil
+	car.WaitingOrders = nil
 	k, ok := w.City.KitchenAt(car.Pos)
 	if !ok {
 		return
@@ -98,9 +101,65 @@ func (w *World) markKitchenArrival(car *Car) {
 		if o.State == OrderAssigned && o.AssignedCar == car.ID && o.KitchenID == k.ID && w.pickupWaitEnabled(o) {
 			pos := car.Pos
 			car.WaitingAt = &pos
-			return
+			car.WaitingOrders = append(car.WaitingOrders, o.ID)
 		}
 	}
+}
+
+// waitingFor reports whether the registered arrival covers this order at the
+// car's current tile, so only that work may be released without moving.
+func (w *World) waitingFor(car *Car, o *Order) bool {
+	return car.WaitingAt != nil && *car.WaitingAt == car.Pos && car.WaitingFor(o.ID)
+}
+
+// waitingAt reports whether standing still at p still collects covered work.
+// The autopilot uses it as the "no detour needed" test, so it asks the same set
+// the kitchen will release rather than any assignment at the tile.
+func (w *World) waitingAt(car *Car, p Position) bool {
+	if car.WaitingAt == nil || *car.WaitingAt != p || car.Pos != p {
+		return false
+	}
+	for _, id := range car.WaitingOrders {
+		o, ok := w.Order(id)
+		if !ok || o.State != OrderAssigned || o.AssignedCar != car.ID {
+			continue
+		}
+		if k, ok := w.kitchenByID(o.KitchenID); ok && k.Pos == p {
+			return true
+		}
+	}
+	return false
+}
+
+// waitReady reports whether any covered order has left preparation.
+func (w *World) waitReady(car *Car, kitchen Kitchen) bool {
+	for _, id := range car.WaitingOrders {
+		o, ok := w.Order(id)
+		if !ok || o.State != OrderAssigned || o.AssignedCar != car.ID || o.KitchenID != kitchen.ID {
+			continue
+		}
+		if o.ReadyTick <= w.Tick {
+			return true
+		}
+	}
+	return false
+}
+
+// pruneWait drops entries the car can no longer collect and clears the arrival
+// when none remain, so a wait never outlives the work it was granted for.
+func (w *World) pruneWait(car *Car, kitchen Kitchen) {
+	kept := car.WaitingOrders[:0]
+	for _, id := range car.WaitingOrders {
+		o, ok := w.Order(id)
+		if ok && o.State == OrderAssigned && o.AssignedCar == car.ID && o.KitchenID == kitchen.ID && w.pickupWaitEnabled(o) {
+			kept = append(kept, id)
+		}
+	}
+	if len(kept) == 0 {
+		car.WaitingAt, car.WaitingOrders = nil, nil
+		return
+	}
+	car.WaitingOrders = kept
 }
 
 // stepKitchenStrikes freezes unfinished preparation without changing its
@@ -115,50 +174,30 @@ func (w *World) stepKitchenStrikes() {
 }
 
 // resolveWaitingKitchens runs after moved-car interactions, before expiry.
+// Only the orders the arrival covered are released: a car parked while work is
+// assigned to it later must still leave and come back for that work.
 func (w *World) resolveWaitingKitchens() {
 	for _, car := range w.Cars {
 		if car.WaitingAt == nil {
 			continue
 		}
 		if *car.WaitingAt != car.Pos {
-			car.WaitingAt = nil
+			car.WaitingAt, car.WaitingOrders = nil, nil
 			continue
 		}
 		k, ok := w.City.KitchenAt(car.Pos)
 		if !ok {
-			car.WaitingAt = nil
+			car.WaitingAt, car.WaitingOrders = nil, nil
 			continue
 		}
 		if w.KitchenOnStrike(k.ID) {
+			// A strike pauses the wait instead of voiding it: the arrival
+			// stands, and the kitchen releases the food when work resumes.
 			continue
 		}
-		ready, waiting := false, false
-		for _, o := range w.Orders {
-			if o.State == OrderAssigned && o.AssignedCar == car.ID && o.KitchenID == k.ID && w.pickupWaitEnabled(o) {
-				waiting = true
-				if o.ReadyTick <= w.Tick {
-					ready = true
-					break
-				}
-			}
+		if w.waitReady(car, k) {
+			w.pickupAtKitchen(car, k, car.WaitingOrders)
 		}
-		if !waiting {
-			car.WaitingAt = nil
-			continue
-		}
-		if !ready {
-			continue
-		}
-		w.resolveTileInteractions(car)
-		waiting = false
-		for _, o := range w.Orders {
-			if o.State == OrderAssigned && o.AssignedCar == car.ID && o.KitchenID == k.ID && w.pickupWaitEnabled(o) {
-				waiting = true
-				break
-			}
-		}
-		if !waiting {
-			car.WaitingAt = nil
-		}
+		w.pruneWait(car, k)
 	}
 }

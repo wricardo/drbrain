@@ -67,8 +67,10 @@ type SurgeConfig struct {
 	// CooldownPct scales the district's customer cooldowns while surged, as whole
 	// percent above 100: fewer orders, which is the cost of the bonus.
 	CooldownPct int `json:"cooldown_pct"`
-	// SatisfactionDriftPct is the relationship points lost per accounting month
-	// in a surged district, as whole percent of the configured per-outcome change.
+	// SatisfactionDriftPct is the relationship loss per accounting month in a
+	// surged district, as a whole percent of the configured expiry loss
+	// (|satisfaction.expired|). Validation requires a non-zero expiry loss so
+	// the lever cannot compute to zero.
 	SatisfactionDriftPct int `json:"satisfaction_drift_pct"`
 }
 
@@ -369,6 +371,8 @@ func validateRiskConfig(cfg *CityConfig) []string {
 		}
 		if s.SatisfactionDriftPct <= 0 {
 			problems = append(problems, "risk.surge.satisfaction_drift_pct must be > 0, so a surge costs relationship")
+		} else if cfg.Satisfaction != nil && cfg.Satisfaction.Expired >= 0 {
+			problems = append(problems, "risk.surge.satisfaction_drift_pct needs a negative satisfaction.expired: the monthly loss is that percentage of the expiry loss")
 		}
 	}
 	if o := r.Overtime; o != nil {

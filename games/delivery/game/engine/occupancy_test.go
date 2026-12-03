@@ -2,16 +2,19 @@ package engine
 
 import "testing"
 
-// Occupancy: a tile holds one car, except a depot or charger which holds as many
-// as it authors. See drbrain-delivery-9by.
+// Occupancy: a road holds one car; depots, kitchens and customer addresses hold
+// any number. Standalone chargers hold their authored capacity. See
+// drbrain-delivery-9by.
 //
 // The rules under test, in the order they were the source of a bug:
-//  1. two cars cannot land on the same tile (they used to)
+//  1. two cars cannot land on the same road tile (they used to)
 //  2. a head-on pair cannot swap through each other (they used to)
 //  3. a follower CAN enter a tile another car vacates this same tick, so a queue
 //     does not deadlock behind its leader
 //  4. a depot holds any number of cars, so parking still works
 //  5. authored initial_cars may not start overlapping
+//  6. a kitchen or customer address holds any number of cars, so a shared pickup
+//     or dropoff never blocks a second delivery
 
 // twoCars places a second car directly, bypassing BuyCar so the test is about
 // movement rather than the purchase rules.
@@ -426,5 +429,62 @@ func TestDepotEntryAndExitInSameTick(t *testing.T) {
 	}
 	if got := w.CarsAt(depot); got != 2 {
 		t.Fatalf("cars at depot after the exchange = %d, want 2", got)
+	}
+}
+
+// TestTwoCarsCanDeliverToSameCustomerTile: a customer address holds any number
+// of cars, so two cars arriving from opposite sides on one tick both complete
+// their deliveries. The old single-car rule rejected the second arrival, which
+// made a shared dropoff a queue.
+func TestTwoCarsCanDeliverToSameCustomerTile(t *testing.T) {
+	w := orderWorld(t)
+	customer := w.City.Customers[0].Pos
+
+	first := w.Cars[0]
+	first.Pos = Position{X: customer.X - 1, Y: customer.Y}
+	second := &Car{
+		ID: "car_2", Name: "S2", ClassName: first.ClassName,
+		Class: first.Class, Pos: Position{X: customer.X + 1, Y: customer.Y},
+		Battery: first.Class.MaxBattery,
+	}
+	w.Cars = append(w.Cars, second)
+
+	orderA := &Order{
+		ID: "o-a", Item: "pizza", KitchenID: "k1", CustomerID: w.City.Customers[0].ID,
+		Quantity: 1, State: OrderPickedUp, AssignedCar: first.ID,
+		DeadlineTick: 1000, Reward: 50,
+	}
+	orderB := &Order{
+		ID: "o-b", Item: "pizza", KitchenID: "k1", CustomerID: w.City.Customers[0].ID,
+		Quantity: 1, State: OrderPickedUp, AssignedCar: second.ID,
+		DeadlineTick: 1000, Reward: 50,
+	}
+	w.Orders = append(w.Orders, orderA, orderB)
+	first.Cargo, first.cargoBoxes = []string{orderA.ID}, 1
+	second.Cargo, second.cargoBoxes = []string{orderB.ID}, 1
+
+	// East and west into the same customer tile on the same tick.
+	if err := w.QueueMove(first.ID, East); err != nil {
+		t.Fatalf("queue first: %v", err)
+	}
+	if err := w.QueueMove(second.ID, West); err != nil {
+		t.Fatalf("queue second: %v", err)
+	}
+	w.Advance()
+
+	if first.Pos != customer || second.Pos != customer {
+		t.Fatalf("cars at %s/%s, want both at the customer %s", first.Pos, second.Pos, customer)
+	}
+	if first.LastReject != RejectNone || second.LastReject != RejectNone {
+		t.Fatalf("rejections after shared dropoff = %q/%q, want none", first.LastReject, second.LastReject)
+	}
+	if orderA.State != OrderDone || orderB.State != OrderDone {
+		t.Fatalf("orders = %s/%s, want both done", orderA.State, orderB.State)
+	}
+	if len(first.Cargo) != 0 || len(second.Cargo) != 0 || first.Load() != 0 || second.Load() != 0 {
+		t.Fatalf("cargo after dropoff = %v/%v, want both empty", first.Cargo, second.Cargo)
+	}
+	if w.Ledger.Deliveries != 2 {
+		t.Fatalf("deliveries = %d, want 2", w.Ledger.Deliveries)
 	}
 }

@@ -72,9 +72,9 @@
 	<h2 id="movement">Movement</h2>
 	<ul>
 		<li>Commands do not move a vehicle; they queue steps. Each tick, every vehicle takes at most one queued step, and all vehicles move together. A vehicle can have up to 64 steps queued.</li>
-		<li>A step that cannot be taken is refused and spent, not retried; the vehicle stays put and reports why. A refused step costs no battery.</li>
-		<li>Reasons a step is refused: <strong>blocked</strong> (water, building, fog), <strong>off grid</strong>, <strong>closed</strong> (street works), <strong>restricted</strong> (the vehicle's class may not enter), <strong>no battery</strong>, <strong>occupied</strong> (another vehicle holds the tile).</li>
-		<li>A vehicle with no battery and no reachable charging tile is <strong>stranded</strong>. A tow returns it to the nearest depot for a fee that grows with distance.</li>
+		<li>A step that cannot be taken is refused and spent, not retried; the vehicle stays put and reports why. A refused step costs no battery. The exception is <strong>towed</strong>: a resting vehicle keeps its queued step and resumes when the rest ends.</li>
+		<li>Reasons a step is refused: <strong>blocked</strong> (water, building, fog), <strong>off grid</strong>, <strong>closed</strong> (street works), <strong>restricted</strong> (the vehicle's class may not enter), <strong>no battery</strong>, <strong>occupied</strong> (another vehicle holds the tile), <strong>towed</strong> (resting after a recall).</li>
+		<li>A vehicle with no battery and no reachable charging tile is <strong>stranded</strong>. A stranded vehicle cannot be given new orders until it is towed; a flat vehicle standing on a charger is charging, not stranded, and can still take work. A tow returns it to the nearest depot for a fee that grows with distance. Orders it had been assigned but not yet collected go back to the unassigned pool so another vehicle can take them; cargo already aboard stays aboard and is delivered from the depot. The car then rests for a cooldown before it may drive again; each tow that car has already had lengthens the next rest, so towing is a rescue, not a cheap teleport. It can still charge at the depot while it rests.</li>
 	</ul>
 </section>
 

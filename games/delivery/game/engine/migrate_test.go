@@ -22,7 +22,7 @@ func TestMigrateCityJSONStampsOldDocumentsAndKeepsNumbers(t *testing.T) {
 		t.Fatalf("original version = %d, want 1", from)
 	}
 	s := string(out)
-	for _, want := range []string{`"schema_version":22`, `9007199254740993`, `5.0`, `2.50`} {
+	for _, want := range []string{`"schema_version":23`, `9007199254740993`, `5.0`, `2.50`} {
 		if !strings.Contains(s, want) {
 			t.Errorf("migrated document lost %s: %s", want, s)
 		}
@@ -30,7 +30,7 @@ func TestMigrateCityJSONStampsOldDocumentsAndKeepsNumbers(t *testing.T) {
 }
 
 func TestMigrateCityJSONLeavesCurrentDocumentUntouched(t *testing.T) {
-	in := []byte(`{"schema_version": 22,  "name":"x"}`)
+	in := []byte(`{"schema_version": 23,  "name":"x"}`)
 	out, from, err := MigrateCityJSON(in)
 	if err != nil {
 		t.Fatal(err)
@@ -40,8 +40,35 @@ func TestMigrateCityJSONLeavesCurrentDocumentUntouched(t *testing.T) {
 	}
 }
 
+func TestMigrateV22RemovesKitchenBays(t *testing.T) {
+	in := []byte(`{"schema_version":22,"kitchens":[{"id":"k","bays":2}],"tiers":[{"effects":[{"type":"add_kitchen","entities":[{"id":"k2","bays":3}]}]}]}`)
+	out, from, err := MigrateCityJSON(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if from != 22 {
+		t.Fatalf("original version = %d, want 22", from)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := doc["schema_version"]; !has {
+		t.Fatal("migration did not stamp the version")
+	}
+	kitchen := doc["kitchens"].([]any)[0].(map[string]any)
+	if _, has := kitchen["bays"]; has {
+		t.Fatalf("top-level kitchen kept bays: %+v", kitchen)
+	}
+	tier := doc["tiers"].([]any)[0].(map[string]any)
+	entity := tier["effects"].([]any)[0].(map[string]any)["entities"].([]any)[0].(map[string]any)
+	if _, has := entity["bays"]; has {
+		t.Fatalf("tier kitchen kept bays: %+v", entity)
+	}
+}
+
 func TestMigrateCityJSONRejectsNewerAndInvalidVersions(t *testing.T) {
-	for _, doc := range []string{`{"schema_version": 23}`, `{"schema_version": -1}`} {
+	for _, doc := range []string{`{"schema_version": 24}`, `{"schema_version": -1}`} {
 		if _, _, err := MigrateCityJSON([]byte(doc)); err == nil {
 			t.Errorf("%s was accepted", doc)
 		}

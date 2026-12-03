@@ -58,6 +58,10 @@ const (
 	// The step is spent and the queue keeps its place, so the car moves again
 	// the next day without the player replanning from scratch.
 	RejectNoDriver RejectReason = "no_driver"
+	// RejectTowed is a car still resting at the depot after a paid recall. The
+	// step is NOT spent: the plan waits for the cooldown to end instead of
+	// draining while the car cannot move.
+	RejectTowed RejectReason = "towed"
 )
 
 // Car is one deliverable vehicle, driven manually by the player.
@@ -107,6 +111,15 @@ type Car struct {
 	// entry in the cash ledger, so a legacy bought car keeps its true price.
 	PurchasePrice int `json:"purchase_price,omitempty"`
 
+	// Tows counts how many times this car has been recalled to a depot. It is
+	// part of the car's history, not the ledger: it decides the cooldown after
+	// each tow, so a car that keeps stranding sits out longer every time.
+	Tows int `json:"tows,omitempty"`
+	// TowCooldownUntil is the tick before which this car cannot move: the depot
+	// rest period after a tow. Stored as an absolute tick so a save resumes
+	// with the same remaining wait.
+	TowCooldownUntil int64 `json:"tow_cooldown_until,omitempty"`
+
 	// Pos is the car's current tile. Movement is one grid step per tick.
 	Pos Position
 	// Battery is current charge in battery units. It drains by the tile's walk
@@ -154,6 +167,12 @@ type Car struct {
 	// resumed in.
 	rejectAnnounced string
 
+	// autoStuckAnnounced is the autopilot stop already reported for the current
+	// episode. A car that cannot plan a leg retries every tick; without this the
+	// feed would carry one "autopilot waiting" row per tick. Cleared whenever a
+	// route is planned again, so a later stop is reported afresh.
+	autoStuckAnnounced string
+
 	// RejectedSteps counts every refused step, including the repeats the feed
 	// collapses into one row. Tools that measure how often the engine refuses a
 	// planned move need the count, not the feed.
@@ -165,6 +184,12 @@ type Car struct {
 	LastDayOdometer int `json:"last_day_odometer,omitempty"`
 	// WaitingAt records an assigned-order arrival, not mere kitchen occupancy.
 	WaitingAt *Position `json:"waiting_at,omitempty"`
+	// WaitingOrders are the orders that arrival covers. Pickup fires when a car
+	// steps onto the kitchen, so the visit is what grants the wait: an order
+	// assigned to the same car after it parked is not covered and still needs
+	// its own arrival. Captured once, at the arrival, rather than re-derived,
+	// so assignment alone can never complete work.
+	WaitingOrders []string `json:"waiting_orders,omitempty"`
 
 	// Stops is the autopilot's waypoint queue, consumed head-first by
 	// stepAutopilot. It is only populated when the route-planner licence is
@@ -353,11 +378,24 @@ func (c *Car) Clone() *Car {
 		pos := *c.WaitingAt
 		out.WaitingAt = &pos
 	}
+	out.WaitingOrders = append([]string(nil), c.WaitingOrders...)
 	if c.StuckTile != nil {
 		pos := *c.StuckTile
 		out.StuckTile = &pos
 	}
 	return &out
+}
+
+// WaitingFor reports whether the registered arrival covers this order, so the
+// car may stand still for the kitchen to release it. Work assigned after the
+// arrival is not covered: that pickup still needs its own arrival.
+func (c *Car) WaitingFor(orderID string) bool {
+	for _, id := range c.WaitingOrders {
+		if id == orderID {
+			return true
+		}
+	}
+	return false
 }
 
 // PendingMoves returns the queued directions in execution order: the step for

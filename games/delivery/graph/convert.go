@@ -430,13 +430,15 @@ func carFrom(c session.CarView) *model.CarView {
 		Stops:      make([]*model.Point, len(c.Stops)),
 		AutoRun:    c.AutoRun,
 
-		PurchasePrice: c.PurchasePrice,
-		ResaleValue:   c.ResaleValue,
-		StepCost:      c.StepCost,
-		Mods:          nonNil(c.Mods),
-		Gig:           c.Gig,
-		GigNoShow:     c.GigNoShow,
-		Overtime:      c.Overtime,
+		PurchasePrice:    c.PurchasePrice,
+		ResaleValue:      c.ResaleValue,
+		StepCost:         c.StepCost,
+		Mods:             nonNil(c.Mods),
+		Gig:              c.Gig,
+		GigNoShow:        c.GigNoShow,
+		Overtime:         c.Overtime,
+		Tows:             c.Tows,
+		TowCooldownTicks: c.TowCooldownTicks,
 	}
 	if c.Lease != nil {
 		out.Lease = &model.LeaseView{
@@ -904,6 +906,9 @@ func rejectFrom(s string) (model.RejectReason, bool) {
 		// tick. Folding it into BLOCKED would tell the player their car hit
 		// scenery, which is the one diagnosis that makes them stop trying.
 		return model.RejectReasonOccupied, true
+	case "towed":
+		// The car is parked after a recall. The fix is waiting, not rerouting.
+		return model.RejectReasonTowed, true
 	}
 	return "", false
 }
@@ -1061,4 +1066,25 @@ func (r *Resolver) enrichCity(ctx context.Context, city *model.CityView) {
 	city.Builtin = entry.Builtin
 	city.Ownerless = !entry.Builtin && entry.OwnerID == ""
 	city.OwnedByMe = entry.OwnerID != "" && entry.OwnerID == viewerID(ctx)
+}
+
+// assignQuoteModel is the one conversion for a single or batched quote, so the
+// scalar pair and the matrix shapes cannot drift from each other.
+func assignQuoteModel(q engine.AssignQuote) *model.AssignQuote {
+	return &model.AssignQuote{
+		OrderID: q.OrderID, CarID: q.CarID,
+		Valid: q.Valid, Reason: q.Reason, Pay: q.Pay,
+		DeadheadTiles: q.DeadheadTiles, RouteTiles: q.RouteTiles,
+		Energy: q.Energy, EnergyUnitPrice: q.EnergyUnitPrice, EnergyCost: q.EnergyCost,
+		Margin: q.Margin, BatteryAfter: q.BatteryAfter, DeadlineTick: int(q.DeadlineTick),
+	}
+}
+
+// routeQuoteModel converts a class-aware route price.
+func routeQuoteModel(q engine.RouteQuote) *model.RouteQuote {
+	return &model.RouteQuote{
+		Reachable: q.Reachable, Reason: q.Reason, Tiles: q.Tiles,
+		Energy: q.Energy, EnergyUnitPrice: q.EnergyUnitPrice,
+		EnergyCost: q.EnergyCost, BatteryAfter: q.BatteryAfter,
+	}
 }

@@ -31,8 +31,8 @@ func disruptionTestConfig(kind DisruptionKind) *CityConfig {
 		Items:  map[string]string{"pizza": "Pizza"},
 		Depots: []DepotConfig{{ID: "d1", Pos: Position{1, 1}, ChargeSlots: 2}},
 		Kitchens: []KitchenConfig{
-			{ID: "k1", Name: "West", Pos: Position{2, 1}, Menu: []string{"pizza"}, PrepTicks: map[string]int{"pizza": 6}, Slots: 2, Bays: 2},
-			{ID: "k2", Name: "East", Pos: Position{5, 1}, Menu: []string{"pizza"}, PrepTicks: map[string]int{"pizza": 6}, Slots: 2, Bays: 2},
+			{ID: "k1", Name: "West", Pos: Position{2, 1}, Menu: []string{"pizza"}, PrepTicks: map[string]int{"pizza": 6}, Slots: 2},
+			{ID: "k2", Name: "East", Pos: Position{5, 1}, Menu: []string{"pizza"}, PrepTicks: map[string]int{"pizza": 6}, Slots: 2},
 		},
 		Customers: []CustomerConfig{
 			{ID: "c1", Name: "West", Pos: Position{2, 3}, Demands: []string{"pizza"}, OrderIntervalTicks: 30},

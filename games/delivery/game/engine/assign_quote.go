@@ -13,17 +13,28 @@ import (
 //
 // Energy is the battery both legs burn for this car's class (step cost, ground
 // surcharge, storms), from the car's tile to the kitchen and on to the
-// customer. It is priced at EnergyUnitPrice, the cheapest unit price any
-// working charging tile in the city charges, because battery already in the
-// car still has to be bought back. Pay is the on-time settlement at the current
-// district rate and kitchen contract, before tips; a batch member is quoted on
-// its own. Tile counts ignore other cars, like every route quote.
+// customer. A car already parked on the pickup tile owes the out-and-back the
+// arrival rule forces, so that detour is quoted too. Energy is priced at
+// EnergyUnitPrice, the cheapest unit price any working charging tile in the
+// city charges, because battery already in the car still has to be bought back.
+// A batch member is quoted on its own. Tile counts ignore other cars, like
+// every route quote.
 type AssignQuote struct {
+	// OrderID and CarID identify the pair this quote prices, so a list of
+	// quotes keeps every row attributable without re-deriving it.
+	OrderID string
+	CarID   string
+
 	Valid  bool
 	Reason string
 
-	Pay             int
-	DeadheadTiles   int
+	// Pay is the on-time settlement at the current district rate and kitchen
+	// contract, before tips.
+	Pay int
+	// DeadheadTiles is the approach from the car to the kitchen, counting the
+	// parked-pickup detour as the tiles it really drives.
+	DeadheadTiles int
+	// RouteTiles is the delivery leg, kitchen to customer.
 	RouteTiles      int
 	Energy          int
 	EnergyUnitPrice float64
@@ -41,7 +52,7 @@ func (w *World) AssignQuote(orderID, carID string) (AssignQuote, error) {
 	if err != nil {
 		return AssignQuote{}, err
 	}
-	q := AssignQuote{Valid: true, Pay: w.adjustPay(o, o.Reward), EnergyUnitPrice: w.carEnergyUnitPrice(car)}
+	q := AssignQuote{OrderID: orderID, CarID: carID, Valid: true, Pay: w.adjustPay(o, o.Reward), EnergyUnitPrice: w.carEnergyUnitPrice(car)}
 	q.DeadlineTick, _ = w.AssignmentDeadline(o, car.Pos)
 	refuse := func(err error) {
 		if q.Valid {
@@ -70,11 +81,56 @@ func (w *World) AssignQuote(orderID, carID string) (AssignQuote, error) {
 		}
 		q.DeadheadTiles, q.RouteTiles = approach.steps, delivery.steps
 		q.Energy = approach.energy + delivery.energy
+		if steps, energy, ok := w.pickupDetour(car, o); !ok {
+			refuse(fmt.Errorf("%s cannot leave kitchen %s and come back", car.Name, kitchen.Name))
+		} else {
+			q.DeadheadTiles += steps
+			q.Energy += energy
+		}
 	}
 	q.EnergyCost = int(math.Ceil(float64(q.Energy) * q.EnergyUnitPrice))
 	q.Margin = q.Pay - q.EnergyCost
 	q.BatteryAfter = car.Battery - q.Energy
 	return q, nil
+}
+
+// pickupDetourSteps is the out-and-back a car parked on its pickup tile owes
+// before the kitchen hands anything over: pickup fires on entry.
+const pickupDetourSteps = 2
+
+// pickupDetour is what the arrival rule adds to a car already standing on the
+// pickup tile. steps is zero when nothing extra is owed: the car is elsewhere,
+// or an earlier arrival already covers this order, so it may wait instead. ok
+// is false when the car cannot step off at all, so the pickup could never fire.
+//
+// The quoted neighbour is the cheapest legal one, in AllDirections order, which
+// keeps a replay's quote stable. Occupancy is ignored, like every route quote:
+// the plan is the car's own, not a snapshot of traffic.
+func (w *World) pickupDetour(car *Car, o *Order) (steps, energy int, ok bool) {
+	kitchen, found := w.kitchenByID(o.KitchenID)
+	if !found || car.Pos != kitchen.Pos || w.waitingFor(car, o) {
+		return 0, 0, true
+	}
+	back, allowed := w.RouteStepCost(car, kitchen.Pos)
+	if !allowed {
+		return 0, 0, false
+	}
+	out, found := 0, false
+	for _, dir := range AllDirections {
+		next, inside := car.Pos.Neighbour(dir)
+		if !inside {
+			continue
+		}
+		cost, allowed := w.RouteStepCost(car, next)
+		if !allowed || (found && cost >= out) {
+			continue
+		}
+		out, found = cost, true
+	}
+	if !found {
+		return 0, 0, false
+	}
+	return pickupDetourSteps, out + back, true
 }
 
 // energyUnitPrice is the cheapest dollars per battery unit at any revealed

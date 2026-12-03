@@ -310,16 +310,33 @@ func (m *Manager) load(id string) (*Session, error) {
 	return s, nil
 }
 
-// cityForLoad resolves which city a save was created on and returns its
-// current config.
+// cityForLoad resolves which city a save was created on and returns the config
+// to rebuild it from.
 //
-// A current payload stores city_id and a missing/hidden city is a hard error:
-// silently swapping in the default would replay the save's deltas against
-// different geography. A legacy payload stores only city_file (the old basename
-// such as "city.json"); its base is tried as an id first, then the default,
-// which is the documented compatibility path. The save's owner is the viewer,
-// so their own draft remains loadable after an edit puts it back in review.
+// A current payload carries the frozen city document, so the run always gets
+// the geography it started with even if the catalogue row has been edited,
+// republished or relabelled. Payloads written before the freeze carry only
+// city_id (or, older still, city_file) and are resolved from the catalogue
+// once; their next save freezes whatever they loaded.
+//
+// A catalogue save whose city is missing or hidden is a hard error: silently
+// swapping in the default would replay the save's deltas against different
+// geography. A legacy payload stores only city_file (the old basename such as
+// "city.json"); its base is tried as an id first, then the default, which is
+// the documented compatibility path. The save's owner is the viewer, so their
+// own draft remains loadable after an edit puts it back in review.
 func (m *Manager) cityForLoad(p persisted) (string, *engine.CityConfig, error) {
+	if len(p.CityConfig) > 0 {
+		cfg, err := engine.DecodeCityConfig(p.CityConfig)
+		if err != nil {
+			return "", nil, fmt.Errorf("saved city config: %w", err)
+		}
+		id := p.CityID
+		if id == "" {
+			id = m.catalog.DefaultID()
+		}
+		return id, cfg, nil
+	}
 	viewer := sanitizeAccountID(p.AccountID)
 	if p.CityID != "" {
 		cfg, err := m.catalog.Config(p.CityID, viewer)

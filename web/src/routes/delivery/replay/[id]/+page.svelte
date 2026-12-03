@@ -504,6 +504,12 @@
 							<dd class="tabular-nums">{selectedCar.cargo.length} box(es)</dd>
 							<dt class="text-faint">Moves</dt>
 							<dd class="tabular-nums">{selectedCar.stepsTaken}</dd>
+							<dt class="text-faint">Tows</dt>
+							<dd class="tabular-nums">{selectedCar.tows}</dd>
+							{#if selectedCar.towCooldownTicks > 0}
+								<dt class="text-faint">Resting</dt>
+								<dd class="tabular-nums">{selectedCar.towCooldownTicks} tick{selectedCar.towCooldownTicks === 1 ? '' : 's'} after tow</dd>
+							{/if}
 							<dt class="text-faint">Queued</dt>
 							<dd class="truncate">{selectedCar.queuedMove ?? '—'}</dd>
 							{#if selectedCar.lastReject}

@@ -77,11 +77,11 @@ func TestDeadheadSlackQuotesTheApproachLeg(t *testing.T) {
 	w := orderWorld(t) // slack 3, kitchen (2,1), customer (2,3)
 	far, kitchen, customer := Position{5, 5}, Position{2, 1}, Position{2, 3}
 
-	if got := w.estimateFrom(far, kitchen, customer, 0); got != 27 {
+	if got := w.estimateFrom(far, kitchen, customer, 0, 0); got != 27 {
 		t.Fatalf("legacy window = %d, want (7+2)*3 = 27", got)
 	}
 	w.ordersCfg.DeadheadSlack = 1.2
-	if got := w.estimateFrom(far, kitchen, customer, 0); got != 14 {
+	if got := w.estimateFrom(far, kitchen, customer, 0, 0); got != 14 {
 		t.Fatalf("window = %d, want round(7*1.2 + 2*3) = 14", got)
 	}
 }

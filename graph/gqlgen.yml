@@ -51,6 +51,8 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.AdminDeleteResult
   Delivery_AnalyticsMetric:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.AnalyticsMetric
+  Delivery_AssignInput:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.AssignInput
   Delivery_AssignQuote:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.AssignQuote
   Delivery_BatchView:
@@ -198,6 +200,12 @@ models:
     fields:
       assignQuote:
         resolver: true
+      assignQuotes:
+        resolver: true
+      carQuotes:
+        resolver: true
+      routeQuote:
+        resolver: true
       modQuote:
         resolver: true
       kitchenEconomics:
@@ -224,6 +232,8 @@ models:
         resolver: true
       session:
         resolver: true
+      sessionConfig:
+        resolver: true
       tickSnapshots:
         resolver: true
       carView:
@@ -236,6 +246,8 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.RejectReason
   Delivery_RiskView:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.RiskView
+  Delivery_RouteQuote:
+    model: github.com/wricardo/drbrain/games/delivery/graph/model.RouteQuote
   Delivery_SectorHistory:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.SectorHistory
   Delivery_SessionClaimInput:

@@ -1129,6 +1129,12 @@
 								{#if selectedCar.batteryPct <= 25}
 									<span class="text-[var(--color-warn)]"> — low battery</span>
 								{/if}
+								{#if selectedCar.towCooldownTicks > 0}
+									<span class="text-[var(--color-warn)]">
+										— resting {selectedCar.towCooldownTicks} tick{selectedCar.towCooldownTicks === 1 ? '' : 's'} after tow
+										{#if selectedCar.tows > 0}<span class="text-faint">(towed {selectedCar.tows}×)</span>{/if}
+									</span>
+								{/if}
 							</div>
 						{/if}
 					</Panel>

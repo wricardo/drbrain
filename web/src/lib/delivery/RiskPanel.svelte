@@ -54,8 +54,9 @@
 			<li class="px-3 py-2" data-testid="risk-guarantee">
 				<span class="block text-xs text-body">Guaranteed delivery</span>
 				<span class="block text-[11px] text-faint">
-					+{risk.guarantee.bonusPct}% pay on time, but an expiry fine and satisfaction loss at
-					{risk.guarantee.fineMultiplierPct}%. Set it per order in the orders panel.
+					+{risk.guarantee.bonusPct}% pay on time; a failed promised order (late, expired, spoiled or declined)
+					loses {risk.guarantee.satisfactionPenaltyPct}% of its usual satisfaction loss, and an expiry costs
+					{risk.guarantee.fineMultiplierPct}% of its normal fine. Set it per order in the orders panel.
 				</span>
 			</li>
 		{/if}
@@ -75,7 +76,7 @@
 				<span class="block text-xs text-body">District surge</span>
 				<span class="block text-[11px] text-faint">
 					+{risk.surge.payBonusPct}% pay out of a district, at {risk.surge.cooldownPct}% cooldown (fewer orders)
-					and a satisfaction cost.
+					and a monthly satisfaction cost.
 				</span>
 				<ul class="mt-1 flex flex-wrap gap-1">
 					{#each districts as district (district)}

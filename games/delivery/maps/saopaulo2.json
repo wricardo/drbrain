@@ -506,7 +506,9 @@
   },
   "fleet": {
     "tow_fee_min": 25,
-    "tow_fee_per_tile": 2
+    "tow_fee_per_tile": 2,
+    "tow_cooldown_ticks": 20,
+    "tow_cooldown_growth": 10
   },
   "ground_extra_step_cost": 1,
   "height": 40,
@@ -541,7 +543,6 @@
   },
   "kitchens": [
     {
-      "bays": 2,
       "id": "k_se",
       "menu": [
         "cafe",
@@ -559,7 +560,6 @@
       "slots": 2
     },
     {
-      "bays": 2,
       "id": "k_mercado",
       "menu": [
         "pastel",
@@ -577,7 +577,6 @@
       "slots": 2
     },
     {
-      "bays": 2,
       "id": "k_feira",
       "menu": [
         "pastel"
@@ -593,7 +592,6 @@
       "slots": 2
     },
     {
-      "bays": 2,
       "id": "k_leste",
       "menu": [
         "pizza",
@@ -611,7 +609,6 @@
       "slots": 2
     },
     {
-      "bays": 2,
       "id": "k_jardins",
       "menu": [
         "cafe",
@@ -629,7 +626,6 @@
       "slots": 2
     },
     {
-      "bays": 2,
       "id": "k_ibirapuera",
       "menu": [
         "cafe",
@@ -928,7 +924,7 @@
     "tip_max": 0.25,
     "win_back_price": 150
   },
-  "schema_version": 22,
+  "schema_version": 23,
   "starting_money": 100,
   "tick_ms": 600,
   "ticks_per_month": 600,

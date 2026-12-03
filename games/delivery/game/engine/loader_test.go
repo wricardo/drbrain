@@ -619,13 +619,11 @@ func TestValidateKitchenPrepConfig(t *testing.T) {
 		{"unknown menu item", "prep_ticks.piza", func(k *KitchenConfig) { k.PrepTicks["piza"] = 8 }},
 		{"zero slots", ".slots", func(k *KitchenConfig) { k.Slots = 0 }},
 		{"negative slots", ".slots", func(k *KitchenConfig) { k.Slots = -1 }},
-		{"zero bays", ".bays", func(k *KitchenConfig) { k.Bays = 0 }},
-		{"negative bays", ".bays", func(k *KitchenConfig) { k.Bays = -1 }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := minimalCityConfig()
-			cfg.Kitchens = []KitchenConfig{{ID: "k", Menu: []string{"pizza"}, PrepTicks: map[string]int{"pizza": 8}, Slots: 2, Bays: 1}}
+			cfg.Kitchens = []KitchenConfig{{ID: "k", Menu: []string{"pizza"}, PrepTicks: map[string]int{"pizza": 8}, Slots: 2}}
 			if err := cfg.validate(); err != nil {
 				t.Fatalf("valid prep: %v", err)
 			}
@@ -653,12 +651,12 @@ func TestKitchenPrepUnlockValidatesInitialAndTierKitchens(t *testing.T) {
 			if err != nil {
 				t.Fatalf("legacy prep must remain off: %v", err)
 			}
-			if cfg.Kitchens[0].PrepTicks != nil || cfg.Kitchens[0].Slots != 0 || cfg.Kitchens[0].Bays != 0 {
+			if cfg.Kitchens[0].PrepTicks != nil || cfg.Kitchens[0].Slots != 0 {
 				t.Fatal("legacy kitchen was silently defaulted")
 			}
 			continue
 		}
-		for _, field := range []string{"kitchens[0].prep_ticks.pizza", "kitchens[0].slots", "kitchens[0].bays", "tiers[0].effects[0].entities[0].prep_ticks.pizza", "tiers[0].effects[0].entities[0].slots", "tiers[0].effects[0].entities[0].bays"} {
+		for _, field := range []string{"kitchens[0].prep_ticks.pizza", "kitchens[0].slots", "tiers[0].effects[0].entities[0].prep_ticks.pizza", "tiers[0].effects[0].entities[0].slots"} {
 			if err == nil || !strings.Contains(err.Error(), field) {
 				t.Errorf("want %s error, got %v", field, err)
 			}
@@ -670,12 +668,12 @@ func TestTierKitchenDeclaredPrepValidatedWithoutUnlock(t *testing.T) {
 	cfg := minimalCityConfig()
 	cfg.Tiers = []TierConfig{{Effects: []TierEffect{{
 		Type:     EffectAddKitchen,
-		Entities: []json.RawMessage{json.RawMessage(`{"id":"later","menu":["pizza"],"prep_ticks":{"pizza":8},"slots":2,"bays":1}`)},
+		Entities: []json.RawMessage{json.RawMessage(`{"id":"later","menu":["pizza"],"prep_ticks":{"pizza":8},"slots":2}`)},
 	}}}}
 	if err := cfg.validate(); err != nil {
 		t.Fatalf("valid tier kitchen: %v", err)
 	}
-	cfg.Tiers[0].Effects[0].Entities[0] = json.RawMessage(`{"id":"later","menu":["pizza"],"prep_ticks":{"pizza":0},"slots":2,"bays":1}`)
+	cfg.Tiers[0].Effects[0].Entities[0] = json.RawMessage(`{"id":"later","menu":["pizza"],"prep_ticks":{"pizza":0},"slots":2}`)
 	if err := cfg.validate(); err == nil || !strings.Contains(err.Error(), "tiers[0].effects[0].entities[0].prep_ticks.pizza") {
 		t.Fatalf("invalid tier kitchen was accepted: %v", err)
 	}

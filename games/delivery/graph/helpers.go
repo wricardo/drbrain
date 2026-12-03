@@ -305,7 +305,8 @@ func engineMutationError(err error) error {
 	case errors.Is(err, engine.ErrMoveQueueFull):
 		return errLimit(err.Error())
 	case strings.HasPrefix(err.Error(), "unknown car class"),
-		strings.HasPrefix(err.Error(), "bad direction"):
+		strings.HasPrefix(err.Error(), "bad direction"),
+		errors.Is(err, engine.ErrOffGrid):
 		return errBadInput(err.Error())
 	default:
 		return errConflict(err.Error())

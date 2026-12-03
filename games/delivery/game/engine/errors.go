@@ -10,6 +10,8 @@ var (
 	ErrNoDepot       = errors.New("no depot")
 	ErrNoCustomer    = errors.New("no customer")
 	ErrMoveQueueFull = errors.New("move queue full")
+	// ErrOffGrid reports a tile coordinate outside the city.
+	ErrOffGrid = errors.New("off grid")
 	// ErrRunOver is returned by every world-changing method once the run has
 	// ended (bankruptcy or retirement).
 	ErrRunOver = errors.New("run over")

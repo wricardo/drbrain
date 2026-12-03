@@ -189,6 +189,13 @@ export const MONEY_CHARTS: MetricChart[] = [
 		title: 'Tow spend by tick',
 		description: 'Cumulative tow fees paid, as spend.',
 		money: true
+	},
+	{
+		metric: 'TOWS',
+		id: 'tows',
+		title: 'Tows by tick',
+		description:
+			'Cumulative paid recalls to a depot, including free ones clamped by an empty balance. Each tow parks the car for a rest that grows with its tow history.'
 	}
 ];
 
@@ -313,6 +320,7 @@ export function emptyMetrics(): Record<AnalyticsMetric, ValueSeries[]> {
 		OPERATIONS_SPEND: [],
 		CHARGING_SPEND: [],
 		TOW_SPEND: [],
+		TOWS: [],
 		WAGE_SPEND: [],
 		MAINTENANCE_SPEND: [],
 		RENT_SPEND: [],

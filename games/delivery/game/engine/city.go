@@ -67,7 +67,6 @@ type Kitchen struct {
 	Menu      []string
 	PrepTicks map[string]int
 	Slots     int
-	Bays      int
 }
 
 // Serves reports whether this kitchen offers the given item.
@@ -215,25 +214,19 @@ const UnlimitedCarCapacity = 1 << 30
 // CarCapacity is how many cars may occupy p at once.
 //
 // A depot has unlimited parking: the fleet is limited by purchase money, not by
-// a yard-size gate. Standalone chargers and kitchens author their own capacity;
-// every other tile holds exactly one car. Off-grid positions hold none, so a
-// caller cannot read a capacity for a coordinate that does not exist.
+// a yard-size gate. Kitchens and customer addresses also hold any number of
+// cars, so a busy pickup or a shared dropoff never blocks a second delivery.
+// Standalone chargers author their own capacity; every other tile holds exactly
+// one car. Off-grid positions hold none, so a caller cannot read a capacity for
+// a coordinate that does not exist.
 func (c *City) CarCapacity(p Position) int {
 	t, ok := c.At(p)
 	if !ok {
 		return 0
 	}
 	switch t {
-	case DepotTile:
-		for _, d := range c.Depots {
-			if d.Pos == p {
-				return UnlimitedCarCapacity
-			}
-		}
-	case KitchenTile:
-		if k, ok := c.KitchenAt(p); ok && k.Bays > 0 {
-			return k.Bays
-		}
+	case DepotTile, KitchenTile, HouseTile:
+		return UnlimitedCarCapacity
 	case ChargerTile:
 		for _, ch := range c.Chargers {
 			if ch.Pos == p {
@@ -399,7 +392,7 @@ func parseCity(cfg *CityConfig) (*City, error) {
 	for _, k := range cfg.Kitchens {
 		c.Kitchens = append(c.Kitchens, Kitchen{
 			ID: k.ID, Name: k.Name, Pos: k.Pos, Menu: append([]string(nil), k.Menu...),
-			PrepTicks: maps.Clone(k.PrepTicks), Slots: k.Slots, Bays: k.Bays,
+			PrepTicks: maps.Clone(k.PrepTicks), Slots: k.Slots,
 		})
 	}
 	for _, cu := range cfg.Customers {

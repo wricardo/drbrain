@@ -206,9 +206,9 @@ func TestProceduralSaveReplayIsExact(t *testing.T) {
 func TestProceduralKitchenInheritsExplicitPreparation(t *testing.T) {
 	w, _ := proceduralTestWorld(t)
 	w.City.Kitchens[0].PrepTicks = map[string]int{"pizza": 9}
-	w.City.Kitchens[0].Slots, w.City.Kitchens[0].Bays = 3, 2
+	w.City.Kitchens[0].Slots = 3
 	k := proceduralKitchen(w.City, "generated", Position{1, 1}, []string{"pizza", "unserved"})
-	if k.PrepTicks["pizza"] != 9 || k.Slots != 3 || k.Bays != 2 || k.PrepTicks["unserved"] != 1 {
+	if k.PrepTicks["pizza"] != 9 || k.Slots != 3 || k.PrepTicks["unserved"] != 1 {
 		t.Fatalf("generated recipe = %+v", k)
 	}
 	if len(w.City.Kitchens[0].PrepTicks) != 1 {

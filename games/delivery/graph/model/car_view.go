@@ -75,6 +75,12 @@ type CarView struct {
 	GigNoShow bool
 	// Overtime is true while the car is being paid overtime for today.
 	Overtime bool
+	// Tows is how many times this car has been recalled to a depot. The rest
+	// period after each tow grows with this count.
+	Tows int
+	// TowCooldownTicks is the remaining depot rest after a tow, zero when the
+	// car may move.
+	TowCooldownTicks int
 
 	// cargoOrders is the resolved form of Cargo. Nil on a view built outside a
 	// session snapshot (a carView window or a single-car mutation reply), which

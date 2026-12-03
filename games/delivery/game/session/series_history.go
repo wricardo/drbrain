@@ -220,6 +220,7 @@ const (
 	MetricRentSpend        Metric = "RENT_SPEND"
 	MetricChargingSpend    Metric = "CHARGING_SPEND"
 	MetricTowSpend         Metric = "TOW_SPEND"
+	MetricTows             Metric = "TOWS"
 
 	// Decision spend: what each trade-off actually cost. Every one is derived
 	// from the cash ledger by kind, so a new kind needs no new table.
@@ -412,6 +413,17 @@ var metricSpecs = map[Metric]metricSpec{
 		table: "delivery_cash_entries", tickExpr: "tick",
 		valueExpr: "(-amount)::double precision", where: "kind = 'tow'",
 		mode: metricCumulative, fallback: &metricZero,
+	},
+	// Tows is a level from the tick hook, not a sum of cash rows: a tow clamped
+	// to an empty balance records no cash movement but still happened.
+	MetricTows: {
+		table: "delivery_order_ticks", tickExpr: "tick",
+		valueExpr: "tows::double precision", where: "tows IS NOT NULL",
+		mode:            metricLatest,
+		currentTable:    "delivery_order_ticks",
+		currentExpr:     "(array_agg(tows ORDER BY tick DESC))[1]::double precision",
+		currentWhere:    "tows IS NOT NULL",
+		currentOptional: true,
 	},
 	// The three order gauges read per-tick levels from delivery_order_ticks,
 	// written by the tick hook. They keep the last row in each bucket and take

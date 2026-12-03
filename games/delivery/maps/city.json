@@ -429,7 +429,9 @@
   },
   "fleet": {
     "tow_fee_min": 25,
-    "tow_fee_per_tile": 2
+    "tow_fee_per_tile": 2,
+    "tow_cooldown_ticks": 20,
+    "tow_cooldown_growth": 10
   },
   "ground_extra_step_cost": 1,
   "height": 25,
@@ -464,7 +466,6 @@
   },
   "kitchens": [
     {
-      "bays": 2,
       "id": "k_pizza",
       "menu": [
         "pizza"
@@ -746,7 +747,7 @@
     "tip_max": 0.25,
     "win_back_price": 150
   },
-  "schema_version": 22,
+  "schema_version": 23,
   "starting_money": 100,
   "tick_ms": 600,
   "ticks_per_month": 600,
@@ -792,7 +793,6 @@
         {
           "entities": [
             {
-              "bays": 2,
               "id": "k_pharmacy",
               "menu": [
                 "meds"
@@ -916,7 +916,6 @@
         {
           "entities": [
             {
-              "bays": 2,
               "id": "k_sushi",
               "menu": [
                 "sushi"
@@ -1048,7 +1047,6 @@
         {
           "entities": [
             {
-              "bays": 2,
               "id": "k_market",
               "menu": [
                 "pizza",
@@ -1174,7 +1172,6 @@
         {
           "entities": [
             {
-              "bays": 2,
               "id": "k_court_a",
               "menu": [
                 "pizza",
@@ -1192,7 +1189,6 @@
               "slots": 1
             },
             {
-              "bays": 2,
               "id": "k_court_b",
               "menu": [
                 "sushi",
@@ -1308,7 +1304,6 @@
         {
           "entities": [
             {
-              "bays": 2,
               "id": "k_central",
               "menu": [
                 "pizza",
@@ -1435,7 +1430,6 @@
         {
           "entities": [
             {
-              "bays": 2,
               "id": "k_clinic",
               "menu": [
                 "meds"
@@ -1557,7 +1551,6 @@
         {
           "entities": [
             {
-              "bays": 2,
               "id": "k_canteen",
               "menu": [
                 "pizza",
@@ -1750,7 +1743,6 @@
         {
           "entities": [
             {
-              "bays": 2,
               "id": "k_ridge",
               "menu": [
                 "meds",

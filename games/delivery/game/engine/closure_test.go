@@ -561,7 +561,7 @@ func TestClosedOriginIsStillDrivable(t *testing.T) {
 	goal := w.City.Customers[0].Pos
 
 	openDist := w.RouteDistance(home, goal)
-	openEst := w.estimateFrom(home, w.City.Kitchens[0].Pos, goal, 0)
+	openEst := w.estimateFrom(home, w.City.Kitchens[0].Pos, goal, 0, 0)
 	if openDist < 0 {
 		t.Fatalf("no route on an open map from %v to %v", home, goal)
 	}
@@ -591,7 +591,7 @@ func TestClosedOriginIsStillDrivable(t *testing.T) {
 	}
 
 	// 4. The deadline must not shrink. This is the promise the README makes.
-	gotEst := w.estimateFrom(home, w.City.Kitchens[0].Pos, goal, 0)
+	gotEst := w.estimateFrom(home, w.City.Kitchens[0].Pos, goal, 0, 0)
 	if gotEst < openEst {
 		t.Errorf("deadline estimate shrank for a car on a closed tile: %d -> %d ticks", openEst, gotEst)
 	}

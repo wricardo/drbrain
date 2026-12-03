@@ -18,6 +18,7 @@
 		autoRun?: boolean;
 		stops?: { x: number; y: number }[];
 		queuedMoves?: CarView['queuedMoves'];
+		towCooldownTicks?: CarView['towCooldownTicks'];
 	};
 	/**
 	 * Order fields the map reads: endpoints and lifecycle, nothing else. The
@@ -547,13 +548,13 @@
 						: 'z-10'} {carrying ? 'drop-shadow-[0_0_4px_#f59e0b]' : assigned ? 'drop-shadow-[0_0_4px_#0284c7]' : ''}"
 					style="left: {car.x * TILE}px; top: {car.y * TILE}px; width: {TILE}px; height: {TILE}px; transition: left {d.glideMs}ms linear, top {d.glideMs}ms linear;"
 					class:pixi-car={pixiReady}
-					title="{d.here.map((c) => `${c.name} (${c.state}${c.cargo.length ? ', carrying an order' : assignedCarIds.has(c.id) ? ', assigned to an order' : ''})`).join(', ')}{d.here.length > 1
+					title="{d.here.map((c) => `${c.name} (${c.state}${c.cargo.length ? ', carrying an order' : assignedCarIds.has(c.id) ? ', assigned to an order' : ''}${(c.towCooldownTicks ?? 0) > 0 ? `, resting ${c.towCooldownTicks ?? 0} ticks after a tow` : ''})`).join(', ')}{d.here.length > 1
 						? ` — ${d.here.length} cars here; click to cycle`
 						: ''} [{car.x},{car.y}]"
 					aria-label="{d.here.length} car{d.here.length === 1
 						? ''
 						: 's'} at {car.x},{car.y}, {d.here
-						.map((c) => `${c.name}${c.cargo.length ? ' (carrying an order)' : assignedCarIds.has(c.id) ? ' (assigned to an order)' : ''}`)
+						.map((c) => `${c.name}${c.cargo.length ? ' (carrying an order)' : assignedCarIds.has(c.id) ? ' (assigned to an order)' : ''}${(c.towCooldownTicks ?? 0) > 0 ? ` (resting ${c.towCooldownTicks ?? 0} ticks after a tow)` : ''}`)
 						.join(', ')}{siteStates.has(`${car.x},${car.y}`) ? `; location: ${siteStatusLabel(siteStates.get(`${car.x},${car.y}`))}` : ''}"
 					tabindex={d.first ? 0 : -1}
 					onclick={() => handleTile(car.x, car.y)}

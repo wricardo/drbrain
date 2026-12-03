@@ -420,6 +420,48 @@ func (r *mutationResolver) AssignOrder(ctx context.Context, id string, orderID s
 	return r.snapshotView(ctx, sess.Snapshot()), nil
 }
 
+// AssignOrders is the resolver for the assignOrders field. Every assignment
+// either commits or the batch is refused as a whole, so a planner cannot leave
+// the fleet half-committed by a late failure.
+func (r *mutationResolver) AssignOrders(ctx context.Context, id string, assignments []*model.AssignInput, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	if len(assignments) == 0 {
+		return nil, errBadInput("no assignments to apply")
+	}
+	batch := make([]engine.Assignment, 0, len(assignments))
+	for _, a := range assignments {
+		batch = append(batch, engine.Assignment{OrderID: a.OrderID, CarID: a.CarID})
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) {
+		opErr = w.AssignOrders(batch)
+	})
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// ReassignOrder is the resolver for the reassignOrder field. A refusal leaves
+// the original assignment in place, unlike unassign followed by assign.
+func (r *mutationResolver) ReassignOrder(ctx context.Context, id string, orderID string, toCarID string, ownerToken *string) (*model.Snapshot, error) {
+	sess, err := r.authorize(ctx, id, ownerToken)
+	if err != nil {
+		return nil, err
+	}
+	var opErr error
+	sess.Do(func(w *engine.World) {
+		opErr = w.ReassignOrder(orderID, toCarID)
+	})
+	if opErr != nil {
+		return nil, engineMutationError(opErr)
+	}
+	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
 // UnassignOrder is the resolver for the unassignOrder field.
 func (r *mutationResolver) UnassignOrder(ctx context.Context, id string, orderID string, ownerToken *string) (*model.Snapshot, error) {
 	sess, err := r.authorize(ctx, id, ownerToken)
@@ -1132,12 +1174,66 @@ func (r *queryResolver) AssignQuote(ctx context.Context, id string, orderID stri
 	if err != nil {
 		return nil, engineMutationError(err)
 	}
-	return &model.AssignQuote{
-		Valid: q.Valid, Reason: q.Reason, Pay: q.Pay,
-		DeadheadTiles: q.DeadheadTiles, RouteTiles: q.RouteTiles,
-		Energy: q.Energy, EnergyUnitPrice: q.EnergyUnitPrice, EnergyCost: q.EnergyCost,
-		Margin: q.Margin, BatteryAfter: q.BatteryAfter, DeadlineTick: int(q.DeadlineTick),
-	}, nil
+	return assignQuoteModel(q), nil
+}
+
+// AssignQuotes is the resolver for the assignQuotes field. It prices one order
+// against a caller-chosen set of cars, or the whole fleet when none are named,
+// so a planner prices every candidate in one round trip.
+func (r *queryResolver) AssignQuotes(ctx context.Context, id string, orderID string, carIds []string) ([]*model.AssignQuote, error) {
+	sess, err := r.load(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	qs, err := sess.AssignQuotes(orderID, carIds)
+	if err != nil {
+		return nil, engineMutationError(err)
+	}
+	out := make([]*model.AssignQuote, 0, len(qs))
+	for _, q := range qs {
+		out = append(out, assignQuoteModel(q))
+	}
+	return out, nil
+}
+
+// CarQuotes is the resolver for the carQuotes field: the open orders one car
+// could take, with this car's refusal reason when it cannot take one.
+func (r *queryResolver) CarQuotes(ctx context.Context, id string, carID string, limit *int) ([]*model.AssignQuote, error) {
+	sess, err := r.load(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	n := 50
+	if limit != nil {
+		n = *limit
+	}
+	if n < 1 || n > 200 {
+		return nil, errBadInput("limit must be between 1 and 200")
+	}
+	qs, err := sess.CarQuotes(carID, n)
+	if err != nil {
+		return nil, engineMutationError(err)
+	}
+	out := make([]*model.AssignQuote, 0, len(qs))
+	for _, q := range qs {
+		out = append(out, assignQuoteModel(q))
+	}
+	return out, nil
+}
+
+// RouteQuote is the resolver for the routeQuote field. It prices the engine's
+// own class-aware route to a tile without moving the car, so a manual planner
+// does not have to re-implement terrain and storm rules in the client.
+func (r *queryResolver) RouteQuote(ctx context.Context, id string, carID string, x int, y int) (*model.RouteQuote, error) {
+	sess, err := r.load(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	q, err := sess.CarRouteQuote(carID, engine.Position{X: x, Y: y})
+	if err != nil {
+		return nil, engineMutationError(err)
+	}
+	return routeQuoteModel(q), nil
 }
 
 // ModQuote is the resolver for the modQuote field. It is authoritative: the
@@ -1365,6 +1461,22 @@ func (r *queryResolver) Session(ctx context.Context, id string) (*model.Snapshot
 		return nil, err
 	}
 	return r.snapshotView(ctx, sess.Snapshot()), nil
+}
+
+// SessionConfig is the resolver for the sessionConfig field. It returns the
+// city document the run was created from, read from the session's frozen copy
+// rather than the catalogue, so an edit to the city cannot change the numbers a
+// running AI reads.
+func (r *queryResolver) SessionConfig(ctx context.Context, id string) (string, error) {
+	sess, err := r.load(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	raw, err := sess.ConfigJSON()
+	if err != nil {
+		return "", codedErr(codeInternal, err.Error())
+	}
+	return raw, nil
 }
 
 // TickSnapshots is the resolver for the tickSnapshots field.

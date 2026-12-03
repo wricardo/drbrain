@@ -191,12 +191,22 @@ func (w *World) CancelDrive(carID string) error {
 	return nil
 }
 
-// cancelAutomation discards every driving intent. QueueMove calls it only when
-// overriding automation; ClearMoves and Tow also use it for manual backlogs.
+// cancelAutomation discards every driving intent, including the player's
+// auto-run instruction. Explicit commands use it: QueueMove overrides
+// automation, ClearMoves clears a manual backlog, SetAutoRun(false) and
+// CancelDrive switch it off, and DriveTo replaces it with one destination.
 func cancelAutomation(car *Car) {
+	stopAutopilotLeg(car)
+	car.AutoRun = false
+}
+
+// stopAutopilotLeg abandons the planned route but keeps auto-run switched on. A
+// tow or an unplannable leg interrupts the leg, not the instruction: the car
+// keeps driving itself as soon as it can, instead of quietly falling back to
+// manual control the player never asked for and may not notice.
+func stopAutopilotLeg(car *Car) {
 	car.clearMoves()
 	car.Stops = nil
-	car.AutoRun = false
 	car.AutoCharging = false
 	car.clearStandoff()
 }
@@ -240,7 +250,7 @@ func (w *World) standoffDetour(car *Car, target Position) (autopilotMap, bool) {
 	}
 	routes := w.detourRoutes(car.Pos, car.Class, *car.StuckTile)
 	node, ok := routes.get(target)
-	if !ok || node.energy+w.automationCfg.ChargeMargin > car.Battery {
+	if !ok || node.energy+w.chargeReserve(car.Class) > car.Battery {
 		return autopilotMap{}, false
 	}
 	return routes, true
@@ -320,6 +330,11 @@ func (w *World) stepAutopilot() {
 	}
 	planner, autopilot := w.hasLicense(LicenseRoutePlanner), w.hasLicense(LicenseAutopilot)
 	for _, car := range w.Cars {
+		// A car resting after a tow cannot move, so planning a route for it
+		// would only fill its queue with steps it cannot take.
+		if car.TowCooldownUntil > w.Tick {
+			continue
+		}
 		// Auto-run needs the autopilot; a bare destination needs the planner.
 		// A car whose licence is gone drops its intent rather than driving on.
 		if (car.AutoRun && !autopilot) || (!car.AutoRun && (car.AutoCharging || len(car.Stops) > 0) && !planner) {
@@ -423,6 +438,7 @@ func (w *World) planAutopilot(car *Car, nodes autopilotMap) {
 		nodes = detour
 	} else if dir, ok := w.standoffRetreat(car); ok {
 		car.QueuedMove = dir
+		car.autoStuckAnnounced = ""
 		return
 	}
 	node, ok := nodes.get(target)
@@ -432,6 +448,7 @@ func (w *World) planAutopilot(car *Car, nodes autopilotMap) {
 	}
 	count := min(node.steps, MaxQueuedMoves)
 	if count == 0 {
+		car.autoStuckAnnounced = ""
 		return
 	}
 	// Walk the far end without storing it: only the first queue-sized prefix
@@ -449,11 +466,21 @@ func (w *World) planAutopilot(car *Car, nodes autopilotMap) {
 	}
 	car.QueuedMove = path[0]
 	car.MoveQueue = path[1:]
+	car.autoStuckAnnounced = ""
 }
 
+// autopilotStuck abandons the current leg but keeps auto-run switched on: the
+// player asked for a self-driving fleet, so a car that cannot plan this tick
+// retries from the next one instead of reverting to manual control nobody
+// requested. The first stop of an episode is reported and the repeats it would
+// emit every tick are not; planning a route again clears the marker.
 func (w *World) autopilotStuck(car *Car, why string) {
-	cancelAutomation(car)
-	w.emit(EventAutopilotStuck, car, fmt.Sprintf("%s autopilot stopped: %s", car.Name, why))
+	stopAutopilotLeg(car)
+	if car.autoStuckAnnounced == why {
+		return
+	}
+	car.autoStuckAnnounced = why
+	w.emit(EventAutopilotStuck, car, fmt.Sprintf("%s autopilot waiting: %s", car.Name, why))
 }
 
 func nearerAutopilot(a Position, an autopilotNode, b Position, bn autopilotNode) bool {
@@ -516,15 +543,30 @@ func (w *World) autoChargeTarget(car *Car, nodes autopilotMap) (Position, bool) 
 	return best, found
 }
 
-// canCompleteAutoLeg reserves enough battery to reach a charging tile after
-// the next task, rather than just enough to strand the car at its customer.
+// chargeReserve is the battery a car must still hold once a leg ends, so it can
+// always reach a charger afterwards.
+//
+// charge_margin is counted in STEPS, not battery units. A scooter spends one
+// unit per step, but a van spends two and a truck three, so a flat margin of 3
+// units was one van step: the autopilot planned to the last drop, then had no
+// charge to reach any charger and sat there.
+func (w *World) chargeReserve(class CarClassConfig) int {
+	margin := w.automationCfg.ChargeMargin
+	if margin < 1 {
+		margin = 1
+	}
+	return margin * max(1, class.StepCost)
+}
+
+// canCompleteAutoLeg reports whether the car can drive to goal and still reach a
+// charger, which is what keeps the autopilot out of the stranded state.
 func (w *World) canCompleteAutoLeg(car *Car, goal Position, nodes autopilotMap) bool {
 	node, ok := nodes.get(goal)
 	if !ok {
 		return false
 	}
 	need := node.energy
-	if goal == car.Pos && (car.WaitingAt == nil || *car.WaitingAt != car.Pos) {
+	if goal == car.Pos && !w.waitingAt(car, goal) {
 		// A parked assignment still needs a real arrival. Budget its short
 		// departure and return too, or a nearly empty car can strand itself
 		// despite the ordinary goal-to-charger reserve.
@@ -546,7 +588,7 @@ func (w *World) canCompleteAutoLeg(car *Car, goal Position, nodes autopilotMap) 
 		chargerNode, _ := returnRoutes.get(charger)
 		need += chargerNode.energy
 	}
-	return need+w.automationCfg.ChargeMargin <= car.Battery
+	return need+w.chargeReserve(car.Class) <= car.Battery
 }
 
 func (w *World) replanAutoRun(car *Car) {
@@ -580,7 +622,11 @@ func (w *World) replanAutoRun(car *Car) {
 	}
 	goal, hasWork, ok := w.autoWorkGoal(car, nodes)
 	if !ok {
+		// Nothing this car claims can be routed at all. Hand the work back so
+		// another vehicle can serve it, and let this one keep auto-run and pick
+		// up different work rather than sitting wedged on an impossible order.
 		w.autopilotStuck(car, "assigned work is unreachable")
+		w.releaseAssignedOrders(car)
 		return
 	}
 	if !hasWork {
@@ -601,7 +647,7 @@ func (w *World) replanAutoRun(car *Car) {
 		// Kitchen pickup is an arrival interaction. An assignment made while
 		// already parked must leave and return, unless a prior arrival granted
 		// permission to wait for preparation.
-		if car.WaitingAt != nil && *car.WaitingAt == car.Pos {
+		if w.waitingAt(car, goal) {
 			car.clearMoves()
 			return
 		}
@@ -619,7 +665,13 @@ func (w *World) replanAutoRun(car *Car) {
 func (w *World) planAutoCharge(car *Car, nodes autopilotMap) {
 	charger, ok := w.autoChargeTarget(car, nodes)
 	if !ok {
+		// Nothing within reach: the car cannot recover by driving, so bring it
+		// in instead of leaving it parked. An idle car that will never move looks
+		// exactly like one waiting for work, and the fleet quietly loses it.
 		w.autopilotStuck(car, "no charging tile within battery range")
+		if err := w.Tow(car.ID); err != nil {
+			return
+		}
 		return
 	}
 	car.AutoCharging = true

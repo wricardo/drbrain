@@ -375,7 +375,7 @@ func (w *World) estimateTicks(kitchenPos, customerPos Position, readyTick int64)
 	if len(w.City.Depots) > 0 {
 		fromPos = w.City.Depots[0].Pos
 	}
-	return w.estimateFrom(fromPos, kitchenPos, customerPos, readyTick)
+	return w.estimateFrom(fromPos, kitchenPos, customerPos, readyTick, 0)
 }
 
 // estimateFrom is the tick window a job from `from` would need: drive to the
@@ -388,7 +388,9 @@ func (w *World) estimateTicks(kitchenPos, customerPos Position, readyTick int64)
 // Each leg is routed (closure-aware). A leg of 0 is legitimate -- the car may
 // already be standing on the kitchen -- so it must be added, not skipped. A leg
 // of -1 means no route exists, and both legs answer that with the same
-// unreachable_leg_ticks long-haul assumption.
+// unreachable_leg_ticks long-haul assumption. detour is extra approach tiles
+// the route does not contain, such as the out-and-back a car parked on the
+// kitchen owes before pickup fires; it is charged to the deadhead leg.
 //
 // Neither leg can be -1 merely because the car stands on a closed tile: a
 // closure blocks ENTRY, so DistanceAvoiding treats the origin as passable.
@@ -401,11 +403,17 @@ func (w *World) estimateTicks(kitchenPos, customerPos Position, readyTick int64)
 // special case applied to one must be applied to the other.
 //
 // Slack is evaluated at the current pressure.
-func (w *World) estimateFrom(from, kitchenPos, customerPos Position, readyTick int64) int64 {
+func (w *World) estimateFrom(from, kitchenPos, customerPos Position, readyTick int64, detour int) int64 {
 	slack := w.deadlineSlack()
 
+	// The detour only rides on a real approach: an unreachable leg keeps its -1
+	// so the long-haul substitution below still fires.
+	ahead := w.routeDistance(from, kitchenPos)
+	if ahead >= 0 {
+		ahead += detour
+	}
 	legs := [2]int{
-		w.routeDistance(from, kitchenPos),
+		ahead,
 		w.routeDistance(kitchenPos, customerPos),
 	}
 	for i, leg := range legs {

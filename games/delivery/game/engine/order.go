@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -290,6 +291,12 @@ func (w *World) orderAndCar(orderID, carID string) (*Order, *Car, error) {
 // anything. AssignQuote uses it too, so a quote cannot call an assignment
 // valid that the assignment would refuse.
 func (w *World) checkAssign(o *Order, car *Car) error {
+	// A stranded car cannot drive, so promising it work only hides the refusals
+	// until pickup. Tow it first; a flat car standing on a charger is CHARGING,
+	// not stranded, and may still be assigned because it can recover by itself.
+	if car.State(w.City) == CarStranded {
+		return fmt.Errorf("%s is stranded: tow it to a depot before assigning work", car.Name)
+	}
 	if o.BatchID != "" {
 		return w.checkBatchAssign(o, car)
 	}
@@ -330,6 +337,10 @@ func (w *World) autoRunAvailable() bool { return w.hasLicense(LicenseAutopilot) 
 
 // AssignmentDeadline quotes the first commitment without changing the order.
 // Planners use the same preparation and kind rules as the eventual assignment.
+//
+// A car already standing on the pickup tile still owes the out-and-back the
+// arrival rule forces, so its approach is pickupDetourSteps rather than zero.
+// The order is uncommitted here, so no registered wait can cover it yet.
 func (w *World) AssignmentDeadline(o *Order, from Position) (int64, bool) {
 	if o.DeadlineQuoted {
 		return o.DeadlineTick, true
@@ -342,7 +353,11 @@ func (w *World) AssignmentDeadline(o *Order, from Position) (int64, bool) {
 	if !ok {
 		return o.DeadlineTick, false
 	}
-	window := w.kindDeadlineWindow(o, w.estimateFrom(from, kitchen.Pos, customer.Pos, o.ReadyTick))
+	detour := 0
+	if from == kitchen.Pos {
+		detour = pickupDetourSteps
+	}
+	window := w.kindDeadlineWindow(o, w.estimateFrom(from, kitchen.Pos, customer.Pos, o.ReadyTick, detour))
 	return max(o.DeadlineTick, w.Tick+window), true
 }
 
@@ -366,6 +381,74 @@ func (w *World) UnassignOrder(orderID string) error {
 	}
 	o.AssignedCar = ""
 	o.State = OrderPending
+	return nil
+}
+
+// ReassignOrder moves an ASSIGNED order to another car in one step. If the new
+// car cannot take it, the original assignment is restored, unlike
+// UnassignOrder followed by AssignOrder, which can leave the work in the
+// pending pool when the second call fails. The deadline never moves:
+// reassignment is not a fresh commitment. A batch's uncollected members move
+// together, because they share one car.
+func (w *World) ReassignOrder(orderID, carID string) error {
+	if err := w.guard(); err != nil {
+		return err
+	}
+	o, ok := w.Order(orderID)
+	if !ok {
+		return fmt.Errorf("%w %q", ErrNoOrder, orderID)
+	}
+	switch o.State {
+	case OrderAssigned:
+	case OrderPickedUp:
+		return fmt.Errorf("order %q has cargo on board: deliver it or let it expire", orderID)
+	default:
+		return fmt.Errorf("order %q is %s, not assigned", orderID, o.State)
+	}
+	if o.AssignedCar == carID {
+		return nil
+	}
+	if o.BatchID != "" {
+		return w.reassignBatch(o, carID)
+	}
+	priorCar, priorState := o.AssignedCar, o.State
+	priorDeadline, priorQuoted := o.DeadlineTick, o.DeadlineQuoted
+	o.AssignedCar, o.State = "", OrderPending
+	if err := w.AssignOrder(orderID, carID); err != nil {
+		o.AssignedCar, o.State = priorCar, priorState
+		o.DeadlineTick, o.DeadlineQuoted = priorDeadline, priorQuoted
+		return err
+	}
+	return nil
+}
+
+// reassignBatch moves every uncollected member of a batch to carID, restoring
+// each member's assignment and deadline quote if the new car refuses it.
+func (w *World) reassignBatch(selected *Order, carID string) error {
+	type member struct {
+		order          *Order
+		car            string
+		state          OrderState
+		deadline       int64
+		deadlineQuoted bool
+	}
+	var before []member
+	for _, o := range w.Orders {
+		if o.BatchID != selected.BatchID || o.State.Terminal() || o.State == OrderPickedUp {
+			continue
+		}
+		before = append(before, member{o, o.AssignedCar, o.State, o.DeadlineTick, o.DeadlineQuoted})
+	}
+	if err := w.UnassignOrder(selected.ID); err != nil {
+		return err
+	}
+	if err := w.AssignOrder(selected.ID, carID); err != nil {
+		for _, m := range before {
+			m.order.AssignedCar, m.order.State = m.car, m.state
+			m.order.DeadlineTick, m.order.DeadlineQuoted = m.deadline, m.deadlineQuoted
+		}
+		return err
+	}
 	return nil
 }
 
@@ -422,17 +505,7 @@ func (w *World) declineSingleOrder(o *Order) {
 func (w *World) resolveTileInteractions(car *Car) {
 	// Pickup.
 	if k, ok := w.City.KitchenAt(car.Pos); ok && !w.KitchenOnStrike(k.ID) {
-		for _, o := range w.OpenOrders() {
-			if o.State != OrderAssigned || o.AssignedCar != car.ID || o.KitchenID != k.ID {
-				continue
-			}
-			rules := rulesForKind(o.EffectiveKind())
-			if rules == nil || !rules.onPickup(w, o, car) {
-				continue
-			}
-			w.emit(EventPickedUp, car,
-				fmt.Sprintf("%s picked up %d× %s from %s", car.Name, o.Boxes(), w.itemLabel(o.Item), k.Name))
-		}
+		w.pickupAtKitchen(car, k, nil)
 	}
 
 	// Dropoff.
@@ -462,6 +535,28 @@ func (w *World) resolveTileInteractions(car *Car) {
 		if car.cargoBoxes < 0 {
 			car.cargoBoxes = 0
 		}
+	}
+}
+
+// pickupAtKitchen collects the orders assigned to car at k. A nil only means
+// the car has just stepped onto the tile, so every assigned order is fair game.
+// A non-nil only names the orders a registered arrival covers: a car waiting
+// for preparation releases just those, so work assigned to it after it parked
+// still needs an arrival of its own.
+func (w *World) pickupAtKitchen(car *Car, k Kitchen, only []string) {
+	for _, o := range w.OpenOrders() {
+		if o.State != OrderAssigned || o.AssignedCar != car.ID || o.KitchenID != k.ID {
+			continue
+		}
+		if only != nil && !slices.Contains(only, o.ID) {
+			continue
+		}
+		rules := rulesForKind(o.EffectiveKind())
+		if rules == nil || !rules.onPickup(w, o, car) {
+			continue
+		}
+		w.emit(EventPickedUp, car,
+			fmt.Sprintf("%s picked up %d× %s from %s", car.Name, o.Boxes(), w.itemLabel(o.Item), k.Name))
 	}
 }
 

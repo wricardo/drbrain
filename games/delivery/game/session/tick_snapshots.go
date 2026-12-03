@@ -81,6 +81,9 @@ type snapshotOp struct {
 	// tick. It is a level, not a counter: a late delivery or an expiry resets
 	// it, which is only visible if every tick is recorded.
 	onTimeStreak int
+	// tows is the ledger's paid-recall count at this tick. The cash ledger
+	// cannot rebuild it because a clamped tow records no cash row.
+	tows int
 	// fleet is the per-car-class census at this tick, ordered by class key.
 	// Fleet size and mix are levels a cash ledger cannot rebuild, so they are
 	// recorded here rather than derived later.
@@ -188,6 +191,7 @@ func (r *tickSnapshotRecorder) Record(sessionID string, frame engine.SavedState,
 	}
 	if frame.Ledger != nil {
 		op.onTimeStreak = frame.Ledger.OnTimeStreak
+		op.tows = frame.Ledger.Tows
 	}
 	select {
 	case r.ch <- op:
@@ -338,9 +342,9 @@ ON CONFLICT (session_id, tick) DO NOTHING`, op.sessionID, op.tick, string(op.sta
 	gauges := &pgx.Batch{}
 	for _, op := range batch {
 		gauges.Queue(`
-INSERT INTO delivery_order_ticks (session_id, tick, open_orders, unassigned_orders, carrying_orders, on_time_streak, net_worth, score)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-ON CONFLICT (session_id, tick) DO NOTHING`, op.sessionID, op.tick, op.openOrders, op.unassignedOrders, op.carryingOrders, op.onTimeStreak, op.netWorth, op.score)
+INSERT INTO delivery_order_ticks (session_id, tick, open_orders, unassigned_orders, carrying_orders, on_time_streak, net_worth, score, tows)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (session_id, tick) DO NOTHING`, op.sessionID, op.tick, op.openOrders, op.unassignedOrders, op.carryingOrders, op.onTimeStreak, op.netWorth, op.score, op.tows)
 	}
 	if err := tx.SendBatch(ctx, gauges).Close(); err != nil {
 		r.fail("insert gauges", err)

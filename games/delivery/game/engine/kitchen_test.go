@@ -12,7 +12,6 @@ func kitchenWorld(t *testing.T, prep, slots int) *World {
 	w := orderWorld(t)
 	w.City.Kitchens[0].PrepTicks = map[string]int{"pizza": prep}
 	w.City.Kitchens[0].Slots = slots
-	w.City.Kitchens[0].Bays = 2
 	grant(w, MechKitchenPrep)
 	return w
 }
@@ -178,14 +177,14 @@ func TestKitchenPrepIncludedInSpawnAndAssignmentDeadline(t *testing.T) {
 	w.Advance()
 	o := firstOrder(t, w)
 	k, cu := w.City.Kitchens[0], w.City.Customers[0]
-	base := w.estimateFrom(w.City.Depots[0].Pos, k.Pos, cu.Pos, 0)
+	base := w.estimateFrom(w.City.Depots[0].Pos, k.Pos, cu.Pos, 0, 0)
 	if o.DeadlineTick != o.CreatedTick+base+20 {
 		t.Fatalf("spawn deadline = %d, want %d", o.DeadlineTick, o.CreatedTick+base+20)
 	}
 	w.Tick = 5
 	car := w.Cars[0]
 	car.Pos = Position{5, 5}
-	want := w.Tick + w.estimateFrom(car.Pos, k.Pos, cu.Pos, 0) + 15
+	want := w.Tick + w.estimateFrom(car.Pos, k.Pos, cu.Pos, 0, 0) + 15
 	if err := w.AssignOrder(o.ID, car.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +192,7 @@ func TestKitchenPrepIncludedInSpawnAndAssignmentDeadline(t *testing.T) {
 		t.Fatalf("assignment deadline = %d, want %d", o.DeadlineTick, want)
 	}
 	w.Tick = o.ReadyTick + 1
-	if got := w.estimateFrom(car.Pos, k.Pos, cu.Pos, o.ReadyTick); got != w.estimateFrom(car.Pos, k.Pos, cu.Pos, 0) {
+	if got := w.estimateFrom(car.Pos, k.Pos, cu.Pos, o.ReadyTick, 0); got != w.estimateFrom(car.Pos, k.Pos, cu.Pos, 0, 0) {
 		t.Fatal("finished prep still extends deadline estimate")
 	}
 }
@@ -216,19 +215,19 @@ func TestKitchenReadyOnDeadlinePicksUpBeforeExpiry(t *testing.T) {
 	}
 }
 
-func TestKitchenGatingAndBays(t *testing.T) {
+func TestKitchenGatingAndUnlimitedParking(t *testing.T) {
 	w := orderWorld(t)
 	w.spawnOneFor(w.City.Customers[0])
 	if w.KitchenSlots("k1") != 0 || w.KitchenQueue("k1") != 0 || w.Orders[0].ReadyTick != 0 {
 		t.Fatal("undeclared kitchen prep ran without an unlock")
 	}
-	if got := w.City.CarCapacity(w.City.Kitchens[0].Pos); got != 1 {
-		t.Fatalf("default kitchen bays = %d, want 1", got)
+	if got := w.City.CarCapacity(w.City.Kitchens[0].Pos); got != UnlimitedCarCapacity {
+		t.Fatalf("kitchen car capacity = %d, want unlimited", got)
+	}
+	if got := w.City.CarCapacity(w.City.Customers[0].Pos); got != UnlimitedCarCapacity {
+		t.Fatalf("customer car capacity = %d, want unlimited", got)
 	}
 	w = kitchenWorld(t, 8, 2)
-	if got := w.City.CarCapacity(w.City.Kitchens[0].Pos); got != 2 {
-		t.Fatalf("authored kitchen bays = %d, want 2", got)
-	}
 	w.unlocked = map[Mechanic]bool{}
 	w.spawnOneFor(w.City.Customers[0])
 	if w.KitchenSlots("k1") != 0 || w.KitchenQueue("k1") != 0 || w.Orders[0].ReadyTick != 0 {
@@ -291,5 +290,89 @@ func TestKitchenWaitingSaveRoundTrip(t *testing.T) {
 	}
 	if restored.Orders[0].State != OrderPickedUp {
 		t.Fatal("restored waiting car did not collect ready order")
+	}
+}
+
+// An arrival covers the work that was assigned before it. Work assigned to the
+// same car while it waits does not ride along: it still needs its own arrival,
+// so the car leaves and comes back instead of standing still.
+func TestKitchenWaitDoesNotCoverLaterAssignment(t *testing.T) {
+	w := kitchenWorld(t, 8, 1)
+	w.Advance()
+	first := firstOrder(t, w)
+	car := w.Cars[0]
+	if err := w.AssignOrder(first.ID, car.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !w.spawnOneFor(w.City.Customers[0]) {
+		t.Fatal("second order did not spawn")
+	}
+	later := w.Orders[1]
+	driveTo(t, w, car, w.City.Kitchens[0].Pos)
+	if car.WaitingAt == nil || car.WaitingFor(later.ID) {
+		t.Fatalf("arrival state = %v/%v, want a wait for the first order only", car.WaitingAt, car.WaitingOrders)
+	}
+	if err := w.AssignOrder(later.ID, car.ID); err != nil {
+		t.Fatal(err)
+	}
+	for w.Tick <= later.ReadyTick {
+		w.Advance()
+	}
+	if first.State != OrderPickedUp {
+		t.Fatalf("covered order state = %s, want PICKED_UP", first.State)
+	}
+	if later.State != OrderAssigned || car.WaitingFor(later.ID) {
+		t.Fatalf("later assignment state/wait = %s/%v, want it waiting for an arrival", later.State, car.WaitingOrders)
+	}
+	driveTo(t, w, car, Position{3, 1})
+	driveTo(t, w, car, w.City.Kitchens[0].Pos)
+	if later.State != OrderPickedUp {
+		t.Fatalf("return arrival state = %s, want PICKED_UP", later.State)
+	}
+}
+
+// The quote charges the out-and-back a parked car owes before pickup fires, and
+// still exempts a car whose registered arrival covers the order.
+func TestKitchenParkedQuoteChargesTheDetour(t *testing.T) {
+	w := kitchenWorld(t, 8, 1)
+	w.Advance()
+	o := firstOrder(t, w)
+	car := w.Cars[0]
+	kitchen, customer := w.City.Kitchens[0].Pos, w.City.Customers[0].Pos
+	driveTo(t, w, car, kitchen)
+	_, deliveryEnergy, ok := w.RouteQuote(car, kitchen, customer)
+	if !ok {
+		t.Fatal("no delivery route")
+	}
+
+	q, err := w.AssignQuote(o.ID, car.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.DeadheadTiles != pickupDetourSteps || q.Energy != deliveryEnergy+pickupDetourSteps {
+		t.Fatalf("parked quote = %+v, want %d deadhead tiles and the detour's energy", q, pickupDetourSteps)
+	}
+	if q.BatteryAfter != car.Battery-q.Energy {
+		t.Fatalf("battery after = %d, want %d", q.BatteryAfter, car.Battery-q.Energy)
+	}
+	want := w.Tick + w.estimateFrom(kitchen, kitchen, customer, o.ReadyTick, pickupDetourSteps)
+	if got, ok := w.AssignmentDeadline(o, car.Pos); !ok || got != want || q.DeadlineTick != want {
+		t.Fatalf("deadline = %d/%d, want %d with the detour", q.DeadlineTick, got, want)
+	}
+
+	// A real arrival that already covers the order needs no detour at all.
+	w2 := kitchenWorld(t, 8, 1)
+	w2.Advance()
+	o2 := firstOrder(t, w2)
+	car2 := w2.Cars[0]
+	if err := w2.AssignOrder(o2.ID, car2.ID); err != nil {
+		t.Fatal(err)
+	}
+	driveTo(t, w2, car2, kitchen)
+	if !w2.waitingFor(car2, o2) {
+		t.Fatal("arrival did not register a wait for the assigned order")
+	}
+	if q2, err := w2.AssignQuote(o2.ID, car2.ID); err != nil || q2.DeadheadTiles != 0 || q2.Energy != deliveryEnergy {
+		t.Fatalf("waiting quote = %+v (err %v), want no detour", q2, err)
 	}
 }

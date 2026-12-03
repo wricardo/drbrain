@@ -176,6 +176,7 @@ const CAR_FIELDS = `
 	state queuedMove queuedMoves lastReject
 	chargeDue purchasePrice resaleValue stepCost autoRun stops { x y }
 	mods lease { startTick monthly termMonths endTick exitFee } gig gigNoShow overtime
+	tows towCooldownTicks
 `;
 
 /** SESSION_SUMMARY_FIELDS is the save-picker row, shared by the list queries. */
@@ -294,7 +295,7 @@ export const REPLAY_FRAME_FIELDS = `
 	tick durationSeconds money moneyEarned reputation deliveries lateDeliveries expiredOrders ordersSpoiled
 	ordersSpawned onTimeStreak tows operationsPaid towFees
 	batches { id members delivered onTime bonus }
-	cars { id name className x y battery cargo chargeDue queuedMove lastReject stepsTaken }
+	cars { id name className x y battery cargo chargeDue queuedMove lastReject stepsTaken tows towCooldownTicks }
 	orders { id item quantity kind kitchenId customerId assignedCar state createdTick readyTick spoilTick batchId deadlineTick deliveredTick reward penalty paid late }
 	city {
 		id name width height rows hiddenTiles
@@ -439,6 +440,7 @@ export const api = {
 			rentSpend: ValueSeries[];
 			chargingSpend: ValueSeries[];
 			towSpend: ValueSeries[];
+			tows: ValueSeries[];
 			ordersOpen: ValueSeries[];
 			ordersUnassigned: ValueSeries[];
 			ordersCarrying: ValueSeries[];
@@ -503,6 +505,9 @@ export const api = {
 						sessionId cityId points { tick value }
 					}
 					towSpend: metricHistory(metric: TOW_SPEND, ids: $ids, cityId: $cityId, fromTick: $fromTick, toTick: $toTick, maxPoints: $maxPoints) {
+						sessionId cityId points { tick value }
+					}
+					tows: metricHistory(metric: TOWS, ids: $ids, cityId: $cityId, fromTick: $fromTick, toTick: $toTick, maxPoints: $maxPoints) {
 						sessionId cityId points { tick value }
 					}
 					ordersOpen: metricHistory(metric: ORDERS_OPEN, ids: $ids, cityId: $cityId, fromTick: $fromTick, toTick: $toTick, maxPoints: $maxPoints) {
@@ -577,6 +582,7 @@ export const api = {
 			RENT_SPEND: d.rentSpend ?? [],
 			CHARGING_SPEND: d.chargingSpend ?? [],
 			TOW_SPEND: d.towSpend ?? [],
+			TOWS: d.tows ?? [],
 			ORDERS_OPEN: d.ordersOpen ?? [],
 			ORDERS_UNASSIGNED: d.ordersUnassigned ?? [],
 			ORDERS_CARRYING: d.ordersCarrying ?? [],

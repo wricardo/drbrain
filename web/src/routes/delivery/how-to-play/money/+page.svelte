@@ -165,7 +165,7 @@
 		<li><strong>A guaranteed delivery</strong> is a promise on one order: more pay if it arrives on time, and a doubled
 			fine and customer dissatisfaction if it does not. Promise work you are confident of, not work you hope to make.</li>
 		<li><strong>District surge</strong> pays more for orders out of a district, but customers there order less often and
-			their satisfaction suffers. It is the one lever that changes which orders exist, so surge a district you can
+			lose satisfaction every month. It is the one lever that changes which orders exist, so surge a district you can
 			actually serve.</li>
 		<li><strong>Rush-hour overtime</strong> puts a car that is parked at a depot to work during a rush hour, at a
 			multiplied wage for that day. It is only offered during a peak, and it ends when the day does.</li>

@@ -220,7 +220,7 @@ func (ox *oracle) teleport(d *driver) {
 	// the engine finish that wait. Re-entering every tick burns battery and can
 	// strand the courier before the kitchen releases its order.
 	if head.kind == skPickup && car.Pos == head.pos &&
-		car.WaitingAt != nil && *car.WaitingAt == head.pos {
+		car.WaitingAt != nil && *car.WaitingAt == head.pos && car.WaitingFor(head.order) {
 		return
 	}
 

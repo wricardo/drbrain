@@ -185,7 +185,7 @@ func TestSimWaitsForRegisteredScheduledPickup(t *testing.T) {
 	}
 	car.Pos = w.City.Kitchens[0].Pos
 	arrival := car.Pos
-	car.WaitingAt = &arrival
+	car.WaitingAt, car.WaitingOrders = &arrival, []string{o.ID}
 	if goal, ok := carGoal(w, car); ok {
 		t.Fatalf("left registered prep wait for %v before readiness", goal)
 	}
@@ -316,7 +316,7 @@ func TestSimWaitsForEntireBatchPreparation(t *testing.T) {
 	car.Cargo = []string{first.ID}
 	car.Pos = w.City.Kitchens[0].Pos
 	arrival := car.Pos
-	car.WaitingAt = &arrival
+	car.WaitingAt, car.WaitingOrders = &arrival, []string{second.ID}
 	if goal, ok := carGoal(w, car); ok {
 		t.Fatalf("left batch preparation early for %v", goal)
 	}

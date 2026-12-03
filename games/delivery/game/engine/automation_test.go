@@ -142,6 +142,18 @@ func hasAutopilotStuck(w *World) bool {
 	return false
 }
 
+// countAutopilotStuck counts the feed rows, so a test can prove one report per
+// episode rather than one per retry.
+func countAutopilotStuck(w *World) int {
+	n := 0
+	for _, event := range w.Events {
+		if event.Type == EventAutopilotStuck {
+			n++
+		}
+	}
+	return n
+}
+
 func TestRoutePlannerLicenceAndGuards(t *testing.T) {
 	w := orderWorld(t)
 	car := w.Cars[0]
@@ -304,7 +316,6 @@ func TestAutoRunWaitsForPreparation(t *testing.T) {
 	w := automationWorld(t)
 	w.City.Kitchens[0].PrepTicks = map[string]int{"pizza": 6}
 	w.City.Kitchens[0].Slots = 1
-	w.City.Kitchens[0].Bays = 1
 	grant(w, MechKitchenPrep)
 	order := automationOrder("preparing", "c1", 100)
 	order.ReadyTick = 6
@@ -379,7 +390,7 @@ func TestAutoRunChargesWithHysteresisThenDelivers(t *testing.T) {
 	}
 }
 
-func TestAutoRunCannotTowWhenChargerOutOfRange(t *testing.T) {
+func TestAutoRunTowsWhenChargerOutOfRange(t *testing.T) {
 	w := automationWorld(t)
 	car := w.Cars[0]
 	car.Pos, car.Battery = Position{5, 5}, 1
@@ -387,13 +398,72 @@ func TestAutoRunCannotTowWhenChargerOutOfRange(t *testing.T) {
 	if err := w.SetAutoRun(car.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	if car.AutoRun || car.AutoCharging || len(car.Stops) != 0 || !hasAutopilotStuck(w) || w.Ledger.Tows != 0 {
+	// Nothing is reachable, so the car cannot recover by driving: it is brought
+	// in instead of being left parked, and auto-run keeps its instruction.
+	if !car.AutoRun || !hasAutopilotStuck(w) || w.Ledger.Tows != 1 {
 		t.Fatalf("unreachable charger: car=%+v tows=%d events=%v", car, w.Ledger.Tows, w.Events)
+	}
+	if car.Pos != (Position{1, 1}) {
+		t.Fatalf("towed car at %v, want the depot", car.Pos)
+	}
+}
+
+// TestChargeReserveScalesWithClass pins that charge_margin is counted in steps:
+// a flat unit margin is one van step, which is how vans planned themselves dry.
+func TestChargeReserveScalesWithClass(t *testing.T) {
+	w := automationWorld(t)
+	w.automationCfg.ChargeMargin = 3
+	for _, tc := range []struct{ step, want int }{{1, 3}, {2, 6}, {3, 9}, {0, 3}} {
+		if got := w.chargeReserve(CarClassConfig{StepCost: tc.step}); got != tc.want {
+			t.Errorf("chargeReserve(step %d) = %d, want %d", tc.step, got, tc.want)
+		}
+	}
+}
+
+// TestUnreachableWorkIsReleased pins the recovery path: work this car cannot
+// route at all goes back to the pool so another vehicle can serve it, and the car
+// keeps auto-run instead of sitting wedged on an impossible order.
+func TestUnreachableWorkIsReleased(t *testing.T) {
+	w := automationWorld(t)
+	car := w.Cars[0]
+	w.City.HideRect(2, 1, 2, 1) // the only kitchen, now unexplored and unwalkable
+	order := automationOrder("unreachable", "c1", 100)
+	assignAutomationOrder(t, w, order)
+	if err := w.SetAutoRun(car.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	w.stepAutopilot()
+	if !car.AutoRun {
+		t.Fatal("auto-run was switched off by an unreachable order")
+	}
+	if order.AssignedCar != "" || order.State != OrderPending {
+		t.Fatalf("unreachable order not released: car=%q state=%s", order.AssignedCar, order.State)
+	}
+	if !hasAutopilotStuck(w) {
+		t.Fatal("no autopilot-waiting event for unreachable work")
+	}
+}
+
+// TestTowKeepsAutoRun pins that a rescue moves the car, not the instruction.
+func TestTowKeepsAutoRun(t *testing.T) {
+	w := automationWorld(t)
+	car := w.Cars[0]
+	assignAutomationOrder(t, w, automationOrder("towed", "c1", 100))
+	if err := w.SetAutoRun(car.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Tow(car.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !car.AutoRun || car.AutoCharging || len(car.Stops) != 0 || car.pendingMoveCount() != 0 {
+		t.Fatalf("tow dropped the auto-run instruction: %+v", car)
 	}
 }
 
 func TestAutomationManualOverrideAndCancel(t *testing.T) {
-	for _, command := range []string{"move", "clear", "tow", "cancel", "disable"} {
+	// A tow is a rescue, not an override: it keeps the instruction (see
+	// TestTowKeepsAutoRun), so only real overrides belong in this list.
+	for _, command := range []string{"move", "clear", "cancel", "disable"} {
 		t.Run(command, func(t *testing.T) {
 			w := automationWorld(t)
 			car := w.Cars[0]

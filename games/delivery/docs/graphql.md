@@ -1521,7 +1521,11 @@ mutation {
   # refuses a car that is carrying cargo or has an order assigned.
   deliverySellCar(id: "demo", carId: "car_1", ownerToken: "…") { cars { id } ledger { money } }
   # Costs tow_fee_per_tile x route distance (min tow_fee_min), clamped to the balance.
-  deliveryTowCar(id: "demo", carId: "car_1", ownerToken: "…") { ledger { money towFees } cars { state } }
+  # Orders assigned but not yet picked up return to PENDING; cargo already aboard
+  # stays with the car. The car then rests tow_cooldown_ticks + tow_cooldown_growth
+  # per prior tow: towCooldownTicks > 0 means it cannot move (queued steps are
+  # kept), and tows counts its recall history.
+  deliveryTowCar(id: "demo", carId: "car_1", ownerToken: "…") { ledger { money tows towFees } cars { state tows towCooldownTicks } }
 
   # Buy the next tier's licence (pulls the city forward) or an automation licence.
   deliveryBuyLicense(id: "demo", license: ROUTE_PLANNER, ownerToken: "…") { licenses }

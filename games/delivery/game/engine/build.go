@@ -59,7 +59,7 @@ func (c *City) applyEffect(e TierEffect) error {
 			}
 			c.Kitchens = append(c.Kitchens, Kitchen{
 				ID: k.ID, Name: k.Name, Pos: k.Pos, Menu: append([]string(nil), k.Menu...),
-				PrepTicks: maps.Clone(k.PrepTicks), Slots: k.Slots, Bays: k.Bays,
+				PrepTicks: maps.Clone(k.PrepTicks), Slots: k.Slots,
 			})
 		}
 		return nil

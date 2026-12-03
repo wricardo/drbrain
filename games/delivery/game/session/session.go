@@ -49,9 +49,10 @@ import (
 type Session struct {
 	ID        string
 	CreatedAt time.Time
-	// cityID is the catalogue id this session snapshotted at creation. The
-	// city itself lives in world.City; saving records the id so a reload can
-	// re-read current map content instead of freezing geography in the save.
+	// cityID is the catalogue id this session was created from. The city
+	// itself lives in world.City, and cfg is frozen into every save, so a
+	// reload rebuilds the geography the run started with: editing the
+	// catalogue city later cannot move a save's map or its replay.
 	cityID string
 	// cfg is the city config this session started from. It is immutable for
 	// the session and lets replay rebuild an earlier tree (the base city plus
@@ -570,6 +571,12 @@ type persisted struct {
 	CreatedAt time.Time         `json:"created_at"`
 	Speed     int               `json:"speed"`
 	World     engine.SavedState `json:"world"`
+	// CityConfig is the city document the run was created from, frozen at save
+	// time. Loading rebuilds from this rather than the catalogue, so editing or
+	// republishing a city cannot move a save's geography or its replays. It is
+	// absent in payloads written before the freeze; those load from the
+	// catalogue once and are frozen by their next save.
+	CityConfig json.RawMessage `json:"city_config,omitempty"`
 	// AccountID links the session to a signed-in player; OwnerHash is the
 	// SHA-256 of its secret owner token. Both are absent for guest sessions and
 	// for saves written before owner tokens, so old and new guest files are
@@ -654,10 +661,19 @@ func (s *Session) save() error {
 		return nil
 	}
 
+	// cfg is immutable for the session, so it is marshalled outside the world
+	// lock. Every save rewrites it, which is what freezes a pre-freeze save the
+	// first time it is loaded and saved again.
+	cfgJSON, err := json.Marshal(s.cfg)
+	if err != nil {
+		return fmt.Errorf("marshal city config: %w", err)
+	}
+
 	s.mu.Lock()
 	data := persisted{
 		ID:          s.ID,
 		CityID:      s.cityID,
+		CityConfig:  cfgJSON,
 		CreatedAt:   s.CreatedAt,
 		Speed:       s.speed,
 		World:       s.world.ExportState(),

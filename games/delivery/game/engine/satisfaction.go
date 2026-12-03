@@ -61,17 +61,43 @@ func (w *World) recordCustomerOutcome(o *Order, out Outcome) {
 		return
 	}
 	delta = w.kindSatisfactionDelta(o, out, delta)
+	if delta < 0 {
+		delta = w.guaranteeSatisfactionDelta(o, delta)
+	}
 	s = min(100, max(0, s+delta))
 	w.setCustomerSatisfaction(o.CustomerID, s)
-	if s < w.ascensionChurnBelow(cfg.ChurnBelow) {
-		if _, churned := w.churnedUntil[o.CustomerID]; !churned {
-			if w.churnedUntil == nil {
-				w.churnedUntil = make(map[string]int64)
-			}
-			w.churnedUntil[o.CustomerID] = w.Tick + cfg.ChurnTicks
-			w.emit(EventCustomerChurned, nil, fmt.Sprintf("Customer %s stopped ordering until tick %d", o.CustomerID, w.churnedUntil[o.CustomerID]))
-		}
+	w.churnIfBelow(o.CustomerID)
+}
+
+// guaranteeSatisfactionDelta scales a negative relationship change when the
+// order was promised under the guarantee lever. The promise doubles its
+// downside; a positive outcome is never dampened.
+func (w *World) guaranteeSatisfactionDelta(o *Order, delta float64) float64 {
+	if !o.Guaranteed || !w.GuaranteeOffered() {
+		return delta
 	}
+	return delta * float64(w.riskCfg.Guarantee.SatisfactionPenaltyPct) / 100
+}
+
+// churnIfBelow is the single place a customer enters churn: the threshold and
+// the spell are identical whether an outcome or a monthly surge drift pushed
+// the score down.
+func (w *World) churnIfBelow(customerID string) {
+	s, enabled := w.CustomerSatisfaction(customerID)
+	if !enabled {
+		return
+	}
+	if s >= w.ascensionChurnBelow(w.satisfactionCfg.ChurnBelow) {
+		return
+	}
+	if _, churned := w.churnedUntil[customerID]; churned {
+		return
+	}
+	if w.churnedUntil == nil {
+		w.churnedUntil = make(map[string]int64)
+	}
+	w.churnedUntil[customerID] = w.Tick + w.satisfactionCfg.ChurnTicks
+	w.emit(EventCustomerChurned, nil, fmt.Sprintf("Customer %s stopped ordering until tick %d", customerID, w.churnedUntil[customerID]))
 }
 
 func (w *World) customerFrequency(customerID string) float64 {
@@ -101,7 +127,14 @@ func (w *World) stepSatisfaction() {
 	}
 	cfg := w.satisfactionCfg
 	drift := w.Tick%cfg.DriftEveryTicks == 0
-	if !drift && len(w.churnedUntil) == 0 {
+	// Surge costs relationship once per accounting month. It is a slow drift,
+	// not an outcome: a whole percentage of the configured expiry loss.
+	monthly := w.Tick > 0 && w.ticksPerMonth > 0 && w.Tick%w.ticksPerMonth == 0
+	loss := 0.0
+	if monthly {
+		loss = w.surgeMonthlySatisfactionLoss()
+	}
+	if !drift && !monthly && len(w.churnedUntil) == 0 {
 		return
 	}
 	// City order is deterministic, unlike map iteration, including event order
@@ -122,7 +155,28 @@ func (w *World) stepSatisfaction() {
 				w.satisfaction[cu.ID] = s
 			}
 		}
+		if _, churned := w.churnedUntil[cu.ID]; loss > 0 && !churned && !w.City.IsHidden(cu.Pos) && w.surged[w.CustomerDistrict(cu.ID)] {
+			s, _ := w.CustomerSatisfaction(cu.ID)
+			w.setCustomerSatisfaction(cu.ID, s-loss)
+			w.churnIfBelow(cu.ID)
+		}
 	}
+}
+
+// surgeMonthlySatisfactionLoss is the relationship cost of one surged
+// accounting month: satisfaction_drift_pct percent of the configured expiry
+// loss (|satisfaction.expired|). Validation refuses a city that sells surge
+// without a non-zero expiry loss, so a live lever cannot compute to zero.
+func (w *World) surgeMonthlySatisfactionLoss() float64 {
+	if !w.SurgeOffered() {
+		return 0
+	}
+	pct := w.riskCfg.Surge.SatisfactionDriftPct
+	base := math.Abs(w.satisfactionCfg.Expired)
+	if pct <= 0 || base <= 0 {
+		return 0
+	}
+	return float64(pct) / 100 * base
 }
 
 func (w *World) returnCustomer(id string) {

@@ -28,8 +28,9 @@ import (
 // Car.Gig, fleet financing. 14 added Businesses, the kitchens the player owns.
 // All are additive and absent in older saves, so those load with none of them.
 // 15 added the risk-lever decisions: Insured, the surged districts, and each
-// car's OvertimeDay.
-const SavedStateVersion = 15
+// car's OvertimeDay. 16 added Car.WaitingOrders, the orders an arrival covers;
+// older saves rebuild it from the assignments they were written with.
+const SavedStateVersion = 16
 
 // legacyEventMoved and legacyEventSpawned are event types the feed used to
 // store. Neither is emitted any more — movement is visible on the map and the
@@ -383,6 +384,22 @@ func (w *World) ImportState(s SavedState) error {
 		}
 		if len(c.MoveQueue) > MaxQueuedMoves-1 {
 			c.MoveQueue = c.MoveQueue[:MaxQueuedMoves-1]
+		}
+		// Before v16 an arrival wait was re-derived from whatever was assigned
+		// at the kitchen, so a save taken mid-wait holds no covering set. Rebuild
+		// it from the assignments present in the save, which is exactly what the
+		// old code would have released.
+		if s.Version < 16 && c.WaitingAt != nil {
+			if k, ok := w.City.KitchenAt(*c.WaitingAt); ok {
+				for _, o := range w.Orders {
+					if o.State == OrderAssigned && o.AssignedCar == c.ID && o.KitchenID == k.ID && w.pickupWaitEnabled(o) {
+						c.WaitingOrders = append(c.WaitingOrders, o.ID)
+					}
+				}
+			}
+			if len(c.WaitingOrders) == 0 {
+				c.WaitingAt = nil
+			}
 		}
 
 		c.cargoBoxes = 0

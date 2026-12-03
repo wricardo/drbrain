@@ -46,6 +46,12 @@ describe('buildSessionPrompt', () => {
 		expect(p).toContain('events(id: ID!, sinceTick');
 		expect(p).toContain('canPlaySession');
 		expect(p).toContain('assignOrder');
+		expect(p).toContain('assignOrders');
+		expect(p).toContain('reassignOrder');
+		expect(p).toContain('assignQuotes');
+		expect(p).toContain('carQuotes');
+		expect(p).toContain('routeQuote');
+		expect(p).toContain('sessionConfig');
 		expect(p).toContain('unassignOrder');
 		expect(p).toContain('moveCar');
 		expect(p).toContain('clearMoves');

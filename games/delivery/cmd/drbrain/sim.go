@@ -375,7 +375,7 @@ func carGoal(w *engine.World, c *engine.Car) (engine.Position, bool) {
 	// registered kitchen visit until the whole assigned pickup is ready.
 	if c.WaitingAt != nil && *c.WaitingAt == c.Pos {
 		for _, o := range w.Orders {
-			if o.State == engine.OrderAssigned && o.AssignedCar == c.ID {
+			if o.State == engine.OrderAssigned && o.AssignedCar == c.ID && c.WaitingFor(o.ID) {
 				if k, ok := findKitchen(w, o.KitchenID); ok && k.Pos == c.Pos {
 					return engine.Position{}, false
 				}
@@ -404,7 +404,7 @@ func carGoal(w *engine.World, c *engine.Car) (engine.Position, bool) {
 				}
 				// Prep/scheduled pickups already registered as arrivals are
 				// retried by the engine when ready; stepping off resets that wait.
-				if k.Pos == c.Pos && c.WaitingAt != nil && *c.WaitingAt == c.Pos {
+				if k.Pos == c.Pos && c.WaitingAt != nil && *c.WaitingAt == c.Pos && c.WaitingFor(o.ID) {
 					return engine.Position{}, false
 				}
 				// Pickup fires when a car steps ONTO the kitchen tile, not when
@@ -751,7 +751,7 @@ func simOrderViable(w *engine.World, c *engine.Car, selected *engine.Order) bool
 	}
 	// A fresh assignment at the kitchen is not an arrival; a registered
 	// preparation wait, however, needs no extra exit-and-reentry.
-	if pickupSteps == 0 && (c.WaitingAt == nil || *c.WaitingAt != c.Pos) {
+	if pickupSteps == 0 && (c.WaitingAt == nil || *c.WaitingAt != c.Pos || !c.WaitingFor(selected.ID)) {
 		pickupSteps = 2
 	}
 	pickup := w.Tick + int64(pickupSteps)

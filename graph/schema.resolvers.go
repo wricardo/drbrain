@@ -98,6 +98,21 @@ func (r *delivery_QueryResolver) AssignQuote(ctx context.Context, obj *graph.Res
 	return obj.Query().AssignQuote(ctx, id, orderID, carID)
 }
 
+// AssignQuotes is the resolver for the assignQuotes field.
+func (r *delivery_QueryResolver) AssignQuotes(ctx context.Context, obj *graph.Resolver, id string, orderID string, carIds []string) ([]*model.AssignQuote, error) {
+	return obj.Query().AssignQuotes(ctx, id, orderID, carIds)
+}
+
+// CarQuotes is the resolver for the carQuotes field.
+func (r *delivery_QueryResolver) CarQuotes(ctx context.Context, obj *graph.Resolver, id string, carID string, limit *int) ([]*model.AssignQuote, error) {
+	return obj.Query().CarQuotes(ctx, id, carID, limit)
+}
+
+// RouteQuote is the resolver for the routeQuote field.
+func (r *delivery_QueryResolver) RouteQuote(ctx context.Context, obj *graph.Resolver, id string, carID string, x int, y int) (*model.RouteQuote, error) {
+	return obj.Query().RouteQuote(ctx, id, carID, x, y)
+}
+
 // ModQuote is the resolver for the modQuote field.
 func (r *delivery_QueryResolver) ModQuote(ctx context.Context, obj *graph.Resolver, id string, carID string, mod string) (*model.ModQuote, error) {
 	return obj.Query().ModQuote(ctx, id, carID, mod)
@@ -161,6 +176,11 @@ func (r *delivery_QueryResolver) TickDurations(ctx context.Context, obj *graph.R
 // Session is the resolver for the session field.
 func (r *delivery_QueryResolver) Session(ctx context.Context, obj *graph.Resolver, id string) (*model.Snapshot, error) {
 	return obj.Query().Session(ctx, id)
+}
+
+// SessionConfig is the resolver for the sessionConfig field.
+func (r *delivery_QueryResolver) SessionConfig(ctx context.Context, obj *graph.Resolver, id string) (string, error) {
+	return obj.Query().SessionConfig(ctx, id)
 }
 
 // TickSnapshots is the resolver for the tickSnapshots field.
@@ -593,6 +613,24 @@ func (r *mutationResolver) DeliveryAssignOrder(ctx context.Context, id string, o
 		return nil, err
 	}
 	return m.AssignOrder(ctx, id, orderID, carID, ownerToken)
+}
+
+// DeliveryAssignOrders is the resolver for the deliveryAssignOrders field.
+func (r *mutationResolver) DeliveryAssignOrders(ctx context.Context, id string, assignments []*model.AssignInput, ownerToken *string) (*model.Snapshot, error) {
+	m, err := r.deliveryMutation()
+	if err != nil {
+		return nil, err
+	}
+	return m.AssignOrders(ctx, id, assignments, ownerToken)
+}
+
+// DeliveryReassignOrder is the resolver for the deliveryReassignOrder field.
+func (r *mutationResolver) DeliveryReassignOrder(ctx context.Context, id string, orderID string, toCarID string, ownerToken *string) (*model.Snapshot, error) {
+	m, err := r.deliveryMutation()
+	if err != nil {
+		return nil, err
+	}
+	return m.ReassignOrder(ctx, id, orderID, toCarID, ownerToken)
 }
 
 // DeliveryUnassignOrder is the resolver for the deliveryUnassignOrder field.

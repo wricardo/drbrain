@@ -475,8 +475,10 @@ type SurgeOffer {
 	"""
 	cooldownPct: Int!
 	"""
-	Relationship points lost per month in a surged district, as a percentage of
-	the configured per-outcome change.
+	Relationship lost per accounting month by every revealed, non-churned
+	customer in a surged district, as a whole percentage of the configured
+	expiry loss (|satisfaction.expired|). Applied after the ordinary drift and
+	can push a customer below the churn threshold.
 	"""
 	satisfactionDriftPct: Int!
 }
@@ -746,6 +748,14 @@ charges, because battery already in the car still has to be bought back.
 """
 type AssignQuote {
 	"""
+	Order this quote prices, so a batch of quotes keeps every row identifiable.
+	"""
+	orderId: ID!
+	"""
+	Car this quote prices.
+	"""
+	carId: ID!
+	"""
 	Whether assignOrder would accept it and this car's class can drive both legs.
 	"""
 	valid: Boolean!
@@ -790,6 +800,50 @@ type AssignQuote {
 	The deadline this assignment would set (the first assignment re-quotes it).
 	"""
 	deadlineTick: Int!
+}
+"""
+The read-only price of driving one car to one tile: the class-aware route the
+engine itself would take, not a client's own search. It respects closures,
+terrain access, storms and the car's step cost, and ignores other cars, exactly
+like an assignment quote. Reachability is false, with a reason, when no route
+exists.
+"""
+type RouteQuote {
+	"""
+	True when a route exists.
+	"""
+	reachable: Boolean!
+	"""
+	Why no route exists; empty when reachable.
+	"""
+	reason: String!
+	"""
+	Tiles on the route. Zero when the car is already there.
+	"""
+	tiles: Int!
+	"""
+	Battery units the drive burns, including ground and storm surcharge.
+	"""
+	energy: Int!
+	"""
+	Cheapest dollars per battery unit at a working depot or charger.
+	"""
+	energyUnitPrice: Float!
+	"""
+	ceil(energy × energyUnitPrice).
+	"""
+	energyCost: Int!
+	"""
+	The car's battery after the drive; negative means it must charge.
+	"""
+	batteryAfter: Int!
+}
+"""
+One order-to-car commitment in an atomic batch.
+"""
+input AssignInput {
+	orderId: ID!
+	carId: ID!
 }
 type Position {
 	x: Int!
@@ -1700,6 +1754,17 @@ type CarView {
 	True while this car is being paid overtime for the current day.
 	"""
 	overtime: Boolean!
+	"""
+	How many times this car has been towed to a depot over its life. The rest
+	period after each tow grows with this count, so repeat recalls cost more
+	time as well as money.
+	"""
+	tows: Int!
+	"""
+	Ticks remaining before this car may move again after a tow; zero when it is
+	free to drive. The car still charges at the depot during the rest.
+	"""
+	towCooldownTicks: Int!
 }
 """
 What a car is doing right now.
@@ -1758,6 +1823,11 @@ enum RejectReason {
 	This vehicle cannot enter the terrain, lane or peak-restricted district.
 	"""
 	RESTRICTED
+	"""
+	The car is resting at the depot after a tow and may not move until the
+	cooldown ends. The queued step is kept, not spent.
+	"""
+	TOWED
 }
 """
 One purchasable vehicle class, with this session's unlock and affordability
@@ -2561,6 +2631,14 @@ type TickCar {
 	Successful moves taken by this tick.
 	"""
 	stepsTaken: Int!
+	"""
+	Tows this car had taken by this tick.
+	"""
+	tows: Int!
+	"""
+	Ticks still to wait before this car could move again at this tick.
+	"""
+	towCooldownTicks: Int!
 }
 """
 One order inside a recorded frame.
@@ -2769,6 +2847,11 @@ enum AnalyticsMetric {
 	"""
 	TOW_SPEND
 	"""
+	Paid recalls to a depot by this tick, including free ones clamped by an
+	empty balance. Keeps the last level in each tick bucket.
+	"""
+	TOWS
+	"""
 	Orders alive at each tick (pending, assigned or picked up), keeping the last
 	level in each tick bucket.
 	"""
@@ -2976,6 +3059,29 @@ type Query {
 	"""
 	assignQuote(id: ID!, orderId: ID!, carId: ID!): AssignQuote!
 	"""
+	Price one order on several cars, or on the whole fleet when `carIds` is
+	omitted, in the order asked. One call replaces a round trip per candidate.
+	Unknown order or car ids are NOT_FOUND; duplicate car ids collapse to the
+	first occurrence.
+	"""
+	assignQuotes(id: ID!, orderId: ID!, carIds: [ID!]): [AssignQuote!]!
+	"""
+	Price the open orders this car could take: pending orders and orders already
+	assigned to it, newest first, up to `limit` (1..200, default 50). Orders held
+	by another car are omitted because assigning them would be refused; an order
+	this car cannot take stays in the list with valid=false. Unknown car id is
+	NOT_FOUND.
+	"""
+	carQuotes(id: ID!, carId: ID!, limit: Int = 50): [AssignQuote!]!
+	"""
+	Price driving one car to a tile without moving it, using the engine's
+	class-aware routing so the answer matches what an assignment or the route
+	planner would drive. No directions are returned: the route-planner licence
+	still owns planning. Unknown car id is NOT_FOUND; a tile off the map is
+	INVALID_ARGUMENT; an unreachable tile returns reachable=false with a reason.
+	"""
+	routeQuote(id: ID!, carId: ID!, x: Int!, y: Int!): RouteQuote!
+	"""
 	Price fitting a vehicle modification to a car before paying for it. Read-only;
 	a refusal is valid=false with the reason, unknown ids are NOT_FOUND.
 	"""
@@ -3103,6 +3209,13 @@ type Query {
 	"""
 	session(id: ID!): Snapshot!
 	"""
+	The city document this run was created from, frozen into its save at
+	creation and reloaded from that save rather than from the catalogue. Its keys
+	are the ones players author, exactly like `cityConfig`, but a later edit to
+	the catalogue city never changes it. Unknown session is NOT_FOUND.
+	"""
+	sessionConfig(id: ID!): String!
+	"""
 	Per-tick world frames recorded for one session, oldest first. This is the
 	replayable tick log, not the save: the authoritative latest state is
 	`session`. Frames carry cars, live orders, balances and counters; the
@@ -3229,6 +3342,21 @@ type Mutation {
 	Creator-only, as moveCar.
 	"""
 	assignOrder(id: ID!, orderId: ID!, carId: ID!, ownerToken: String): Snapshot!
+	"""
+	Apply several order-to-car assignments atomically: either every one is
+	committed or none is, and a refusal leaves the world exactly as it was. An
+	empty list is INVALID_ARGUMENT. Creator-only, as moveCar.
+	"""
+	assignOrders(id: ID!, assignments: [AssignInput!]!, ownerToken: String): Snapshot!
+	"""
+	Move an assigned order to another car in one atomic step. The deadline is
+	kept (assignment never shortens it), and a refusal leaves the original
+	assignment untouched instead of returning the order to the pending pool the
+	way unassign + assign can. Batch members move as their whole batch. Only
+	ASSIGNED orders are accepted; picked-up cargo cannot be reassigned.
+	Creator-only, as moveCar.
+	"""
+	reassignOrder(id: ID!, orderId: ID!, toCarId: ID!, ownerToken: String): Snapshot!
 	"""
 	Remove the car from an order, returning it to PENDING. Creator-only, as moveCar.
 	"""
@@ -3367,7 +3495,10 @@ type Mutation {
 	setInsurance(id: ID!, enabled: Boolean!, ownerToken: String): Snapshot!
 	"""
 	Promise an order under the guarantee lever. Must be set before pickup; a
-	delivered or picked-up order cannot be guaranteed. Creator-only.
+	delivered or picked-up order cannot be guaranteed. Any failure — late,
+	expired, spoiled, or declining the promised order — scales its satisfaction
+	loss by the lever's penalty, so a promise cannot be abandoned for free.
+	Creator-only.
 	"""
 	setOrderGuarantee(id: ID!, orderId: ID!, enabled: Boolean!, ownerToken: String): Snapshot!
 	"""
@@ -3477,7 +3608,10 @@ type Mutation {
 		ownerToken: String
 	): Snapshot!
 	"""
-	Return a stranded car to its nearest depot for a fee. Creator-only, as moveCar.
+	Return a stranded car to its nearest depot for a fee. Orders assigned to it
+	but not yet picked up return to the pending pool; cargo already aboard
+	stays with the car. The car then rests for a cooldown that grows with its
+	tow history. Creator-only, as moveCar.
 	"""
 	towCar(id: ID!, carId: ID!, ownerToken: String): Snapshot!
 	"""

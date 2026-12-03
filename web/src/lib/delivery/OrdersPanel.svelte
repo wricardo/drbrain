@@ -75,6 +75,12 @@
 
 	/** The selected car, named in the header so the target is never a mystery. */
 	const selectedCar = $derived(selectedCarId ? (carById.get(selectedCarId) ?? null) : null);
+	/**
+	 * A stranded car has no battery and no charger under it, so the server
+	 * refuses the assignment. Disable the control instead of letting the click
+	 * fail: the player needs the tow, not retry.
+	 */
+	const selectedCarStranded = $derived(selectedCar?.state === 'STRANDED');
 
 	/**
 	 * Candidate cars for one order, cheapest first.
@@ -94,6 +100,7 @@
 			quote: ReturnType<typeof quoteCar>;
 			warning: ReturnType<typeof quoteWarning>;
 			fits: boolean;
+			stranded: boolean;
 			selected: boolean;
 		}[];
 		for (const car of cars) {
@@ -106,11 +113,15 @@
 				readyTick: order.readyTick,
 				deadlineTick: order.deadlineTick
 			});
+			// A stranded car is flat away from a charger: the server refuses the
+			// assignment, so say why instead of offering a button that errors.
+			const stranded = car.state === 'STRANDED';
 			rows.push({
 				car,
 				quote,
-				warning: quoteWarning(quote),
+				warning: stranded ? { text: 'stranded · tow it to a depot first', tone: 'danger' as const } : quoteWarning(quote),
 				fits: boxes <= car.capacity,
+				stranded,
 				selected: car.id === selectedCarId
 			});
 		}
@@ -205,7 +216,12 @@
 						type="button"
 						class="w-full px-3 py-2 text-left"
 						aria-pressed={o.id === selectedOrderId}
-						onclick={() => onSelectOrder?.(o.id)}
+						onclick={() => {
+							onSelectOrder?.(o.id);
+							// Follow the order on the map: the car carrying it becomes
+							// the selected fleet unit, so its position is highlighted.
+							if (o.car) onSelectCar?.(o.car.id);
+						}}
 					>
 						<div class="flex items-baseline justify-between gap-2">
 							<span class="text-sm text-body">
@@ -282,12 +298,18 @@
 													<button
 														type="button"
 														class="min-h-11 rounded border px-2 py-1 text-left text-[11px] transition-colors disabled:cursor-not-allowed disabled:opacity-50 {row.selected ? 'border-[var(--db-accent)] bg-[var(--db-accent-wash)]' : 'border-edge hover:bg-surface-muted'}"
-														disabled={disabled || declining || !row.fits}
+														disabled={disabled || declining || !row.fits || row.stranded}
 														aria-pressed={row.selected}
-														title={row.fits
-															? `Assign ${o.itemName} to ${row.car.name}`
-															: `${row.car.name} holds ${row.car.capacity} boxes; this needs ${boxes}`}
-														onclick={() => { onSelectCar?.(row.car.id); onAssign(o.id, row.car.id); }}
+														title={row.stranded
+															? `${row.car.name} is stranded; tow it to a depot before assigning work`
+															: row.fits
+																? `Assign ${o.itemName} to ${row.car.name}`
+																: `${row.car.name} holds ${row.car.capacity} boxes; this needs ${boxes}`}
+														onclick={() => {
+														if (!row.fits || row.stranded) return;
+														onSelectCar?.(row.car.id);
+														onAssign(o.id, row.car.id);
+														}}
 													>
 														<span class="flex items-center gap-1 font-semibold text-body">
 															<span class="rounded bg-ink px-1 text-[10px] text-white">{cars.findIndex((c) => c.id === row.car.id) + 1}</span>
@@ -315,23 +337,31 @@
 									<button
 										type="button"
 										class="min-h-11 w-full rounded bg-[var(--db-accent)] px-2 py-1.5 text-xs font-semibold text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:bg-track disabled:text-faint"
-										disabled={disabled || declining || !selectedCarId || tooBigOrder}
+										disabled={disabled || declining || !selectedCarId || tooBigOrder || selectedCarStranded}
 										onclick={() => {
-											if (!tooBigOrder && selectedCarId) onAssign(o.id, selectedCarId);
+											if (!tooBigOrder && !selectedCarStranded && selectedCarId) onAssign(o.id, selectedCarId);
 										}}
 										title={!selectedCarId
 											? 'Select a car first'
-											: tooBigOrder
-												? `${o.batchId ? 'This batch' : 'This order'} needs ${boxes} boxes; the selected car holds ${selectedCarCapacity}`
-												: o.batchId ? 'Assign the whole batch to the selected car' : 'Assign to the selected car'}
+											: selectedCarStranded
+												? `${selectedCar?.name ?? 'The selected car'} is stranded; tow it to a depot before assigning work`
+												: tooBigOrder
+													? `${o.batchId ? 'This batch' : 'This order'} needs ${boxes} boxes; the selected car holds ${selectedCarCapacity}`
+													: o.batchId ? 'Assign the whole batch to the selected car' : 'Assign to the selected car'}
 									>
 										{!selectedCarId
 											? 'Pick a car first'
-											: tooBigOrder
-												? `Needs a ${boxes}-box vehicle`
-												: o.batchId ? 'Assign batch' : 'Assign'}
+											: selectedCarStranded
+												? 'Car is stranded'
+												: tooBigOrder
+													? `Needs a ${boxes}-box vehicle`
+													: o.batchId ? 'Assign batch' : 'Assign'}
 									</button>
-									{#if tooBigOrder}
+									{#if selectedCarStranded}
+										<p class="mt-1 text-[11px] text-[var(--db-danger)]">
+											A stranded car has no battery and no charger under it. Tow it to a depot first.
+										</p>
+									{:else if tooBigOrder}
 										<p class="mt-1 text-[11px] text-faint">
 											The selected car holds {selectedCarCapacity} boxes. Buy a van or truck, or select a
 											larger vehicle.

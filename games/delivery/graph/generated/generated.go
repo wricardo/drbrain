@@ -71,12 +71,14 @@ type ComplexityRoot struct {
 
 	AssignQuote struct {
 		BatteryAfter    func(childComplexity int) int
+		CarID           func(childComplexity int) int
 		DeadheadTiles   func(childComplexity int) int
 		DeadlineTick    func(childComplexity int) int
 		Energy          func(childComplexity int) int
 		EnergyCost      func(childComplexity int) int
 		EnergyUnitPrice func(childComplexity int) int
 		Margin          func(childComplexity int) int
+		OrderID         func(childComplexity int) int
 		Pay             func(childComplexity int) int
 		Reason          func(childComplexity int) int
 		RouteTiles      func(childComplexity int) int
@@ -162,34 +164,36 @@ type ComplexityRoot struct {
 	}
 
 	CarView struct {
-		AutoRun       func(childComplexity int) int
-		Battery       func(childComplexity int) int
-		BatteryPct    func(childComplexity int) int
-		Capacity      func(childComplexity int) int
-		Cargo         func(childComplexity int) int
-		CargoOrders   func(childComplexity int) int
-		ChargeDue     func(childComplexity int) int
-		ClassName     func(childComplexity int) int
-		FreeBoxes     func(childComplexity int) int
-		Gig           func(childComplexity int) int
-		GigNoShow     func(childComplexity int) int
-		ID            func(childComplexity int) int
-		LastReject    func(childComplexity int) int
-		Lease         func(childComplexity int) int
-		Load          func(childComplexity int) int
-		MaxBattery    func(childComplexity int) int
-		Mods          func(childComplexity int) int
-		Name          func(childComplexity int) int
-		Overtime      func(childComplexity int) int
-		PurchasePrice func(childComplexity int) int
-		QueuedMove    func(childComplexity int) int
-		QueuedMoves   func(childComplexity int) int
-		ResaleValue   func(childComplexity int) int
-		State         func(childComplexity int) int
-		StepCost      func(childComplexity int) int
-		Stops         func(childComplexity int) int
-		X             func(childComplexity int) int
-		Y             func(childComplexity int) int
+		AutoRun          func(childComplexity int) int
+		Battery          func(childComplexity int) int
+		BatteryPct       func(childComplexity int) int
+		Capacity         func(childComplexity int) int
+		Cargo            func(childComplexity int) int
+		CargoOrders      func(childComplexity int) int
+		ChargeDue        func(childComplexity int) int
+		ClassName        func(childComplexity int) int
+		FreeBoxes        func(childComplexity int) int
+		Gig              func(childComplexity int) int
+		GigNoShow        func(childComplexity int) int
+		ID               func(childComplexity int) int
+		LastReject       func(childComplexity int) int
+		Lease            func(childComplexity int) int
+		Load             func(childComplexity int) int
+		MaxBattery       func(childComplexity int) int
+		Mods             func(childComplexity int) int
+		Name             func(childComplexity int) int
+		Overtime         func(childComplexity int) int
+		PurchasePrice    func(childComplexity int) int
+		QueuedMove       func(childComplexity int) int
+		QueuedMoves      func(childComplexity int) int
+		ResaleValue      func(childComplexity int) int
+		State            func(childComplexity int) int
+		StepCost         func(childComplexity int) int
+		Stops            func(childComplexity int) int
+		TowCooldownTicks func(childComplexity int) int
+		Tows             func(childComplexity int) int
+		X                func(childComplexity int) int
+		Y                func(childComplexity int) int
 	}
 
 	CarWindow struct {
@@ -530,6 +534,7 @@ type ComplexityRoot struct {
 		ActivateOvertime  func(childComplexity int, id string, carID string, ownerToken *string) int
 		Admin             func(childComplexity int, key string) int
 		AssignOrder       func(childComplexity int, id string, orderID string, carID string, ownerToken *string) int
+		AssignOrders      func(childComplexity int, id string, assignments []*model.AssignInput, ownerToken *string) int
 		Build             func(childComplexity int, id string, kind model.BuildKind, x int, y int, ownerToken *string) int
 		BuyBusiness       func(childComplexity int, id string, kitchenID string, ownerToken *string) int
 		BuyCar            func(childComplexity int, id string, className string, depotID string, ownerToken *string) int
@@ -550,6 +555,7 @@ type ComplexityRoot struct {
 		LeaseCar          func(childComplexity int, id string, className string, depotID string, ownerToken *string) int
 		MoveCar           func(childComplexity int, id string, carID string, directions []model.Direction, ownerToken *string) int
 		PublishCity       func(childComplexity int, id string) int
+		ReassignOrder     func(childComplexity int, id string, orderID string, toCarID string, ownerToken *string) int
 		RemoveMod         func(childComplexity int, id string, carID string, mod string, ownerToken *string) int
 		RenameSession     func(childComplexity int, id string, displayName string, ownerToken *string) int
 		Retire            func(childComplexity int, id string, ownerToken *string) int
@@ -628,8 +634,10 @@ type ComplexityRoot struct {
 
 	Query struct {
 		AssignQuote      func(childComplexity int, id string, orderID string, carID string) int
+		AssignQuotes     func(childComplexity int, id string, orderID string, carIds []string) int
 		BuildQuote       func(childComplexity int, id string, kind model.BuildKind, x int, y int) int
 		CanPlaySession   func(childComplexity int, id string, ownerToken *string) int
+		CarQuotes        func(childComplexity int, id string, carID string, limit *int) int
 		CarView          func(childComplexity int, id string, carID string, radius int) int
 		Cities           func(childComplexity int) int
 		City             func(childComplexity int, id *string) int
@@ -641,7 +649,9 @@ type ComplexityRoot struct {
 		Leaderboard      func(childComplexity int, cityID string, mode *model.Mode, seed *string, finishedOnly *bool, limit *int) int
 		MetricHistory    func(childComplexity int, metric model.AnalyticsMetric, ids []string, cityID *string, fromTick *int, toTick *int, maxPoints *int) int
 		ModQuote         func(childComplexity int, id string, carID string, mod string) int
+		RouteQuote       func(childComplexity int, id string, carID string, x int, y int) int
 		Session          func(childComplexity int, id string) int
+		SessionConfig    func(childComplexity int, id string) int
 		Sessions         func(childComplexity int, sort *model.SessionSort, limit *int, before *time.Time, cursor *string, mine *bool) int
 		TickDurations    func(childComplexity int, ids []string, cityID *string, fromTick *int, toTick *int, maxPoints *int) int
 		TickSnapshots    func(childComplexity int, sessionID string, fromTick *int, toTick *int, afterTick *int, limit *int) int
@@ -655,6 +665,16 @@ type ComplexityRoot struct {
 		Overtime         func(childComplexity int) int
 		Surge            func(childComplexity int) int
 		SurgedDistricts  func(childComplexity int) int
+	}
+
+	RouteQuote struct {
+		BatteryAfter    func(childComplexity int) int
+		Energy          func(childComplexity int) int
+		EnergyCost      func(childComplexity int) int
+		EnergyUnitPrice func(childComplexity int) int
+		Reachable       func(childComplexity int) int
+		Reason          func(childComplexity int) int
+		Tiles           func(childComplexity int) int
 	}
 
 	SectorHistory struct {
@@ -756,19 +776,21 @@ type ComplexityRoot struct {
 	}
 
 	TickCar struct {
-		AutoRun    func(childComplexity int) int
-		Battery    func(childComplexity int) int
-		Cargo      func(childComplexity int) int
-		ChargeDue  func(childComplexity int) int
-		ClassName  func(childComplexity int) int
-		ID         func(childComplexity int) int
-		LastReject func(childComplexity int) int
-		Name       func(childComplexity int) int
-		QueuedMove func(childComplexity int) int
-		StepsTaken func(childComplexity int) int
-		Stops      func(childComplexity int) int
-		X          func(childComplexity int) int
-		Y          func(childComplexity int) int
+		AutoRun          func(childComplexity int) int
+		Battery          func(childComplexity int) int
+		Cargo            func(childComplexity int) int
+		ChargeDue        func(childComplexity int) int
+		ClassName        func(childComplexity int) int
+		ID               func(childComplexity int) int
+		LastReject       func(childComplexity int) int
+		Name             func(childComplexity int) int
+		QueuedMove       func(childComplexity int) int
+		StepsTaken       func(childComplexity int) int
+		Stops            func(childComplexity int) int
+		TowCooldownTicks func(childComplexity int) int
+		Tows             func(childComplexity int) int
+		X                func(childComplexity int) int
+		Y                func(childComplexity int) int
 	}
 
 	TickOrder struct {
@@ -878,6 +900,8 @@ type MutationResolver interface {
 	WaitUntil(ctx context.Context, id string, tick *int, ticks *int, ownerToken *string) (*model.Snapshot, error)
 	SetSpeed(ctx context.Context, id string, speed int, ownerToken *string) (*model.Snapshot, error)
 	AssignOrder(ctx context.Context, id string, orderID string, carID string, ownerToken *string) (*model.Snapshot, error)
+	AssignOrders(ctx context.Context, id string, assignments []*model.AssignInput, ownerToken *string) (*model.Snapshot, error)
+	ReassignOrder(ctx context.Context, id string, orderID string, toCarID string, ownerToken *string) (*model.Snapshot, error)
 	UnassignOrder(ctx context.Context, id string, orderID string, ownerToken *string) (*model.Snapshot, error)
 	TransferOrder(ctx context.Context, id string, orderID string, toCarID string, ownerToken *string) (*model.Snapshot, error)
 	DeclineOrder(ctx context.Context, id string, orderID string, ownerToken *string) (*model.Snapshot, error)
@@ -928,6 +952,9 @@ type PointViewResolver interface {
 }
 type QueryResolver interface {
 	AssignQuote(ctx context.Context, id string, orderID string, carID string) (*model.AssignQuote, error)
+	AssignQuotes(ctx context.Context, id string, orderID string, carIds []string) ([]*model.AssignQuote, error)
+	CarQuotes(ctx context.Context, id string, carID string, limit *int) ([]*model.AssignQuote, error)
+	RouteQuote(ctx context.Context, id string, carID string, x int, y int) (*model.RouteQuote, error)
 	ModQuote(ctx context.Context, id string, carID string, mod string) (*model.ModQuote, error)
 	KitchenEconomics(ctx context.Context, id string, kitchenID string) (*model.KitchenEconomics, error)
 	BuildQuote(ctx context.Context, id string, kind model.BuildKind, x int, y int) (*model.BuildQuote, error)
@@ -941,6 +968,7 @@ type QueryResolver interface {
 	FleetHistory(ctx context.Context, ids []string, cityID *string, fromTick *int, toTick *int, maxPoints *int) ([]*model.FleetSeries, error)
 	TickDurations(ctx context.Context, ids []string, cityID *string, fromTick *int, toTick *int, maxPoints *int) ([]*model.ValueSeries, error)
 	Session(ctx context.Context, id string) (*model.Snapshot, error)
+	SessionConfig(ctx context.Context, id string) (string, error)
 	TickSnapshots(ctx context.Context, sessionID string, fromTick *int, toTick *int, afterTick *int, limit *int) ([]*model.TickSnapshot, error)
 	CarView(ctx context.Context, id string, carID string, radius int) (*model.CarWindow, error)
 	Events(ctx context.Context, id string, sinceTick int, limit *int) (*model.EventFeed, error)
@@ -1063,6 +1091,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.AssignQuote.BatteryAfter(childComplexity), true
 
+	case "AssignQuote.carId":
+		if e.complexity.AssignQuote.CarID == nil {
+			break
+		}
+
+		return e.complexity.AssignQuote.CarID(childComplexity), true
+
 	case "AssignQuote.deadheadTiles":
 		if e.complexity.AssignQuote.DeadheadTiles == nil {
 			break
@@ -1104,6 +1139,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.AssignQuote.Margin(childComplexity), true
+
+	case "AssignQuote.orderId":
+		if e.complexity.AssignQuote.OrderID == nil {
+			break
+		}
+
+		return e.complexity.AssignQuote.OrderID(childComplexity), true
 
 	case "AssignQuote.pay":
 		if e.complexity.AssignQuote.Pay == nil {
@@ -1692,6 +1734,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.CarView.Stops(childComplexity), true
+
+	case "CarView.towCooldownTicks":
+		if e.complexity.CarView.TowCooldownTicks == nil {
+			break
+		}
+
+		return e.complexity.CarView.TowCooldownTicks(childComplexity), true
+
+	case "CarView.tows":
+		if e.complexity.CarView.Tows == nil {
+			break
+		}
+
+		return e.complexity.CarView.Tows(childComplexity), true
 
 	case "CarView.x":
 		if e.complexity.CarView.X == nil {
@@ -3366,6 +3422,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Mutation.AssignOrder(childComplexity, args["id"].(string), args["orderId"].(string), args["carId"].(string), args["ownerToken"].(*string)), true
 
+	case "Mutation.assignOrders":
+		if e.complexity.Mutation.AssignOrders == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_assignOrders_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Mutation.AssignOrders(childComplexity, args["id"].(string), args["assignments"].([]*model.AssignInput), args["ownerToken"].(*string)), true
+
 	case "Mutation.build":
 		if e.complexity.Mutation.Build == nil {
 			break
@@ -3605,6 +3673,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Mutation.PublishCity(childComplexity, args["id"].(string)), true
+
+	case "Mutation.reassignOrder":
+		if e.complexity.Mutation.ReassignOrder == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_reassignOrder_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Mutation.ReassignOrder(childComplexity, args["id"].(string), args["orderId"].(string), args["toCarId"].(string), args["ownerToken"].(*string)), true
 
 	case "Mutation.removeMod":
 		if e.complexity.Mutation.RemoveMod == nil {
@@ -4131,6 +4211,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Query.AssignQuote(childComplexity, args["id"].(string), args["orderId"].(string), args["carId"].(string)), true
 
+	case "Query.assignQuotes":
+		if e.complexity.Query.AssignQuotes == nil {
+			break
+		}
+
+		args, err := ec.field_Query_assignQuotes_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Query.AssignQuotes(childComplexity, args["id"].(string), args["orderId"].(string), args["carIds"].([]string)), true
+
 	case "Query.buildQuote":
 		if e.complexity.Query.BuildQuote == nil {
 			break
@@ -4154,6 +4246,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Query.CanPlaySession(childComplexity, args["id"].(string), args["ownerToken"].(*string)), true
+
+	case "Query.carQuotes":
+		if e.complexity.Query.CarQuotes == nil {
+			break
+		}
+
+		args, err := ec.field_Query_carQuotes_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Query.CarQuotes(childComplexity, args["id"].(string), args["carId"].(string), args["limit"].(*int)), true
 
 	case "Query.carView":
 		if e.complexity.Query.CarView == nil {
@@ -4277,6 +4381,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Query.ModQuote(childComplexity, args["id"].(string), args["carId"].(string), args["mod"].(string)), true
 
+	case "Query.routeQuote":
+		if e.complexity.Query.RouteQuote == nil {
+			break
+		}
+
+		args, err := ec.field_Query_routeQuote_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Query.RouteQuote(childComplexity, args["id"].(string), args["carId"].(string), args["x"].(int), args["y"].(int)), true
+
 	case "Query.session":
 		if e.complexity.Query.Session == nil {
 			break
@@ -4288,6 +4404,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Query.Session(childComplexity, args["id"].(string)), true
+
+	case "Query.sessionConfig":
+		if e.complexity.Query.SessionConfig == nil {
+			break
+		}
+
+		args, err := ec.field_Query_sessionConfig_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Query.SessionConfig(childComplexity, args["id"].(string)), true
 
 	case "Query.sessions":
 		if e.complexity.Query.Sessions == nil {
@@ -4373,6 +4501,55 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.RiskView.SurgedDistricts(childComplexity), true
+
+	case "RouteQuote.batteryAfter":
+		if e.complexity.RouteQuote.BatteryAfter == nil {
+			break
+		}
+
+		return e.complexity.RouteQuote.BatteryAfter(childComplexity), true
+
+	case "RouteQuote.energy":
+		if e.complexity.RouteQuote.Energy == nil {
+			break
+		}
+
+		return e.complexity.RouteQuote.Energy(childComplexity), true
+
+	case "RouteQuote.energyCost":
+		if e.complexity.RouteQuote.EnergyCost == nil {
+			break
+		}
+
+		return e.complexity.RouteQuote.EnergyCost(childComplexity), true
+
+	case "RouteQuote.energyUnitPrice":
+		if e.complexity.RouteQuote.EnergyUnitPrice == nil {
+			break
+		}
+
+		return e.complexity.RouteQuote.EnergyUnitPrice(childComplexity), true
+
+	case "RouteQuote.reachable":
+		if e.complexity.RouteQuote.Reachable == nil {
+			break
+		}
+
+		return e.complexity.RouteQuote.Reachable(childComplexity), true
+
+	case "RouteQuote.reason":
+		if e.complexity.RouteQuote.Reason == nil {
+			break
+		}
+
+		return e.complexity.RouteQuote.Reason(childComplexity), true
+
+	case "RouteQuote.tiles":
+		if e.complexity.RouteQuote.Tiles == nil {
+			break
+		}
+
+		return e.complexity.RouteQuote.Tiles(childComplexity), true
 
 	case "SectorHistory.firstMonth":
 		if e.complexity.SectorHistory.FirstMonth == nil {
@@ -5026,6 +5203,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.TickCar.Stops(childComplexity), true
 
+	case "TickCar.towCooldownTicks":
+		if e.complexity.TickCar.TowCooldownTicks == nil {
+			break
+		}
+
+		return e.complexity.TickCar.TowCooldownTicks(childComplexity), true
+
+	case "TickCar.tows":
+		if e.complexity.TickCar.Tows == nil {
+			break
+		}
+
+		return e.complexity.TickCar.Tows(childComplexity), true
+
 	case "TickCar.x":
 		if e.complexity.TickCar.X == nil {
 			break
@@ -5496,6 +5687,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 	opCtx := graphql.GetOperationContext(ctx)
 	ec := executionContext{opCtx, e, 0, 0, make(chan graphql.DeferredResult)}
 	inputUnmarshalMap := graphql.BuildUnmarshalerMap(
+		ec.unmarshalInputAssignInput,
 		ec.unmarshalInputSessionClaimInput,
 	)
 	first := true
@@ -6088,8 +6280,10 @@ type SurgeOffer {
 	"""
 	cooldownPct: Int!
 	"""
-	Relationship points lost per month in a surged district, as a percentage of
-	the configured per-outcome change.
+	Relationship lost per accounting month by every revealed, non-churned
+	customer in a surged district, as a whole percentage of the configured
+	expiry loss (|satisfaction.expired|). Applied after the ordinary drift and
+	can push a customer below the churn threshold.
 	"""
 	satisfactionDriftPct: Int!
 }
@@ -6359,6 +6553,14 @@ charges, because battery already in the car still has to be bought back.
 """
 type AssignQuote {
 	"""
+	Order this quote prices, so a batch of quotes keeps every row identifiable.
+	"""
+	orderId: ID!
+	"""
+	Car this quote prices.
+	"""
+	carId: ID!
+	"""
 	Whether assignOrder would accept it and this car's class can drive both legs.
 	"""
 	valid: Boolean!
@@ -6403,6 +6605,50 @@ type AssignQuote {
 	The deadline this assignment would set (the first assignment re-quotes it).
 	"""
 	deadlineTick: Int!
+}
+"""
+The read-only price of driving one car to one tile: the class-aware route the
+engine itself would take, not a client's own search. It respects closures,
+terrain access, storms and the car's step cost, and ignores other cars, exactly
+like an assignment quote. Reachability is false, with a reason, when no route
+exists.
+"""
+type RouteQuote {
+	"""
+	True when a route exists.
+	"""
+	reachable: Boolean!
+	"""
+	Why no route exists; empty when reachable.
+	"""
+	reason: String!
+	"""
+	Tiles on the route. Zero when the car is already there.
+	"""
+	tiles: Int!
+	"""
+	Battery units the drive burns, including ground and storm surcharge.
+	"""
+	energy: Int!
+	"""
+	Cheapest dollars per battery unit at a working depot or charger.
+	"""
+	energyUnitPrice: Float!
+	"""
+	ceil(energy × energyUnitPrice).
+	"""
+	energyCost: Int!
+	"""
+	The car's battery after the drive; negative means it must charge.
+	"""
+	batteryAfter: Int!
+}
+"""
+One order-to-car commitment in an atomic batch.
+"""
+input AssignInput {
+	orderId: ID!
+	carId: ID!
 }
 type Position {
 	x: Int!
@@ -7313,6 +7559,17 @@ type CarView {
 	True while this car is being paid overtime for the current day.
 	"""
 	overtime: Boolean!
+	"""
+	How many times this car has been towed to a depot over its life. The rest
+	period after each tow grows with this count, so repeat recalls cost more
+	time as well as money.
+	"""
+	tows: Int!
+	"""
+	Ticks remaining before this car may move again after a tow; zero when it is
+	free to drive. The car still charges at the depot during the rest.
+	"""
+	towCooldownTicks: Int!
 }
 """
 What a car is doing right now.
@@ -7371,6 +7628,11 @@ enum RejectReason {
 	This vehicle cannot enter the terrain, lane or peak-restricted district.
 	"""
 	RESTRICTED
+	"""
+	The car is resting at the depot after a tow and may not move until the
+	cooldown ends. The queued step is kept, not spent.
+	"""
+	TOWED
 }
 """
 One purchasable vehicle class, with this session's unlock and affordability
@@ -8174,6 +8436,14 @@ type TickCar {
 	Successful moves taken by this tick.
 	"""
 	stepsTaken: Int!
+	"""
+	Tows this car had taken by this tick.
+	"""
+	tows: Int!
+	"""
+	Ticks still to wait before this car could move again at this tick.
+	"""
+	towCooldownTicks: Int!
 }
 """
 One order inside a recorded frame.
@@ -8382,6 +8652,11 @@ enum AnalyticsMetric {
 	"""
 	TOW_SPEND
 	"""
+	Paid recalls to a depot by this tick, including free ones clamped by an
+	empty balance. Keeps the last level in each tick bucket.
+	"""
+	TOWS
+	"""
 	Orders alive at each tick (pending, assigned or picked up), keeping the last
 	level in each tick bucket.
 	"""
@@ -8589,6 +8864,29 @@ type Query {
 	"""
 	assignQuote(id: ID!, orderId: ID!, carId: ID!): AssignQuote!
 	"""
+	Price one order on several cars, or on the whole fleet when ` + "`" + `carIds` + "`" + ` is
+	omitted, in the order asked. One call replaces a round trip per candidate.
+	Unknown order or car ids are NOT_FOUND; duplicate car ids collapse to the
+	first occurrence.
+	"""
+	assignQuotes(id: ID!, orderId: ID!, carIds: [ID!]): [AssignQuote!]!
+	"""
+	Price the open orders this car could take: pending orders and orders already
+	assigned to it, newest first, up to ` + "`" + `limit` + "`" + ` (1..200, default 50). Orders held
+	by another car are omitted because assigning them would be refused; an order
+	this car cannot take stays in the list with valid=false. Unknown car id is
+	NOT_FOUND.
+	"""
+	carQuotes(id: ID!, carId: ID!, limit: Int = 50): [AssignQuote!]!
+	"""
+	Price driving one car to a tile without moving it, using the engine's
+	class-aware routing so the answer matches what an assignment or the route
+	planner would drive. No directions are returned: the route-planner licence
+	still owns planning. Unknown car id is NOT_FOUND; a tile off the map is
+	INVALID_ARGUMENT; an unreachable tile returns reachable=false with a reason.
+	"""
+	routeQuote(id: ID!, carId: ID!, x: Int!, y: Int!): RouteQuote!
+	"""
 	Price fitting a vehicle modification to a car before paying for it. Read-only;
 	a refusal is valid=false with the reason, unknown ids are NOT_FOUND.
 	"""
@@ -8716,6 +9014,13 @@ type Query {
 	"""
 	session(id: ID!): Snapshot!
 	"""
+	The city document this run was created from, frozen into its save at
+	creation and reloaded from that save rather than from the catalogue. Its keys
+	are the ones players author, exactly like ` + "`" + `cityConfig` + "`" + `, but a later edit to
+	the catalogue city never changes it. Unknown session is NOT_FOUND.
+	"""
+	sessionConfig(id: ID!): String!
+	"""
 	Per-tick world frames recorded for one session, oldest first. This is the
 	replayable tick log, not the save: the authoritative latest state is
 	` + "`" + `session` + "`" + `. Frames carry cars, live orders, balances and counters; the
@@ -8842,6 +9147,21 @@ type Mutation {
 	Creator-only, as moveCar.
 	"""
 	assignOrder(id: ID!, orderId: ID!, carId: ID!, ownerToken: String): Snapshot!
+	"""
+	Apply several order-to-car assignments atomically: either every one is
+	committed or none is, and a refusal leaves the world exactly as it was. An
+	empty list is INVALID_ARGUMENT. Creator-only, as moveCar.
+	"""
+	assignOrders(id: ID!, assignments: [AssignInput!]!, ownerToken: String): Snapshot!
+	"""
+	Move an assigned order to another car in one atomic step. The deadline is
+	kept (assignment never shortens it), and a refusal leaves the original
+	assignment untouched instead of returning the order to the pending pool the
+	way unassign + assign can. Batch members move as their whole batch. Only
+	ASSIGNED orders are accepted; picked-up cargo cannot be reassigned.
+	Creator-only, as moveCar.
+	"""
+	reassignOrder(id: ID!, orderId: ID!, toCarId: ID!, ownerToken: String): Snapshot!
 	"""
 	Remove the car from an order, returning it to PENDING. Creator-only, as moveCar.
 	"""
@@ -8980,7 +9300,10 @@ type Mutation {
 	setInsurance(id: ID!, enabled: Boolean!, ownerToken: String): Snapshot!
 	"""
 	Promise an order under the guarantee lever. Must be set before pickup; a
-	delivered or picked-up order cannot be guaranteed. Creator-only.
+	delivered or picked-up order cannot be guaranteed. Any failure — late,
+	expired, spoiled, or declining the promised order — scales its satisfaction
+	loss by the lever's penalty, so a promise cannot be abandoned for free.
+	Creator-only.
 	"""
 	setOrderGuarantee(id: ID!, orderId: ID!, enabled: Boolean!, ownerToken: String): Snapshot!
 	"""
@@ -9090,7 +9413,10 @@ type Mutation {
 		ownerToken: String
 	): Snapshot!
 	"""
-	Return a stranded car to its nearest depot for a fee. Creator-only, as moveCar.
+	Return a stranded car to its nearest depot for a fee. Orders assigned to it
+	but not yet picked up return to the pending pool; cargo already aboard
+	stays with the car. The car then rests for a cooldown that grows with its
+	tow history. Creator-only, as moveCar.
 	"""
 	towCar(id: ID!, carId: ID!, ownerToken: String): Snapshot!
 	"""
@@ -9941,6 +10267,80 @@ func (ec *executionContext) field_Mutation_assignOrder_argsCarID(
 }
 
 func (ec *executionContext) field_Mutation_assignOrder_argsOwnerToken(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*string, error) {
+	if _, ok := rawArgs["ownerToken"]; !ok {
+		var zeroVal *string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ownerToken"))
+	if tmp, ok := rawArgs["ownerToken"]; ok {
+		return ec.unmarshalOString2ᚖstring(ctx, tmp)
+	}
+
+	var zeroVal *string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_assignOrders_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := ec.field_Mutation_assignOrders_argsID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := ec.field_Mutation_assignOrders_argsAssignments(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["assignments"] = arg1
+	arg2, err := ec.field_Mutation_assignOrders_argsOwnerToken(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["ownerToken"] = arg2
+	return args, nil
+}
+func (ec *executionContext) field_Mutation_assignOrders_argsID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["id"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
+	if tmp, ok := rawArgs["id"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_assignOrders_argsAssignments(
+	ctx context.Context,
+	rawArgs map[string]any,
+) ([]*model.AssignInput, error) {
+	if _, ok := rawArgs["assignments"]; !ok {
+		var zeroVal []*model.AssignInput
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("assignments"))
+	if tmp, ok := rawArgs["assignments"]; ok {
+		return ec.unmarshalNAssignInput2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐAssignInputᚄ(ctx, tmp)
+	}
+
+	var zeroVal []*model.AssignInput
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_assignOrders_argsOwnerToken(
 	ctx context.Context,
 	rawArgs map[string]any,
 ) (*string, error) {
@@ -11458,6 +11858,103 @@ func (ec *executionContext) field_Mutation_publishCity_argsID(
 	}
 
 	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_reassignOrder_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := ec.field_Mutation_reassignOrder_argsID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := ec.field_Mutation_reassignOrder_argsOrderID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["orderId"] = arg1
+	arg2, err := ec.field_Mutation_reassignOrder_argsToCarID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["toCarId"] = arg2
+	arg3, err := ec.field_Mutation_reassignOrder_argsOwnerToken(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["ownerToken"] = arg3
+	return args, nil
+}
+func (ec *executionContext) field_Mutation_reassignOrder_argsID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["id"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
+	if tmp, ok := rawArgs["id"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_reassignOrder_argsOrderID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["orderId"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("orderId"))
+	if tmp, ok := rawArgs["orderId"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_reassignOrder_argsToCarID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["toCarId"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("toCarId"))
+	if tmp, ok := rawArgs["toCarId"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_reassignOrder_argsOwnerToken(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*string, error) {
+	if _, ok := rawArgs["ownerToken"]; !ok {
+		var zeroVal *string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ownerToken"))
+	if tmp, ok := rawArgs["ownerToken"]; ok {
+		return ec.unmarshalOString2ᚖstring(ctx, tmp)
+	}
+
+	var zeroVal *string
 	return zeroVal, nil
 }
 
@@ -13112,6 +13609,80 @@ func (ec *executionContext) field_Query_assignQuote_argsCarID(
 	return zeroVal, nil
 }
 
+func (ec *executionContext) field_Query_assignQuotes_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := ec.field_Query_assignQuotes_argsID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := ec.field_Query_assignQuotes_argsOrderID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["orderId"] = arg1
+	arg2, err := ec.field_Query_assignQuotes_argsCarIds(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["carIds"] = arg2
+	return args, nil
+}
+func (ec *executionContext) field_Query_assignQuotes_argsID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["id"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
+	if tmp, ok := rawArgs["id"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Query_assignQuotes_argsOrderID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["orderId"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("orderId"))
+	if tmp, ok := rawArgs["orderId"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Query_assignQuotes_argsCarIds(
+	ctx context.Context,
+	rawArgs map[string]any,
+) ([]string, error) {
+	if _, ok := rawArgs["carIds"]; !ok {
+		var zeroVal []string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("carIds"))
+	if tmp, ok := rawArgs["carIds"]; ok {
+		return ec.unmarshalOID2ᚕstringᚄ(ctx, tmp)
+	}
+
+	var zeroVal []string
+	return zeroVal, nil
+}
+
 func (ec *executionContext) field_Query_buildQuote_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -13257,6 +13828,80 @@ func (ec *executionContext) field_Query_canPlaySession_argsOwnerToken(
 	}
 
 	var zeroVal *string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Query_carQuotes_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := ec.field_Query_carQuotes_argsID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := ec.field_Query_carQuotes_argsCarID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["carId"] = arg1
+	arg2, err := ec.field_Query_carQuotes_argsLimit(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["limit"] = arg2
+	return args, nil
+}
+func (ec *executionContext) field_Query_carQuotes_argsID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["id"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
+	if tmp, ok := rawArgs["id"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Query_carQuotes_argsCarID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["carId"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("carId"))
+	if tmp, ok := rawArgs["carId"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Query_carQuotes_argsLimit(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*int, error) {
+	if _, ok := rawArgs["limit"]; !ok {
+		var zeroVal *int
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("limit"))
+	if tmp, ok := rawArgs["limit"]; ok {
+		return ec.unmarshalOInt2ᚖint(ctx, tmp)
+	}
+
+	var zeroVal *int
 	return zeroVal, nil
 }
 
@@ -13966,6 +14611,131 @@ func (ec *executionContext) field_Query_modQuote_argsMod(
 	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("mod"))
 	if tmp, ok := rawArgs["mod"]; ok {
 		return ec.unmarshalNString2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Query_routeQuote_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := ec.field_Query_routeQuote_argsID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := ec.field_Query_routeQuote_argsCarID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["carId"] = arg1
+	arg2, err := ec.field_Query_routeQuote_argsX(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["x"] = arg2
+	arg3, err := ec.field_Query_routeQuote_argsY(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["y"] = arg3
+	return args, nil
+}
+func (ec *executionContext) field_Query_routeQuote_argsID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["id"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
+	if tmp, ok := rawArgs["id"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Query_routeQuote_argsCarID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["carId"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("carId"))
+	if tmp, ok := rawArgs["carId"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Query_routeQuote_argsX(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (int, error) {
+	if _, ok := rawArgs["x"]; !ok {
+		var zeroVal int
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("x"))
+	if tmp, ok := rawArgs["x"]; ok {
+		return ec.unmarshalNInt2int(ctx, tmp)
+	}
+
+	var zeroVal int
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Query_routeQuote_argsY(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (int, error) {
+	if _, ok := rawArgs["y"]; !ok {
+		var zeroVal int
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("y"))
+	if tmp, ok := rawArgs["y"]; ok {
+		return ec.unmarshalNInt2int(ctx, tmp)
+	}
+
+	var zeroVal int
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Query_sessionConfig_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := ec.field_Query_sessionConfig_argsID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	return args, nil
+}
+func (ec *executionContext) field_Query_sessionConfig_argsID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["id"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
+	if tmp, ok := rawArgs["id"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
 	}
 
 	var zeroVal string
@@ -15192,6 +15962,94 @@ func (ec *executionContext) _AdminDeleteResult_missing(ctx context.Context, fiel
 func (ec *executionContext) fieldContext_AdminDeleteResult_missing(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "AdminDeleteResult",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type ID does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AssignQuote_orderId(ctx context.Context, field graphql.CollectedField, obj *model.AssignQuote) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_AssignQuote_orderId(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.OrderID, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNID2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_AssignQuote_orderId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AssignQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type ID does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AssignQuote_carId(ctx context.Context, field graphql.CollectedField, obj *model.AssignQuote) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_AssignQuote_carId(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.CarID, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNID2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_AssignQuote_carId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AssignQuote",
 		Field:      field,
 		IsMethod:   false,
 		IsResolver: false,
@@ -19348,6 +20206,94 @@ func (ec *executionContext) fieldContext_CarView_overtime(_ context.Context, fie
 	return fc, nil
 }
 
+func (ec *executionContext) _CarView_tows(ctx context.Context, field graphql.CollectedField, obj *model.CarView) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_CarView_tows(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Tows, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_CarView_tows(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "CarView",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _CarView_towCooldownTicks(ctx context.Context, field graphql.CollectedField, obj *model.CarView) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_CarView_towCooldownTicks(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.TowCooldownTicks, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_CarView_towCooldownTicks(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "CarView",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _CarWindow_car(ctx context.Context, field graphql.CollectedField, obj *model.CarWindow) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_CarWindow_car(ctx, field)
 	if err != nil {
@@ -19443,6 +20389,10 @@ func (ec *executionContext) fieldContext_CarWindow_car(_ context.Context, field 
 				return ec.fieldContext_CarView_gigNoShow(ctx, field)
 			case "overtime":
 				return ec.fieldContext_CarView_overtime(ctx, field)
+			case "tows":
+				return ec.fieldContext_CarView_tows(ctx, field)
+			case "towCooldownTicks":
+				return ec.fieldContext_CarView_towCooldownTicks(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type CarView", field.Name)
 		},
@@ -19765,6 +20715,10 @@ func (ec *executionContext) fieldContext_CarWindow_visibleCars(_ context.Context
 				return ec.fieldContext_CarView_gigNoShow(ctx, field)
 			case "overtime":
 				return ec.fieldContext_CarView_overtime(ctx, field)
+			case "tows":
+				return ec.fieldContext_CarView_tows(ctx, field)
+			case "towCooldownTicks":
+				return ec.fieldContext_CarView_towCooldownTicks(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type CarView", field.Name)
 		},
@@ -30131,6 +31085,10 @@ func (ec *executionContext) fieldContext_Mutation_moveCar(ctx context.Context, f
 				return ec.fieldContext_CarView_gigNoShow(ctx, field)
 			case "overtime":
 				return ec.fieldContext_CarView_overtime(ctx, field)
+			case "tows":
+				return ec.fieldContext_CarView_tows(ctx, field)
+			case "towCooldownTicks":
+				return ec.fieldContext_CarView_towCooldownTicks(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type CarView", field.Name)
 		},
@@ -30244,6 +31202,10 @@ func (ec *executionContext) fieldContext_Mutation_clearMoves(ctx context.Context
 				return ec.fieldContext_CarView_gigNoShow(ctx, field)
 			case "overtime":
 				return ec.fieldContext_CarView_overtime(ctx, field)
+			case "tows":
+				return ec.fieldContext_CarView_tows(ctx, field)
+			case "towCooldownTicks":
+				return ec.fieldContext_CarView_towCooldownTicks(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type CarView", field.Name)
 		},
@@ -30751,6 +31713,336 @@ func (ec *executionContext) fieldContext_Mutation_assignOrder(ctx context.Contex
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_assignOrder_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_assignOrders(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Mutation_assignOrders(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Mutation().AssignOrders(rctx, fc.Args["id"].(string), fc.Args["assignments"].([]*model.AssignInput), fc.Args["ownerToken"].(*string))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(*model.Snapshot)
+	fc.Result = res
+	return ec.marshalNSnapshot2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐSnapshot(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Mutation_assignOrders(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "infrastructure":
+				return ec.fieldContext_Snapshot_infrastructure(ctx, field)
+			case "forecast":
+				return ec.fieldContext_Snapshot_forecast(ctx, field)
+			case "activeDisruptions":
+				return ec.fieldContext_Snapshot_activeDisruptions(ctx, field)
+			case "contractOffers":
+				return ec.fieldContext_Snapshot_contractOffers(ctx, field)
+			case "activeContracts":
+				return ec.fieldContext_Snapshot_activeContracts(ctx, field)
+			case "contractHistory":
+				return ec.fieldContext_Snapshot_contractHistory(ctx, field)
+			case "builds":
+				return ec.fieldContext_Snapshot_builds(ctx, field)
+			case "id":
+				return ec.fieldContext_Snapshot_id(ctx, field)
+			case "createdAt":
+				return ec.fieldContext_Snapshot_createdAt(ctx, field)
+			case "displayName":
+				return ec.fieldContext_Snapshot_displayName(ctx, field)
+			case "seed":
+				return ec.fieldContext_Snapshot_seed(ctx, field)
+			case "startingMoney":
+				return ec.fieldContext_Snapshot_startingMoney(ctx, field)
+			case "tick":
+				return ec.fieldContext_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Snapshot_seq(ctx, field)
+			case "speed":
+				return ec.fieldContext_Snapshot_speed(ctx, field)
+			case "paused":
+				return ec.fieldContext_Snapshot_paused(ctx, field)
+			case "mode":
+				return ec.fieldContext_Snapshot_mode(ctx, field)
+			case "runOver":
+				return ec.fieldContext_Snapshot_runOver(ctx, field)
+			case "endReason":
+				return ec.fieldContext_Snapshot_endReason(ctx, field)
+			case "endTick":
+				return ec.fieldContext_Snapshot_endTick(ctx, field)
+			case "score":
+				return ec.fieldContext_Snapshot_score(ctx, field)
+			case "finalScore":
+				return ec.fieldContext_Snapshot_finalScore(ctx, field)
+			case "creditLimit":
+				return ec.fieldContext_Snapshot_creditLimit(ctx, field)
+			case "interestDueEstimate":
+				return ec.fieldContext_Snapshot_interestDueEstimate(ctx, field)
+			case "bankruptcyRisk":
+				return ec.fieldContext_Snapshot_bankruptcyRisk(ctx, field)
+			case "licenses":
+				return ec.fieldContext_Snapshot_licenses(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Snapshot_licenseOffers(ctx, field)
+			case "vehicleModOffers":
+				return ec.fieldContext_Snapshot_vehicleModOffers(ctx, field)
+			case "leaseOffers":
+				return ec.fieldContext_Snapshot_leaseOffers(ctx, field)
+			case "gigTerms":
+				return ec.fieldContext_Snapshot_gigTerms(ctx, field)
+			case "kitchens":
+				return ec.fieldContext_Snapshot_kitchens(ctx, field)
+			case "businesses":
+				return ec.fieldContext_Snapshot_businesses(ctx, field)
+			case "marketListings":
+				return ec.fieldContext_Snapshot_marketListings(ctx, field)
+			case "marketHistory":
+				return ec.fieldContext_Snapshot_marketHistory(ctx, field)
+			case "risk":
+				return ec.fieldContext_Snapshot_risk(ctx, field)
+			case "tickMs":
+				return ec.fieldContext_Snapshot_tickMs(ctx, field)
+			case "durationSeconds":
+				return ec.fieldContext_Snapshot_durationSeconds(ctx, field)
+			case "city":
+				return ec.fieldContext_Snapshot_city(ctx, field)
+			case "customers":
+				return ec.fieldContext_Snapshot_customers(ctx, field)
+			case "districts":
+				return ec.fieldContext_Snapshot_districts(ctx, field)
+			case "calendar":
+				return ec.fieldContext_Snapshot_calendar(ctx, field)
+			case "economy":
+				return ec.fieldContext_Snapshot_economy(ctx, field)
+			case "cars":
+				return ec.fieldContext_Snapshot_cars(ctx, field)
+			case "orders":
+				return ec.fieldContext_Snapshot_orders(ctx, field)
+			case "openOrders":
+				return ec.fieldContext_Snapshot_openOrders(ctx, field)
+			case "batches":
+				return ec.fieldContext_Snapshot_batches(ctx, field)
+			case "modifiers":
+				return ec.fieldContext_Snapshot_modifiers(ctx, field)
+			case "ledger":
+				return ec.fieldContext_Snapshot_ledger(ctx, field)
+			case "carClasses":
+				return ec.fieldContext_Snapshot_carClasses(ctx, field)
+			case "tier":
+				return ec.fieldContext_Snapshot_tier(ctx, field)
+			case "pressure":
+				return ec.fieldContext_Snapshot_pressure(ctx, field)
+			case "tiers":
+				return ec.fieldContext_Snapshot_tiers(ctx, field)
+			case "events":
+				return ec.fieldContext_Snapshot_events(ctx, field)
+			case "eventCapacity":
+				return ec.fieldContext_Snapshot_eventCapacity(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Snapshot", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_assignOrders_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_reassignOrder(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Mutation_reassignOrder(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Mutation().ReassignOrder(rctx, fc.Args["id"].(string), fc.Args["orderId"].(string), fc.Args["toCarId"].(string), fc.Args["ownerToken"].(*string))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(*model.Snapshot)
+	fc.Result = res
+	return ec.marshalNSnapshot2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐSnapshot(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Mutation_reassignOrder(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "infrastructure":
+				return ec.fieldContext_Snapshot_infrastructure(ctx, field)
+			case "forecast":
+				return ec.fieldContext_Snapshot_forecast(ctx, field)
+			case "activeDisruptions":
+				return ec.fieldContext_Snapshot_activeDisruptions(ctx, field)
+			case "contractOffers":
+				return ec.fieldContext_Snapshot_contractOffers(ctx, field)
+			case "activeContracts":
+				return ec.fieldContext_Snapshot_activeContracts(ctx, field)
+			case "contractHistory":
+				return ec.fieldContext_Snapshot_contractHistory(ctx, field)
+			case "builds":
+				return ec.fieldContext_Snapshot_builds(ctx, field)
+			case "id":
+				return ec.fieldContext_Snapshot_id(ctx, field)
+			case "createdAt":
+				return ec.fieldContext_Snapshot_createdAt(ctx, field)
+			case "displayName":
+				return ec.fieldContext_Snapshot_displayName(ctx, field)
+			case "seed":
+				return ec.fieldContext_Snapshot_seed(ctx, field)
+			case "startingMoney":
+				return ec.fieldContext_Snapshot_startingMoney(ctx, field)
+			case "tick":
+				return ec.fieldContext_Snapshot_tick(ctx, field)
+			case "seq":
+				return ec.fieldContext_Snapshot_seq(ctx, field)
+			case "speed":
+				return ec.fieldContext_Snapshot_speed(ctx, field)
+			case "paused":
+				return ec.fieldContext_Snapshot_paused(ctx, field)
+			case "mode":
+				return ec.fieldContext_Snapshot_mode(ctx, field)
+			case "runOver":
+				return ec.fieldContext_Snapshot_runOver(ctx, field)
+			case "endReason":
+				return ec.fieldContext_Snapshot_endReason(ctx, field)
+			case "endTick":
+				return ec.fieldContext_Snapshot_endTick(ctx, field)
+			case "score":
+				return ec.fieldContext_Snapshot_score(ctx, field)
+			case "finalScore":
+				return ec.fieldContext_Snapshot_finalScore(ctx, field)
+			case "creditLimit":
+				return ec.fieldContext_Snapshot_creditLimit(ctx, field)
+			case "interestDueEstimate":
+				return ec.fieldContext_Snapshot_interestDueEstimate(ctx, field)
+			case "bankruptcyRisk":
+				return ec.fieldContext_Snapshot_bankruptcyRisk(ctx, field)
+			case "licenses":
+				return ec.fieldContext_Snapshot_licenses(ctx, field)
+			case "licenseOffers":
+				return ec.fieldContext_Snapshot_licenseOffers(ctx, field)
+			case "vehicleModOffers":
+				return ec.fieldContext_Snapshot_vehicleModOffers(ctx, field)
+			case "leaseOffers":
+				return ec.fieldContext_Snapshot_leaseOffers(ctx, field)
+			case "gigTerms":
+				return ec.fieldContext_Snapshot_gigTerms(ctx, field)
+			case "kitchens":
+				return ec.fieldContext_Snapshot_kitchens(ctx, field)
+			case "businesses":
+				return ec.fieldContext_Snapshot_businesses(ctx, field)
+			case "marketListings":
+				return ec.fieldContext_Snapshot_marketListings(ctx, field)
+			case "marketHistory":
+				return ec.fieldContext_Snapshot_marketHistory(ctx, field)
+			case "risk":
+				return ec.fieldContext_Snapshot_risk(ctx, field)
+			case "tickMs":
+				return ec.fieldContext_Snapshot_tickMs(ctx, field)
+			case "durationSeconds":
+				return ec.fieldContext_Snapshot_durationSeconds(ctx, field)
+			case "city":
+				return ec.fieldContext_Snapshot_city(ctx, field)
+			case "customers":
+				return ec.fieldContext_Snapshot_customers(ctx, field)
+			case "districts":
+				return ec.fieldContext_Snapshot_districts(ctx, field)
+			case "calendar":
+				return ec.fieldContext_Snapshot_calendar(ctx, field)
+			case "economy":
+				return ec.fieldContext_Snapshot_economy(ctx, field)
+			case "cars":
+				return ec.fieldContext_Snapshot_cars(ctx, field)
+			case "orders":
+				return ec.fieldContext_Snapshot_orders(ctx, field)
+			case "openOrders":
+				return ec.fieldContext_Snapshot_openOrders(ctx, field)
+			case "batches":
+				return ec.fieldContext_Snapshot_batches(ctx, field)
+			case "modifiers":
+				return ec.fieldContext_Snapshot_modifiers(ctx, field)
+			case "ledger":
+				return ec.fieldContext_Snapshot_ledger(ctx, field)
+			case "carClasses":
+				return ec.fieldContext_Snapshot_carClasses(ctx, field)
+			case "tier":
+				return ec.fieldContext_Snapshot_tier(ctx, field)
+			case "pressure":
+				return ec.fieldContext_Snapshot_pressure(ctx, field)
+			case "tiers":
+				return ec.fieldContext_Snapshot_tiers(ctx, field)
+			case "events":
+				return ec.fieldContext_Snapshot_events(ctx, field)
+			case "eventCapacity":
+				return ec.fieldContext_Snapshot_eventCapacity(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Snapshot", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_reassignOrder_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -36782,6 +38074,10 @@ func (ec *executionContext) fieldContext_OrderView_car(_ context.Context, field 
 				return ec.fieldContext_CarView_gigNoShow(ctx, field)
 			case "overtime":
 				return ec.fieldContext_CarView_overtime(ctx, field)
+			case "tows":
+				return ec.fieldContext_CarView_tows(ctx, field)
+			case "towCooldownTicks":
+				return ec.fieldContext_CarView_towCooldownTicks(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type CarView", field.Name)
 		},
@@ -37992,6 +39288,10 @@ func (ec *executionContext) fieldContext_Query_assignQuote(ctx context.Context, 
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			switch field.Name {
+			case "orderId":
+				return ec.fieldContext_AssignQuote_orderId(ctx, field)
+			case "carId":
+				return ec.fieldContext_AssignQuote_carId(ctx, field)
 			case "valid":
 				return ec.fieldContext_AssignQuote_valid(ctx, field)
 			case "reason":
@@ -38026,6 +39326,243 @@ func (ec *executionContext) fieldContext_Query_assignQuote(ctx context.Context, 
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Query_assignQuote_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_assignQuotes(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Query_assignQuotes(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Query().AssignQuotes(rctx, fc.Args["id"].(string), fc.Args["orderId"].(string), fc.Args["carIds"].([]string))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]*model.AssignQuote)
+	fc.Result = res
+	return ec.marshalNAssignQuote2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐAssignQuoteᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Query_assignQuotes(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "orderId":
+				return ec.fieldContext_AssignQuote_orderId(ctx, field)
+			case "carId":
+				return ec.fieldContext_AssignQuote_carId(ctx, field)
+			case "valid":
+				return ec.fieldContext_AssignQuote_valid(ctx, field)
+			case "reason":
+				return ec.fieldContext_AssignQuote_reason(ctx, field)
+			case "pay":
+				return ec.fieldContext_AssignQuote_pay(ctx, field)
+			case "deadheadTiles":
+				return ec.fieldContext_AssignQuote_deadheadTiles(ctx, field)
+			case "routeTiles":
+				return ec.fieldContext_AssignQuote_routeTiles(ctx, field)
+			case "energy":
+				return ec.fieldContext_AssignQuote_energy(ctx, field)
+			case "energyUnitPrice":
+				return ec.fieldContext_AssignQuote_energyUnitPrice(ctx, field)
+			case "energyCost":
+				return ec.fieldContext_AssignQuote_energyCost(ctx, field)
+			case "margin":
+				return ec.fieldContext_AssignQuote_margin(ctx, field)
+			case "batteryAfter":
+				return ec.fieldContext_AssignQuote_batteryAfter(ctx, field)
+			case "deadlineTick":
+				return ec.fieldContext_AssignQuote_deadlineTick(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type AssignQuote", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_assignQuotes_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_carQuotes(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Query_carQuotes(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Query().CarQuotes(rctx, fc.Args["id"].(string), fc.Args["carId"].(string), fc.Args["limit"].(*int))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]*model.AssignQuote)
+	fc.Result = res
+	return ec.marshalNAssignQuote2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐAssignQuoteᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Query_carQuotes(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "orderId":
+				return ec.fieldContext_AssignQuote_orderId(ctx, field)
+			case "carId":
+				return ec.fieldContext_AssignQuote_carId(ctx, field)
+			case "valid":
+				return ec.fieldContext_AssignQuote_valid(ctx, field)
+			case "reason":
+				return ec.fieldContext_AssignQuote_reason(ctx, field)
+			case "pay":
+				return ec.fieldContext_AssignQuote_pay(ctx, field)
+			case "deadheadTiles":
+				return ec.fieldContext_AssignQuote_deadheadTiles(ctx, field)
+			case "routeTiles":
+				return ec.fieldContext_AssignQuote_routeTiles(ctx, field)
+			case "energy":
+				return ec.fieldContext_AssignQuote_energy(ctx, field)
+			case "energyUnitPrice":
+				return ec.fieldContext_AssignQuote_energyUnitPrice(ctx, field)
+			case "energyCost":
+				return ec.fieldContext_AssignQuote_energyCost(ctx, field)
+			case "margin":
+				return ec.fieldContext_AssignQuote_margin(ctx, field)
+			case "batteryAfter":
+				return ec.fieldContext_AssignQuote_batteryAfter(ctx, field)
+			case "deadlineTick":
+				return ec.fieldContext_AssignQuote_deadlineTick(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type AssignQuote", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_carQuotes_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_routeQuote(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Query_routeQuote(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Query().RouteQuote(rctx, fc.Args["id"].(string), fc.Args["carId"].(string), fc.Args["x"].(int), fc.Args["y"].(int))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(*model.RouteQuote)
+	fc.Result = res
+	return ec.marshalNRouteQuote2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐRouteQuote(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Query_routeQuote(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "reachable":
+				return ec.fieldContext_RouteQuote_reachable(ctx, field)
+			case "reason":
+				return ec.fieldContext_RouteQuote_reason(ctx, field)
+			case "tiles":
+				return ec.fieldContext_RouteQuote_tiles(ctx, field)
+			case "energy":
+				return ec.fieldContext_RouteQuote_energy(ctx, field)
+			case "energyUnitPrice":
+				return ec.fieldContext_RouteQuote_energyUnitPrice(ctx, field)
+			case "energyCost":
+				return ec.fieldContext_RouteQuote_energyCost(ctx, field)
+			case "batteryAfter":
+				return ec.fieldContext_RouteQuote_batteryAfter(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type RouteQuote", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_routeQuote_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -39000,6 +40537,61 @@ func (ec *executionContext) fieldContext_Query_session(ctx context.Context, fiel
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_sessionConfig(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Query_sessionConfig(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Query().SessionConfig(rctx, fc.Args["id"].(string))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Query_sessionConfig(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_sessionConfig_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_tickSnapshots(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Query_tickSnapshots(ctx, field)
 	if err != nil {
@@ -39748,6 +41340,314 @@ func (ec *executionContext) fieldContext_RiskView_surgedDistricts(_ context.Cont
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RouteQuote_reachable(ctx context.Context, field graphql.CollectedField, obj *model.RouteQuote) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_RouteQuote_reachable(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Reachable, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(bool)
+	fc.Result = res
+	return ec.marshalNBoolean2bool(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_RouteQuote_reachable(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RouteQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RouteQuote_reason(ctx context.Context, field graphql.CollectedField, obj *model.RouteQuote) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_RouteQuote_reason(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Reason, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_RouteQuote_reason(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RouteQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RouteQuote_tiles(ctx context.Context, field graphql.CollectedField, obj *model.RouteQuote) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_RouteQuote_tiles(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Tiles, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_RouteQuote_tiles(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RouteQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RouteQuote_energy(ctx context.Context, field graphql.CollectedField, obj *model.RouteQuote) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_RouteQuote_energy(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Energy, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_RouteQuote_energy(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RouteQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RouteQuote_energyUnitPrice(ctx context.Context, field graphql.CollectedField, obj *model.RouteQuote) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_RouteQuote_energyUnitPrice(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.EnergyUnitPrice, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(float64)
+	fc.Result = res
+	return ec.marshalNFloat2float64(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_RouteQuote_energyUnitPrice(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RouteQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RouteQuote_energyCost(ctx context.Context, field graphql.CollectedField, obj *model.RouteQuote) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_RouteQuote_energyCost(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.EnergyCost, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_RouteQuote_energyCost(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RouteQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _RouteQuote_batteryAfter(ctx context.Context, field graphql.CollectedField, obj *model.RouteQuote) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_RouteQuote_batteryAfter(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.BatteryAfter, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_RouteQuote_batteryAfter(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "RouteQuote",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
 		},
 	}
 	return fc, nil
@@ -43056,6 +44956,10 @@ func (ec *executionContext) fieldContext_Snapshot_cars(_ context.Context, field 
 				return ec.fieldContext_CarView_gigNoShow(ctx, field)
 			case "overtime":
 				return ec.fieldContext_CarView_overtime(ctx, field)
+			case "tows":
+				return ec.fieldContext_CarView_tows(ctx, field)
+			case "towCooldownTicks":
+				return ec.fieldContext_CarView_towCooldownTicks(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type CarView", field.Name)
 		},
@@ -44649,6 +46553,94 @@ func (ec *executionContext) _TickCar_stepsTaken(ctx context.Context, field graph
 }
 
 func (ec *executionContext) fieldContext_TickCar_stepsTaken(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TickCar",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TickCar_tows(ctx context.Context, field graphql.CollectedField, obj *model.TickCar) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_TickCar_tows(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Tows, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_TickCar_tows(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TickCar",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Int does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TickCar_towCooldownTicks(ctx context.Context, field graphql.CollectedField, obj *model.TickCar) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_TickCar_towCooldownTicks(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.TowCooldownTicks, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(int)
+	fc.Result = res
+	return ec.marshalNInt2int(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_TickCar_towCooldownTicks(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "TickCar",
 		Field:      field,
@@ -46376,6 +48368,10 @@ func (ec *executionContext) fieldContext_TickSnapshot_cars(_ context.Context, fi
 				return ec.fieldContext_TickCar_lastReject(ctx, field)
 			case "stepsTaken":
 				return ec.fieldContext_TickCar_stepsTaken(ctx, field)
+			case "tows":
+				return ec.fieldContext_TickCar_tows(ctx, field)
+			case "towCooldownTicks":
+				return ec.fieldContext_TickCar_towCooldownTicks(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type TickCar", field.Name)
 		},
@@ -49594,6 +51590,40 @@ func (ec *executionContext) fieldContext___Type_isOneOf(_ context.Context, field
 
 // region    **************************** input.gotpl *****************************
 
+func (ec *executionContext) unmarshalInputAssignInput(ctx context.Context, obj any) (model.AssignInput, error) {
+	var it model.AssignInput
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"orderId", "carId"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "orderId":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("orderId"))
+			data, err := ec.unmarshalNID2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.OrderID = data
+		case "carId":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("carId"))
+			data, err := ec.unmarshalNID2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.CarID = data
+		}
+	}
+
+	return it, nil
+}
+
 func (ec *executionContext) unmarshalInputSessionClaimInput(ctx context.Context, obj any) (model.SessionClaimInput, error) {
 	var it model.SessionClaimInput
 	asMap := map[string]any{}
@@ -49941,6 +51971,16 @@ func (ec *executionContext) _AssignQuote(ctx context.Context, sel ast.SelectionS
 		switch field.Name {
 		case "__typename":
 			out.Values[i] = graphql.MarshalString("AssignQuote")
+		case "orderId":
+			out.Values[i] = ec._AssignQuote_orderId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "carId":
+			out.Values[i] = ec._AssignQuote_carId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "valid":
 			out.Values[i] = ec._AssignQuote_valid(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -50728,6 +52768,16 @@ func (ec *executionContext) _CarView(ctx context.Context, sel ast.SelectionSet, 
 			}
 		case "overtime":
 			out.Values[i] = ec._CarView_overtime(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "tows":
+			out.Values[i] = ec._CarView_tows(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "towCooldownTicks":
+			out.Values[i] = ec._CarView_towCooldownTicks(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
@@ -53208,6 +55258,20 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "assignOrders":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_assignOrders(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "reassignOrder":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_reassignOrder(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "unassignOrder":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_unassignOrder(ctx, field)
@@ -53997,6 +56061,72 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "assignQuotes":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_assignQuotes(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "carQuotes":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_carQuotes(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "routeQuote":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_routeQuote(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "modQuote":
 			field := field
 
@@ -54274,6 +56404,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "sessionConfig":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_sessionConfig(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "tickSnapshots":
 			field := field
 
@@ -54424,6 +56576,75 @@ func (ec *executionContext) _RiskView(ctx context.Context, sel ast.SelectionSet,
 			}
 		case "surgedDistricts":
 			out.Values[i] = ec._RiskView_surgedDistricts(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var routeQuoteImplementors = []string{"RouteQuote"}
+
+func (ec *executionContext) _RouteQuote(ctx context.Context, sel ast.SelectionSet, obj *model.RouteQuote) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, routeQuoteImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("RouteQuote")
+		case "reachable":
+			out.Values[i] = ec._RouteQuote_reachable(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "reason":
+			out.Values[i] = ec._RouteQuote_reason(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tiles":
+			out.Values[i] = ec._RouteQuote_tiles(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "energy":
+			out.Values[i] = ec._RouteQuote_energy(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "energyUnitPrice":
+			out.Values[i] = ec._RouteQuote_energyUnitPrice(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "energyCost":
+			out.Values[i] = ec._RouteQuote_energyCost(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "batteryAfter":
+			out.Values[i] = ec._RouteQuote_batteryAfter(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -55174,6 +57395,16 @@ func (ec *executionContext) _TickCar(ctx context.Context, sel ast.SelectionSet, 
 			}
 		case "stepsTaken":
 			out.Values[i] = ec._TickCar_stepsTaken(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "tows":
+			out.Values[i] = ec._TickCar_tows(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "towCooldownTicks":
+			out.Values[i] = ec._TickCar_towCooldownTicks(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -56091,8 +58322,72 @@ func (ec *executionContext) marshalNAnalyticsMetric2githubᚗcomᚋwricardoᚋdr
 	return v
 }
 
+func (ec *executionContext) unmarshalNAssignInput2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐAssignInputᚄ(ctx context.Context, v any) ([]*model.AssignInput, error) {
+	var vSlice []any
+	vSlice = graphql.CoerceList(v)
+	var err error
+	res := make([]*model.AssignInput, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNAssignInput2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐAssignInput(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) unmarshalNAssignInput2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐAssignInput(ctx context.Context, v any) (*model.AssignInput, error) {
+	res, err := ec.unmarshalInputAssignInput(ctx, v)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) marshalNAssignQuote2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐAssignQuote(ctx context.Context, sel ast.SelectionSet, v model.AssignQuote) graphql.Marshaler {
 	return ec._AssignQuote(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNAssignQuote2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐAssignQuoteᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.AssignQuote) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNAssignQuote2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐAssignQuote(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
 }
 
 func (ec *executionContext) marshalNAssignQuote2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐAssignQuote(ctx context.Context, sel ast.SelectionSet, v *model.AssignQuote) graphql.Marshaler {
@@ -58280,6 +60575,20 @@ func (ec *executionContext) marshalNPosition2ᚖgithubᚗcomᚋwricardoᚋdrbrai
 		return graphql.Null
 	}
 	return ec._Position(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNRouteQuote2githubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐRouteQuote(ctx context.Context, sel ast.SelectionSet, v model.RouteQuote) graphql.Marshaler {
+	return ec._RouteQuote(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNRouteQuote2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐRouteQuote(ctx context.Context, sel ast.SelectionSet, v *model.RouteQuote) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			ec.Errorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._RouteQuote(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNSectorHistory2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋdeliveryᚋgraphᚋmodelᚐSectorHistoryᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.SectorHistory) graphql.Marshaler {

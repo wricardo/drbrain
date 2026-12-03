@@ -19,11 +19,21 @@ type AdminDeleteResult struct {
 	Missing []string `json:"missing"`
 }
 
+// One order-to-car commitment in an atomic batch.
+type AssignInput struct {
+	OrderID string `json:"orderId"`
+	CarID   string `json:"carId"`
+}
+
 // What assigning one order to one car would earn and burn, without changing the game.
 // Energy is the battery both legs (car to kitchen, kitchen to customer) burn for the car's
 // class, priced at energyUnitPrice: the cheapest unit price any working depot or charger
 // charges, because battery already in the car still has to be bought back.
 type AssignQuote struct {
+	// Order this quote prices, so a batch of quotes keeps every row identifiable.
+	OrderID string `json:"orderId"`
+	// Car this quote prices.
+	CarID string `json:"carId"`
 	// Whether assignOrder would accept it and this car's class can drive both legs.
 	Valid bool `json:"valid"`
 	// Why not, when valid is false; empty otherwise.
@@ -762,6 +772,28 @@ type RiskView struct {
 	SurgedDistricts []string `json:"surgedDistricts"`
 }
 
+// The read-only price of driving one car to one tile: the class-aware route the
+// engine itself would take, not a client's own search. It respects closures,
+// terrain access, storms and the car's step cost, and ignores other cars, exactly
+// like an assignment quote. Reachability is false, with a reason, when no route
+// exists.
+type RouteQuote struct {
+	// True when a route exists.
+	Reachable bool `json:"reachable"`
+	// Why no route exists; empty when reachable.
+	Reason string `json:"reason"`
+	// Tiles on the route. Zero when the car is already there.
+	Tiles int `json:"tiles"`
+	// Battery units the drive burns, including ground and storm surcharge.
+	Energy int `json:"energy"`
+	// Cheapest dollars per battery unit at a working depot or charger.
+	EnergyUnitPrice float64 `json:"energyUnitPrice"`
+	// ceil(energy × energyUnitPrice).
+	EnergyCost int `json:"energyCost"`
+	// The car's battery after the drive; negative means it must charge.
+	BatteryAfter int `json:"batteryAfter"`
+}
+
 // One sector's recent valuation multiples, oldest first. The formula is not
 // published: read the history to place the cycle.
 type SectorHistory struct {
@@ -845,8 +877,10 @@ type SurgeOffer struct {
 	PayBonusPct int `json:"payBonusPct"`
 	// Customer cooldown as a percentage of normal; above 100 means fewer orders.
 	CooldownPct int `json:"cooldownPct"`
-	// Relationship points lost per month in a surged district, as a percentage of
-	// the configured per-outcome change.
+	// Relationship lost per accounting month by every revealed, non-churned
+	// customer in a surged district, as a whole percentage of the configured
+	// expiry loss (|satisfaction.expired|). Applied after the ordinary drift and
+	// can push a customer below the churn threshold.
 	SatisfactionDriftPct int `json:"satisfactionDriftPct"`
 }
 
@@ -878,6 +912,10 @@ type TickCar struct {
 	LastReject string `json:"lastReject"`
 	// Successful moves taken by this tick.
 	StepsTaken int `json:"stepsTaken"`
+	// Tows this car had taken by this tick.
+	Tows int `json:"tows"`
+	// Ticks still to wait before this car could move again at this tick.
+	TowCooldownTicks int `json:"towCooldownTicks"`
 }
 
 // One order inside a recorded frame.
@@ -1089,6 +1127,9 @@ const (
 	AnalyticsMetricChargingSpend AnalyticsMetric = "CHARGING_SPEND"
 	// Tow fees paid, as a positive spend magnitude.
 	AnalyticsMetricTowSpend AnalyticsMetric = "TOW_SPEND"
+	// Paid recalls to a depot by this tick, including free ones clamped by an
+	// empty balance. Keeps the last level in each tick bucket.
+	AnalyticsMetricTows AnalyticsMetric = "TOWS"
 	// Orders alive at each tick (pending, assigned or picked up), keeping the last
 	// level in each tick bucket.
 	AnalyticsMetricOrdersOpen AnalyticsMetric = "ORDERS_OPEN"
@@ -1143,6 +1184,7 @@ var AllAnalyticsMetric = []AnalyticsMetric{
 	AnalyticsMetricRentSpend,
 	AnalyticsMetricChargingSpend,
 	AnalyticsMetricTowSpend,
+	AnalyticsMetricTows,
 	AnalyticsMetricOrdersOpen,
 	AnalyticsMetricOrdersUnassigned,
 	AnalyticsMetricOrdersCarrying,
@@ -1162,7 +1204,7 @@ var AllAnalyticsMetric = []AnalyticsMetric{
 
 func (e AnalyticsMetric) IsValid() bool {
 	switch e {
-	case AnalyticsMetricMoney, AnalyticsMetricBoxesDelivered, AnalyticsMetricReputation, AnalyticsMetricDeliveries, AnalyticsMetricLateDeliveries, AnalyticsMetricExpiredOrders, AnalyticsMetricOrdersSpoiled, AnalyticsMetricOrdersCreated, AnalyticsMetricDeliveryIncome, AnalyticsMetricOrderFines, AnalyticsMetricOperationsSpend, AnalyticsMetricWageSpend, AnalyticsMetricMaintenanceSpend, AnalyticsMetricRentSpend, AnalyticsMetricChargingSpend, AnalyticsMetricTowSpend, AnalyticsMetricOrdersOpen, AnalyticsMetricOrdersUnassigned, AnalyticsMetricOrdersCarrying, AnalyticsMetricStreak, AnalyticsMetricVehicleUpgradeSpend, AnalyticsMetricLeaseSpend, AnalyticsMetricGigShareSpend, AnalyticsMetricInsuranceSpend, AnalyticsMetricInsuranceCovered, AnalyticsMetricBusinessSpend, AnalyticsMetricBusinessIncome, AnalyticsMetricGuaranteeBonus, AnalyticsMetricSurgeBonus, AnalyticsMetricNetWorth, AnalyticsMetricScore:
+	case AnalyticsMetricMoney, AnalyticsMetricBoxesDelivered, AnalyticsMetricReputation, AnalyticsMetricDeliveries, AnalyticsMetricLateDeliveries, AnalyticsMetricExpiredOrders, AnalyticsMetricOrdersSpoiled, AnalyticsMetricOrdersCreated, AnalyticsMetricDeliveryIncome, AnalyticsMetricOrderFines, AnalyticsMetricOperationsSpend, AnalyticsMetricWageSpend, AnalyticsMetricMaintenanceSpend, AnalyticsMetricRentSpend, AnalyticsMetricChargingSpend, AnalyticsMetricTowSpend, AnalyticsMetricTows, AnalyticsMetricOrdersOpen, AnalyticsMetricOrdersUnassigned, AnalyticsMetricOrdersCarrying, AnalyticsMetricStreak, AnalyticsMetricVehicleUpgradeSpend, AnalyticsMetricLeaseSpend, AnalyticsMetricGigShareSpend, AnalyticsMetricInsuranceSpend, AnalyticsMetricInsuranceCovered, AnalyticsMetricBusinessSpend, AnalyticsMetricBusinessIncome, AnalyticsMetricGuaranteeBonus, AnalyticsMetricSurgeBonus, AnalyticsMetricNetWorth, AnalyticsMetricScore:
 		return true
 	}
 	return false
@@ -2051,6 +2093,9 @@ const (
 	RejectReasonOccupied RejectReason = "OCCUPIED"
 	// This vehicle cannot enter the terrain, lane or peak-restricted district.
 	RejectReasonRestricted RejectReason = "RESTRICTED"
+	// The car is resting at the depot after a tow and may not move until the
+	// cooldown ends. The queued step is kept, not spent.
+	RejectReasonTowed RejectReason = "TOWED"
 )
 
 var AllRejectReason = []RejectReason{
@@ -2061,11 +2106,12 @@ var AllRejectReason = []RejectReason{
 	RejectReasonClosed,
 	RejectReasonOccupied,
 	RejectReasonRestricted,
+	RejectReasonTowed,
 }
 
 func (e RejectReason) IsValid() bool {
 	switch e {
-	case RejectReasonBadDirection, RejectReasonOffGrid, RejectReasonBlocked, RejectReasonNoBattery, RejectReasonClosed, RejectReasonOccupied, RejectReasonRestricted:
+	case RejectReasonBadDirection, RejectReasonOffGrid, RejectReasonBlocked, RejectReasonNoBattery, RejectReasonClosed, RejectReasonOccupied, RejectReasonRestricted, RejectReasonTowed:
 		return true
 	}
 	return false

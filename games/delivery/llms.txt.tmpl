@@ -64,16 +64,21 @@ rather than leaving it paused.
 Always plan while paused (sessions start paused). Repeat:
 
 1. **Read** one `session` snapshot (see "Quick start"). Stop if `runOver` is true.
-2. **Triage** `openOrders`: estimate `route = BFS(car → kitchen) + BFS(kitchen →
-   customer)` steps (one step per tick); both endpoints are objects on the order
-   itself (`kitchen.x`/`kitchen.y`, `customer.x`/`customer.y`). If `ticksLeft` is smaller than that plus
-   any `readyTick` wait, or no car can hold `quantity`, `deliveryDeclineOrder` it
-   once `decline` is unlocked. Declining is free; expiring is not.
-3. **Assign** orders to cars with `deliveryAssignOrder`; first assignment re-quotes
-   the deadline from the car's position. The car must fit the order beside what
-   it already carries or has reserved. Compare candidate cars first with
-   `delivery { assignQuote(id, orderId, carId) }`: driving burns battery and
-   every charge is paid, so the nearest free car is not always the best one.
+2. **Triage** `openOrders`: price the fleet with `assignQuotes(id, orderId)`, which
+   returns `deadheadTiles`, `routeTiles`, `energy`, `margin` and the deadline for
+   every car in one call (pass `carIds` to narrow). Both legs are the engine's own
+   class-aware route, one step per tick; compare the total with `ticksLeft` and
+   any `readyTick` wait. If no car can hold `quantity` or arrive in time,
+   `deliveryDeclineOrder` it once `decline` is unlocked. Declining is free;
+   expiring is not.
+3. **Assign** with `deliveryAssignOrders`, which commits a whole plan or refuses
+   all of it, so a late refusal cannot leave the fleet half-committed. A single
+   order can use `deliveryAssignOrder`; moving an assigned order to a better car
+   is `deliveryReassignOrder`, which keeps the deadline and restores the original
+   assignment if the new car refuses it. The first assignment re-quotes the
+   deadline from the car's position, and the car must fit the order beside what
+   it carries or has reserved. Driving burns battery and every charge is paid, so
+   the nearest free car is not always the best one.
 4. **Drive.** Without the route planner, queue up to 64 `deliveryMoveCar` steps per
    car along a path you computed on `session.city.rows`. With the `ROUTE_PLANNER`
    licence, `deliveryDriveTo` plans a path to one tile. The `AUTOPILOT` licence
@@ -243,8 +248,9 @@ A too-expensive purchase fails CONFLICT and names the price.
   before an announced storm or outage. `setOrderGuarantee` pays more on time and
   charges a doubled fine and satisfaction loss if the order slips, so promise
   only work you are confident of. `setSurge` pays more per order out of a
-  district but raises its customer cooldowns and costs relationship, so surge a
-  district you can serve, not one you cannot. `activateOvertime` wakes a
+  district but raises its customer cooldowns and costs a little satisfaction
+  every month, so surge a district you can serve, not one you cannot.
+  `activateOvertime` wakes a
   depot-parked car during a peak at multiplied wage: refused outside a rush hour.
   Every lever has a real downside; none is a free upgrade.
 - The market moves. `session.marketHistory` gives each sector's recent valuation
@@ -729,6 +735,44 @@ because battery already in the car must still be bought back. `margin` is `pay �
 energyCost`; wages and maintenance bill daily and are not in it. A negative
 `batteryAfter` means the car must charge on the way. Refusals come back as
 `valid: false` with the reason `deliveryAssignOrder` would give.
+
+For a whole decision, price every candidate at once instead of one call per
+car. `assignQuotes` defaults to the entire fleet and echoes `orderId`/`carId` on
+every row; `carQuotes` prices the open work one car could take, newest first:
+
+```graphql
+query {
+  delivery {
+    assignQuotes(id: "SESSION_ID", orderId: "ORDER_ID") {
+      orderId carId valid reason pay deadheadTiles routeTiles energy energyCost margin batteryAfter deadlineTick
+    }
+    carQuotes(id: "SESSION_ID", carId: "CAR_ID", limit: 20) {
+      orderId carId valid reason pay margin energyCost deadlineTick
+    }
+  }
+}
+```
+
+`routeQuote` prices one car's drive to any tile with the same class-aware
+routing (closures, terrain access, storms and step cost included) without
+moving it. Use it to plan hand-driven routes and to check a reassignment before
+committing; it returns no directions, so the route-planner licence still owns
+planning:
+
+```graphql
+query {
+  delivery {
+    routeQuote(id: "SESSION_ID", carId: "CAR_ID", x: 12, y: 7) {
+      reachable reason tiles energy energyUnitPrice energyCost batteryAfter
+    }
+  }
+}
+```
+
+`sessionConfig(id)` returns the city document this run was created from, frozen
+with the save. Read prices, rates and thresholds from it when a field is not on
+the snapshot; `cityConfig(id)` is the catalogue entry and can differ if the city
+was edited after this run started.
 
 For hub-and-spoke play, drive a loaded truck and an empty last-mile scooter to
 the same satellite depot. Hand off one order whose entire quantity fits, then

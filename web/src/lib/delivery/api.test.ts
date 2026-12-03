@@ -309,6 +309,7 @@ describe('delivery analytics metrics', () => {
 		expect(calls[0].query).toContain('metricHistory(metric: ORDERS_SPOILED');
 		expect(out.ORDERS_SPOILED[0].points[0].value).toBe(2);
 		expect(calls[0].query).toContain('metricHistory(metric: TOW_SPEND');
+		expect(calls[0].query).toContain('metricHistory(metric: TOWS');
 		expect(calls[0].query).toContain('metricHistory(metric: STREAK');
 		expect(calls[0].variables).toMatchObject({ ids: ['s1'], maxPoints: 200 });
 		expect(out.MONEY[0].points[0].value).toBe(50);

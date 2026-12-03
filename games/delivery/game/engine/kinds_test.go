@@ -110,7 +110,6 @@ func TestBulkRulesPreservePrepQuotesAndDistrictPay(t *testing.T) {
 	kitchen, cu := w.City.Kitchens[0], w.City.Customers[0]
 	w.City.Kitchens[0].PrepTicks = map[string]int{"pizza": 8}
 	w.City.Kitchens[0].Slots = 1
-	w.City.Kitchens[0].Bays = 1
 	w.reputationCfg = &ReputationConfig{
 		Window: 2, GlobalWindow: 2, InitialRate: .5, PayFloor: .4,
 		Scores: ReputationScores{OnTime: 1, Late: .5, Declined: .5},
@@ -138,7 +137,7 @@ func TestBulkRulesPreservePrepQuotesAndDistrictPay(t *testing.T) {
 	if err := w.AssignOrder(o.ID, car.ID); err != nil {
 		t.Fatal(err)
 	}
-	wantDeadline := w.Tick + int64(math.Round(float64(w.estimateFrom(car.Pos, kitchen.Pos, cu.Pos, o.ReadyTick))*bulk.DeadlineMult))
+	wantDeadline := w.Tick + int64(math.Round(float64(w.estimateFrom(car.Pos, kitchen.Pos, cu.Pos, o.ReadyTick, 0))*bulk.DeadlineMult))
 	if o.DeadlineTick != wantDeadline {
 		t.Fatalf("assignment deadline %d, want %d", o.DeadlineTick, wantDeadline)
 	}

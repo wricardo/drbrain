@@ -27,9 +27,15 @@
 				<nav aria-label="Switch games" class="dropdown db-panel">
 					<a href="/#games" class="overview" onclick={() => (open = false)}>All games <span aria-hidden="true">↗</span></a>
 					{#each games as game (game.id)}
-						<a href="/{game.id}" data-game={game.id} aria-current={current?.id === game.id ? 'true' : undefined} onclick={() => (open = false)}>
-							<span class="game-dot" aria-hidden="true"></span>{game.name}
-						</a>
+						{#if game.comingSoon}
+							<span class="soon" data-game={game.id}>
+								<span class="game-dot" aria-hidden="true"></span>{game.name}<span class="soon-badge">Coming soon</span>
+							</span>
+						{:else}
+							<a href="/{game.id}" data-game={game.id} aria-current={current?.id === game.id ? 'true' : undefined} onclick={() => (open = false)}>
+								<span class="game-dot" aria-hidden="true"></span>{game.name}
+							</a>
+						{/if}
 					{/each}
 				</nav>
 			{/if}
@@ -52,8 +58,10 @@
 	.current { border-left: 1px solid var(--db-line); padding-left: 1.1rem; color: var(--db-accent); font-weight: 680; font-size: .875rem; }
 	.current:hover { text-decoration: underline; }
 	.account { margin-inline-start: auto; min-width: 0; }
-	.dropdown { position: absolute; top: calc(100% + .6rem); left: 0; width: 232px; padding: .4rem; box-shadow: var(--db-shadow-raised); }
-	.dropdown a { display: flex; min-height: 44px; align-items: center; gap: .65rem; padding: .45rem .7rem; border-radius: 7px; color: var(--db-ink); font-size: .875rem; }
+	.dropdown { position: absolute; top: calc(100% + .6rem); left: 0; width: 248px; padding: .4rem; box-shadow: var(--db-shadow-raised); }
+	.dropdown a, .dropdown .soon { display: flex; min-height: 44px; align-items: center; gap: .65rem; padding: .45rem .7rem; border-radius: 7px; font-size: .875rem; }
+	.dropdown .soon { color: var(--db-muted); white-space: nowrap; }
+	.soon-badge { margin-inline-start: auto; border-radius: 5px; padding: .18rem .42rem; background: var(--db-tint); color: var(--db-muted); font-size: .68rem; font-weight: 650; white-space: nowrap; }
 	.dropdown a:hover, .dropdown a[aria-current] { background: var(--db-tint); }
 	.dropdown .overview { justify-content: space-between; color: var(--db-brand); font-weight: 700; }
 	.game-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--db-accent); }

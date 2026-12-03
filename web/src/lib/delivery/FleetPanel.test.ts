@@ -11,7 +11,8 @@ const cars: CarView[] = ['c1', 'c2'].map<CarView>((id, i) => ({
 	battery: 20, maxBattery: 40, batteryPct: 50, capacity: 24, load: 0, freeBoxes: 24,
 	cargo: [], state: 'IDLE', queuedMove: null, queuedMoves: [], lastReject: null,
 	chargeDue: 0, purchasePrice: 600, resaleValue: i === 0 ? 217 : 360, stepCost: 1, stops: [], autoRun: false,
-	mods: [], lease: null, gig: false, gigNoShow: false, overtime: false, cargoOrders: []
+	mods: [], lease: null, gig: false, gigNoShow: false, overtime: false, cargoOrders: [],
+	tows: 0, towCooldownTicks: 0
 }));
 const economy: NonNullable<Snapshot['economy']> = {
 	dailyCostEstimate: 12, monthlyCostEstimate: 145, runwayMonths: 2.4, nextBillingTick: 120,

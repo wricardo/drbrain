@@ -93,7 +93,11 @@ func tickSnapshotFrom(sess *session.Session, row session.TickSnapshot) (*model.T
 			LastReject: string(c.LastReject),
 			StepsTaken: c.StepsTaken,
 			AutoRun:    c.AutoRun,
+			Tows:       c.Tows,
 			Stops:      make([]*model.Point, 0, len(c.Stops)),
+		}
+		if remaining := c.TowCooldownUntil - state.Tick; remaining > 0 {
+			car.TowCooldownTicks = int(remaining)
 		}
 		for _, stop := range c.Stops {
 			car.Stops = append(car.Stops, &model.Point{X: stop.X, Y: stop.Y})

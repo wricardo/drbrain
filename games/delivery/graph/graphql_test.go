@@ -1089,6 +1089,7 @@ func TestRejectClosedIsMapped(t *testing.T) {
 		string(engine.RejectNoBattery),
 		string(engine.RejectClosed),
 		string(engine.RejectOccupied),
+		string(engine.RejectTowed),
 	} {
 		if _, ok := rejectFrom(reason); !ok {
 			t.Errorf("rejectFrom(%q) is unmapped; the enum has a case for it", reason)

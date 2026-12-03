@@ -17,7 +17,7 @@ import (
 // document, add a test that decodes a minimal document of the previous
 // version, and update the shipped maps. Never add a silent runtime default
 // in place of a migration.
-const CitySchemaVersion = 22
+const CitySchemaVersion = 23
 
 // cityMigration upgrades a raw city document by exactly one version.
 // cityMigrations[i] upgrades version i+1 to i+2.
@@ -100,6 +100,9 @@ var cityMigrations = []cityMigration{
 	func(map[string]any) error { return nil },
 	// v21 -> v22: optional risk block; a document without it sells no levers.
 	func(map[string]any) error { return nil },
+	// v22 -> v23: kitchens and customer addresses hold any number of cars, so
+	// the authored kitchen parking limit is gone.
+	migrateKitchenBays,
 }
 
 // migrateRemoveTierPricing drops the paid-tier knobs: license_price,
@@ -950,6 +953,41 @@ func migrateGridSizeToWidthHeight(doc map[string]any) error {
 	}
 	if _, has := doc["height"]; !has {
 		doc["height"] = size
+	}
+	return nil
+}
+
+// migrateKitchenBays drops the authored kitchen parking limit. Kitchens and
+// customer addresses hold any number of cars now, so `bays` is not just unused
+// but rejected by strict decoding. Tier `add_kitchen` entities live as raw JSON
+// and are rewritten too, so a stored city migrated once has no stale copy.
+func migrateKitchenBays(doc map[string]any) error {
+	strip := func(entity map[string]any) {
+		delete(entity, "bays")
+	}
+	if kitchens, ok := doc["kitchens"].([]any); ok {
+		for _, raw := range kitchens {
+			if kitchen, ok := raw.(map[string]any); ok {
+				strip(kitchen)
+			}
+		}
+	}
+	tiers, _ := doc["tiers"].([]any)
+	for _, rawTier := range tiers {
+		tier, _ := rawTier.(map[string]any)
+		effects, _ := tier["effects"].([]any)
+		for _, rawEffect := range effects {
+			effect, _ := rawEffect.(map[string]any)
+			if effect["type"] != "add_kitchen" {
+				continue
+			}
+			entities, _ := effect["entities"].([]any)
+			for _, rawEntity := range entities {
+				if entity, ok := rawEntity.(map[string]any); ok {
+					strip(entity)
+				}
+			}
+		}
 	}
 	return nil
 }
