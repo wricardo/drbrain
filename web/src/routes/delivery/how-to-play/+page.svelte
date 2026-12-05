@@ -6,7 +6,7 @@
 </script>
 
 <svelte:head>
-	<title>{pageTitle('Manual')}</title>
+	<title>{pageTitle('How it works')}</title>
 	<meta
 		name="description"
 		content="The Delivery manual: how the game works from the first order to the endless city, so you can understand, brief and judge the AI that runs your delivery company."

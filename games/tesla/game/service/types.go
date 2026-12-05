@@ -23,6 +23,17 @@ type SessionInfo struct {
 	// the caller supplied no password. It is not returned by GetSession/ListSessions, so
 	// callers must keep it.
 	GeneratedGridPassword string `json:"generated_grid_password,omitempty"`
+	// OwnerToken is set only on the CreateSession result. It proves the caller
+	// created the session and must accompany every write; only its hash is
+	// stored, so it is never returned again.
+	OwnerToken string `json:"owner_token,omitempty"`
+}
+
+// SessionActor is who asks to change a session: the signed-in account of the
+// request ("" = none) and/or the owner token CreateSession returned.
+type SessionActor struct {
+	AccountID  string
+	OwnerToken string
 }
 
 // MoveResult contains the result of a move operation
@@ -185,6 +196,10 @@ type MapActor struct {
 	AccountID string
 	Admin     bool
 }
+
+// ErrSessionForbidden means the actor may not change the session: its creator's
+// owner token or owning account is required.
+var ErrSessionForbidden = errors.New("session change forbidden")
 
 // ErrMapNotFound marks a map that does not exist or is not visible to the
 // caller. A draft owned by someone else is indistinguishable from a missing

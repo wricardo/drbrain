@@ -5,9 +5,9 @@
 	import { isDraft, prettyMapName, sortMaps, type MapLayout, type MapSummary } from '$lib/tesla/maps';
 	import { fetchMapLayout } from '$lib/tesla/mapData';
 	import { createGameSession } from '$lib/tesla/createSession';
-	import type { StartSettings } from '$lib/tesla/startSettings';
+	import PageHeader from '@drbrain/ui/components/PageHeader.svelte';
+	import Button from '@drbrain/ui/components/Button.svelte';
 	import MapCard from '$lib/tesla/components/MapCard.svelte';
-	import StartSessionModal from '$lib/tesla/components/StartSessionModal.svelte';
 
 	const client = getContextClient();
 	const mapsResult = queryStore({ client, query: gql(MAPS_QUERY) });
@@ -33,85 +33,54 @@
 		return maps.filter((m) => !q || `${prettyMapName(m.name)} ${m.name} ${m.mapId} ${m.description}`.toLowerCase().includes(q));
 	});
 
-	// Play opens the settings modal; the session is only created once the player
-	// confirms fog/move-delay settings there.
-	let pendingMap = $state<MapSummary | null>(null);
+	// Play starts a session straight away with the default settings (fog on, default move delay).
 	let starting = $state(false);
+	let startingId = $state('');
 	let createError = $state('');
 
-	function play(map: MapSummary) {
+	async function play(map: MapSummary) {
 		if (starting) return;
-		createError = '';
-		pendingMap = map;
-	}
-
-	function closeModal() {
-		if (starting) return;
-		pendingMap = null;
-		createError = '';
-	}
-
-	async function startSession(settings: StartSettings) {
-		const map = pendingMap;
-		if (!map || starting) return;
 		starting = true;
+		startingId = map.mapId;
 		createError = '';
 		try {
-			const id = await createGameSession(client, {
-				mapID: map.mapId,
-				fogEnabled: settings.fogEnabled,
-				fogRadius: settings.fogRadius,
-				gridPassword: settings.gridPassword,
-				moveDelayMs: settings.moveDelayMs
-			});
+			const id = await createGameSession(client, { mapID: map.mapId });
 			goto(`/tesla/watch/${id}`);
 		} catch (err) {
-			// Keep the modal open so the settings can be adjusted and retried.
 			createError = err instanceof Error ? err.message : 'Could not create the session';
 		} finally {
 			starting = false;
+			startingId = '';
 		}
 	}
 </script>
 
 <svelte:head>
-	<title>Maps — Tesla Road Trip</title>
+	<title>Maps · Tesla Road Trip · drbrain</title>
 </svelte:head>
 
-<div class="bg-white border-b border-[#e8e8e8]">
-	<div class="max-w-7xl mx-auto px-6 py-10 lg:py-12">
-		<p class="text-xs font-bold uppercase tracking-widest text-red-600 mb-4">🗺️ Map gallery</p>
-		<div class="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6">
-			<div>
-				<h1 class="text-4xl lg:text-5xl font-light text-[#171a20] tracking-tight mb-4">Choose your road trip</h1>
-				<p class="text-lg text-gray-500 font-light max-w-2xl">
-					Compare routes, chargers, parks and obstacles at a glance, then press Play to start a session.
-					{#if draftCount > 0}
-						Your unpublished drafts are listed first; only you can see or play them.
-					{/if}
-				</p>
-			</div>
-			<div class="flex flex-wrap gap-3">
-				<a href="/tesla/editor" class="border border-gray-200 bg-white text-[#393c41] text-sm px-5 py-3 rounded-full hover:border-gray-400 transition-colors">Design a map →</a>
-			</div>
-		</div>
-	</div>
+<div class="db-container pt-8 sm:pt-10">
+	<PageHeader
+		title="Maps"
+		description={draftCount > 0
+			? 'Drafts first, then smallest to largest. Only you can see or play your drafts. Play starts a session on the map.'
+			: 'Smallest to largest. Play starts a session on the map.'}
+	>
+		{#snippet actions()}<Button href="/tesla/editor" variant="secondary">New map</Button>{/snippet}
+	</PageHeader>
 </div>
 
-<div class="max-w-7xl mx-auto px-6 py-10">
-	<div class="flex flex-wrap items-end justify-between gap-4 mb-4">
-		<div>
-			<h2 class="text-xl font-light text-[#393c41]">All maps</h2>
-			<p class="text-sm text-gray-500 mt-0.5">
-				{visible.length}{visible.length === maps.length ? '' : ` of ${maps.length}`} maps · drafts first, then smallest{#if loadingPreviews} · loading previews…{/if}
-			</p>
-		</div>
+<div class="db-container py-6">
+	<div class="flex flex-wrap items-center justify-between gap-4 mb-4">
+		<p class="text-sm text-[var(--db-muted)]">
+				{visible.length}{visible.length === maps.length ? '' : ` of ${maps.length}`} maps{#if loadingPreviews} · loading previews…{/if}
+		</p>
 		<input
 			type="search"
 			bind:value={search}
 			placeholder="Search name or description"
 			aria-label="Search maps"
-			class="min-w-[16rem] border border-gray-200 rounded-full px-4 py-2 text-sm bg-white"
+			class="min-w-[16rem] rounded-lg border border-[var(--db-control)] bg-[var(--db-surface)] px-3 py-2 text-sm"
 		/>
 	</div>
 
@@ -124,9 +93,7 @@
 	</div>
 
 	{#if $mapsResult.fetching && maps.length === 0}
-		<div class="flex items-center justify-center py-24 text-gray-400 bg-white rounded-2xl border border-[#e8e8e8]">
-			<div class="text-center"><span class="text-4xl mb-4 block">🗺️</span><p class="text-lg font-light">Loading maps…</p></div>
-		</div>
+		<p class="py-16 text-center text-[var(--db-muted)]" role="status">Loading maps…</p>
 	{:else if $mapsResult.error}
 		<div class="rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-700">
 			Could not load maps: {$mapsResult.error.message}
@@ -143,7 +110,7 @@
 					{map}
 					preview={previews[map.mapId] ?? undefined}
 					previewError={previews[map.mapId] === null}
-					busy={starting && pendingMap?.mapId === map.mapId}
+					busy={startingId === map.mapId}
 					onplay={play}
 				/>
 			{/each}
@@ -151,6 +118,6 @@
 	{/if}
 </div>
 
-{#if pendingMap}
-	<StartSessionModal map={pendingMap} {starting} error={createError} onstart={startSession} onclose={closeModal} />
+{#if createError}
+	<p class="db-container pb-6 text-sm text-[var(--db-danger)]" role="alert">{createError}</p>
 {/if}

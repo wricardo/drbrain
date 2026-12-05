@@ -195,6 +195,7 @@ type ComplexityRoot struct {
 		LastEvent    func(childComplexity int) int
 		Map          func(childComplexity int) int
 		MapID        func(childComplexity int) int
+		Mine         func(childComplexity int) int
 		OwnerToken   func(childComplexity int) int
 		Playing      func(childComplexity int) int
 		Program      func(childComplexity int) int
@@ -1069,6 +1070,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Session.MapID(childComplexity), true
+
+	case "Session.mine":
+		if e.complexity.Session.Mine == nil {
+			break
+		}
+
+		return e.complexity.Session.Mine(childComplexity), true
 
 	case "Session.ownerToken":
 		if e.complexity.Session.OwnerToken == nil {
@@ -2018,6 +2026,11 @@ type Session {
 	The most recent executed step, or null before the first step.
 	"""
 	lastEvent: StepEvent
+	"""
+	True when the session belongs to the signed-in viewer's account. False for a guest
+	session and for another account's session; always false for an anonymous request.
+	"""
+	mine: Boolean!
 	"""
 	Secret that proves the caller created this session; keep it private. Returned only by the
 	createSession response that made the session and null everywhere else (queries, lists,
@@ -3722,6 +3735,8 @@ func (ec *executionContext) fieldContext_Admin_pauseSession(ctx context.Context,
 				return ec.fieldContext_Session_bestSteps(ctx, field)
 			case "lastEvent":
 				return ec.fieldContext_Session_lastEvent(ctx, field)
+			case "mine":
+				return ec.fieldContext_Session_mine(ctx, field)
 			case "ownerToken":
 				return ec.fieldContext_Session_ownerToken(ctx, field)
 			}
@@ -6163,6 +6178,8 @@ func (ec *executionContext) fieldContext_Mutation_createSession(ctx context.Cont
 				return ec.fieldContext_Session_bestSteps(ctx, field)
 			case "lastEvent":
 				return ec.fieldContext_Session_lastEvent(ctx, field)
+			case "mine":
+				return ec.fieldContext_Session_mine(ctx, field)
 			case "ownerToken":
 				return ec.fieldContext_Session_ownerToken(ctx, field)
 			}
@@ -6303,6 +6320,8 @@ func (ec *executionContext) fieldContext_Mutation_setProgram(ctx context.Context
 				return ec.fieldContext_Session_bestSteps(ctx, field)
 			case "lastEvent":
 				return ec.fieldContext_Session_lastEvent(ctx, field)
+			case "mine":
+				return ec.fieldContext_Session_mine(ctx, field)
 			case "ownerToken":
 				return ec.fieldContext_Session_ownerToken(ctx, field)
 			}
@@ -6388,6 +6407,8 @@ func (ec *executionContext) fieldContext_Mutation_run(ctx context.Context, field
 				return ec.fieldContext_Session_bestSteps(ctx, field)
 			case "lastEvent":
 				return ec.fieldContext_Session_lastEvent(ctx, field)
+			case "mine":
+				return ec.fieldContext_Session_mine(ctx, field)
 			case "ownerToken":
 				return ec.fieldContext_Session_ownerToken(ctx, field)
 			}
@@ -6473,6 +6494,8 @@ func (ec *executionContext) fieldContext_Mutation_pause(ctx context.Context, fie
 				return ec.fieldContext_Session_bestSteps(ctx, field)
 			case "lastEvent":
 				return ec.fieldContext_Session_lastEvent(ctx, field)
+			case "mine":
+				return ec.fieldContext_Session_mine(ctx, field)
 			case "ownerToken":
 				return ec.fieldContext_Session_ownerToken(ctx, field)
 			}
@@ -6558,6 +6581,8 @@ func (ec *executionContext) fieldContext_Mutation_step(ctx context.Context, fiel
 				return ec.fieldContext_Session_bestSteps(ctx, field)
 			case "lastEvent":
 				return ec.fieldContext_Session_lastEvent(ctx, field)
+			case "mine":
+				return ec.fieldContext_Session_mine(ctx, field)
 			case "ownerToken":
 				return ec.fieldContext_Session_ownerToken(ctx, field)
 			}
@@ -6643,6 +6668,8 @@ func (ec *executionContext) fieldContext_Mutation_reset(ctx context.Context, fie
 				return ec.fieldContext_Session_bestSteps(ctx, field)
 			case "lastEvent":
 				return ec.fieldContext_Session_lastEvent(ctx, field)
+			case "mine":
+				return ec.fieldContext_Session_mine(ctx, field)
 			case "ownerToken":
 				return ec.fieldContext_Session_ownerToken(ctx, field)
 			}
@@ -7896,6 +7923,8 @@ func (ec *executionContext) fieldContext_Query_session(ctx context.Context, fiel
 				return ec.fieldContext_Session_bestSteps(ctx, field)
 			case "lastEvent":
 				return ec.fieldContext_Session_lastEvent(ctx, field)
+			case "mine":
+				return ec.fieldContext_Session_mine(ctx, field)
 			case "ownerToken":
 				return ec.fieldContext_Session_ownerToken(ctx, field)
 			}
@@ -8036,6 +8065,8 @@ func (ec *executionContext) fieldContext_Query_sessions(ctx context.Context, fie
 				return ec.fieldContext_Session_bestSteps(ctx, field)
 			case "lastEvent":
 				return ec.fieldContext_Session_lastEvent(ctx, field)
+			case "mine":
+				return ec.fieldContext_Session_mine(ctx, field)
 			case "ownerToken":
 				return ec.fieldContext_Session_ownerToken(ctx, field)
 			}
@@ -9056,6 +9087,50 @@ func (ec *executionContext) fieldContext_Session_lastEvent(_ context.Context, fi
 	return fc, nil
 }
 
+func (ec *executionContext) _Session_mine(ctx context.Context, field graphql.CollectedField, obj *model.Session) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Session_mine(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Mine, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(bool)
+	fc.Result = res
+	return ec.marshalNBoolean2bool(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Session_mine(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Session",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Session_ownerToken(ctx context.Context, field graphql.CollectedField, obj *model.Session) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Session_ownerToken(ctx, field)
 	if err != nil {
@@ -9294,6 +9369,8 @@ func (ec *executionContext) fieldContext_SessionUpdate_session(_ context.Context
 				return ec.fieldContext_Session_bestSteps(ctx, field)
 			case "lastEvent":
 				return ec.fieldContext_Session_lastEvent(ctx, field)
+			case "mine":
+				return ec.fieldContext_Session_mine(ctx, field)
 			case "ownerToken":
 				return ec.fieldContext_Session_ownerToken(ctx, field)
 			}
@@ -14242,6 +14319,11 @@ func (ec *executionContext) _Session(ctx context.Context, sel ast.SelectionSet, 
 			out.Values[i] = ec._Session_bestSteps(ctx, field, obj)
 		case "lastEvent":
 			out.Values[i] = ec._Session_lastEvent(ctx, field, obj)
+		case "mine":
+			out.Values[i] = ec._Session_mine(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "ownerToken":
 			out.Values[i] = ec._Session_ownerToken(ctx, field, obj)
 		default:

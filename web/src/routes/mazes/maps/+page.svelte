@@ -1,4 +1,6 @@
 <script lang="ts">
+	import PageHeader from '@drbrain/ui/components/PageHeader.svelte';
+	import Button from '@drbrain/ui/components/Button.svelte';
 	import { pageTitle } from '$lib/mazes/brand';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -59,19 +61,13 @@
 
 <svelte:head><title>{pageTitle('Maps')}</title></svelte:head>
 
-<div class="mx-auto max-w-6xl px-4 sm:px-6 py-8">
-	<div class="flex items-center justify-between gap-3">
-		<div>
-			<h1 class="text-2xl font-semibold text-indigo-950">Maps</h1>
-			<p class="mt-1 text-sm text-slate-700">
-				Your drafts first, then easy to hard. Play starts a new session on the map.
-				{#if draftCount > 0}
-					Only you can see your {draftCount === 1 ? 'draft' : 'drafts'}.
-				{/if}
-			</p>
-		</div>
-		<a href="/mazes/editor" class="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-700">New map</a>
-	</div>
+<div class="db-container py-8">
+	<PageHeader
+		title="Maps"
+		description="Your drafts first, then easy to hard. Play starts a new session on the map.{draftCount > 0 ? ` Only you can see your ${draftCount === 1 ? 'draft' : 'drafts'}.` : ''}"
+	>
+		{#snippet actions()}<Button href="/mazes/editor" variant="secondary">New map</Button>{/snippet}
+	</PageHeader>
 
 	<div class="mt-5 flex flex-wrap items-center gap-3">
 		<label for="map-search" class="sr-only">Search maps</label>

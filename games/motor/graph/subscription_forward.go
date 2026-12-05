@@ -15,11 +15,12 @@ import (
 // snapshot may race with a hub update carrying the same state).
 func forwardSessionUpdates(ctx context.Context, initial *service.Session, updates <-chan *service.Session, buffer int, withProgram bool) <-chan *model.SessionUpdate {
 	out := make(chan *model.SessionUpdate, buffer)
+	viewer := viewerID(ctx)
 	go func() {
 		defer close(out)
 		last := initial.Seq
 		select {
-		case out <- toSessionUpdate(initial, withProgram):
+		case out <- toSessionUpdate(initial, withProgram, viewer):
 		case <-ctx.Done():
 			return
 		}
@@ -36,7 +37,7 @@ func forwardSessionUpdates(ctx context.Context, initial *service.Session, update
 				}
 				last = u.Seq
 				select {
-				case out <- toSessionUpdate(u, withProgram):
+				case out <- toSessionUpdate(u, withProgram, viewer):
 				case <-ctx.Done():
 					return
 				}

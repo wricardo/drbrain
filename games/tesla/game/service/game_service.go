@@ -20,7 +20,7 @@ type CreateSessionOptions struct {
 	MoveDelayMs *int
 }
 
-const DefaultMoveDelayMs = 300
+const DefaultMoveDelayMs = 50
 
 // BulkMoveOptions paces a bulk move for spectators.
 type BulkMoveOptions struct {
@@ -39,6 +39,12 @@ type GameService interface {
 	ListSessions(ctx context.Context) ([]*SessionInfo, error)
 	DeleteSession(ctx context.Context, sessionID string) error
 	UpdateSessionDisplayName(ctx context.Context, sessionID, displayName string) (*SessionInfo, error)
+	// AuthorizeSessionEdit reports whether actor may move/reset the session;
+	// AuthorizeSessionChange whether actor may rename/delete it. Both answer
+	// ErrSessionForbidden when the owner token or owning account is missing.
+	// Sessions created before owner tokens (no stored hash) stay open.
+	AuthorizeSessionEdit(ctx context.Context, sessionID string, actor SessionActor) error
+	AuthorizeSessionChange(ctx context.Context, sessionID string, actor SessionActor) error
 
 	// Game Operations
 	Move(ctx context.Context, sessionID, direction string, reset bool) (*MoveResult, error)
@@ -142,14 +148,20 @@ type Session struct {
 	ID          string
 	DisplayName string
 	// OwnerAccountID is the account that created the session ("" = guest).
-	// It keeps the session private when its map is deleted.
+	// It keeps the session private when its map is deleted and lets that
+	// account change the session without the owner token.
 	OwnerAccountID string
-	Engine         *engine.GameEngine
-	Config         *engine.GameConfig
-	CreatedAt      time.Time
-	LastActionAt   time.Time
-	FogEnabled     bool
-	FogRadius      int
-	GridPassword   string
-	MoveDelayMs    int
+	// OwnerHash is the SHA-256 (hex) of the secret owner token returned once by
+	// CreateSession. It is the only proof that the caller created this session
+	// (the id alone is public), so it gates every write. Empty for sessions
+	// created before owner tokens, which stay open.
+	OwnerHash    string
+	Engine       *engine.GameEngine
+	Config       *engine.GameConfig
+	CreatedAt    time.Time
+	LastActionAt time.Time
+	FogEnabled   bool
+	FogRadius    int
+	GridPassword string
+	MoveDelayMs  int
 }

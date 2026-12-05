@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Button from '@drbrain/ui/components/Button.svelte';
 	import { pageTitle } from '$lib/motor/brand';
 	import { page } from '$app/stores';
 	import LiveSessionTile from '$lib/motor/components/LiveSessionTile.svelte';
@@ -19,13 +20,13 @@
 
 <svelte:head><title>{pageTitle('Watch sessions')}</title></svelte:head>
 
-<div class="mx-auto max-w-6xl px-4 sm:px-6 py-6">
-	<div class="flex flex-wrap items-baseline justify-between gap-2">
+<div class="db-container py-6">
+	<div class="flex flex-wrap items-center justify-between gap-2">
 		<div>
-			<h1 class="text-xl font-semibold text-indigo-950">Watching {ids.length} {ids.length === 1 ? 'session' : 'sessions'}</h1>
-			<p class="text-xs text-slate-600">Live, read-only spectator view</p>
+			<h1 class="text-xl font-semibold tracking-tight text-indigo-950">Watching {ids.length} {ids.length === 1 ? 'session' : 'sessions'}</h1>
+			<p class="mt-1 text-sm text-[var(--db-muted)]">Live, read-only spectator view</p>
 		</div>
-		<a href="/motor/sessions" class="text-sm text-indigo-700 underline">Back to Sessions</a>
+		<Button href="/motor/sessions" variant="secondary">Back to Sessions</Button>
 	</div>
 
 	{#if ids.length === 0}

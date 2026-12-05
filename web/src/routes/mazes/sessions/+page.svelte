@@ -1,4 +1,6 @@
 <script lang="ts">
+	import PageHeader from '@drbrain/ui/components/PageHeader.svelte';
+	import Button from '@drbrain/ui/components/Button.svelte';
 	import { pageTitle } from '$lib/mazes/brand';
 	import { onDestroy, onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -103,31 +105,14 @@
 
 <svelte:head><title>{pageTitle('Sessions')}</title></svelte:head>
 
-<div class="mx-auto max-w-6xl px-4 sm:px-6 py-8 space-y-5">
-	<header class="flex flex-wrap items-start justify-between gap-3">
-		<div>
-			<h1 class="text-2xl font-semibold text-indigo-950">Sessions</h1>
-			<p class="mt-1 text-sm text-slate-700">Every run on this server. Anyone can watch any session; only its creator can move the miner.</p>
-		</div>
-		<div class="flex flex-wrap items-center gap-2">
-			<span class="basis-full text-xs text-slate-600 sm:basis-auto" data-testid="auto-refresh">{refreshing ? 'Refreshing…' : 'Auto-refreshes every 10 s'}</span>
-			<button
-				type="button"
-				onclick={() => load()}
-				disabled={loading}
-				class="db-button" data-variant="secondary"
-				>Refresh</button
-			>
-			<button
-				type="button"
-				onclick={watchSelected}
-				disabled={selected.length === 0}
-				data-testid="watch-selected"
-				class="db-button"
-				>Watch selected ({selected.length})</button
-			>
-		</div>
-	</header>
+<div class="db-container py-8 space-y-5">
+	<PageHeader title="Sessions" description="Every run on this server. Anyone can watch any session; only its creator can move the miner.">
+		{#snippet actions()}
+			<span class="text-xs text-[var(--db-muted)]" data-testid="auto-refresh">{refreshing ? 'Refreshing…' : 'Refreshes every 10 s'}</span>
+			<Button variant="secondary" disabled={loading} onclick={() => load()}>Refresh</Button>
+			<Button disabled={selected.length === 0} onclick={watchSelected} data-testid="watch-selected">Watch selected ({selected.length})</Button>
+		{/snippet}
+	</PageHeader>
 
 	<div class="flex flex-wrap gap-1.5" role="group" aria-label="Status">
 		{#each STATUS_FILTERS as s (s)}

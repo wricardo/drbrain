@@ -4,7 +4,7 @@
 	import { claimOffer, claimResultText, summarizeClaims } from '$lib/motor/profile';
 	import { describeError } from '@drbrain/ui/errors';
 	import { CLAIM_SESSIONS_MUTATION } from '$lib/motor/queries';
-	import { claimableSessions, forgetOwnerTokens } from '$lib/motor/sessions';
+	import { claimableSessions, forgetOwnerTokens, markAccountOwned } from '$lib/motor/sessions';
 	import { account } from '$lib/account/stores/account';
 	import type { SessionClaimResult } from '$lib/motor/types';
 
@@ -21,6 +21,56 @@
 	let dismissed = $state(readDismissed());
 	let busy = $state(false);
 	let message = $state('');
+	let verifiedFor = $state('');
+	let verifying = false;
+
+	/**
+	 * A run created while signed in already belongs to the account, so it is not a
+	 * guest run. Tokens remembered before the browser knew that (or by an older
+	 * version) are checked against the server once per account: any the account
+	 * already owns is dropped from the offer and can no longer trigger it.
+	 */
+	$effect(() => {
+		const me = $account.me;
+		if (!me || verifying || verifiedFor === me.handle) return;
+		verifiedFor = me.handle;
+		void hideOwned();
+	});
+
+	async function hideOwned() {
+		const candidates = claimableSessions();
+		if (candidates.length === 0) return;
+		verifying = true;
+		try {
+			const vars: Record<string, string> = {};
+			const decl: string[] = [];
+			const fields: string[] = [];
+			candidates.forEach((c, i) => {
+				vars[`id${i}`] = c.sessionID;
+				decl.push(`$id${i}: ID!`);
+				fields.push(`s${i}: session(id: $id${i}) { mine }`);
+			});
+			const data = await unwrap<Record<string, { mine: boolean } | null>>(
+				client.query(
+					`query RememberedSessions(${decl.join(', ')}) { motorProgramming { ${fields.join(' ')} } }`,
+					vars,
+					{ requestPolicy: 'network-only' }
+				)
+			);
+			let changed = false;
+			candidates.forEach((c, i) => {
+				if (data[`s${i}`]?.mine) {
+					markAccountOwned(c.sessionID);
+					changed = true;
+				}
+			});
+			if (changed) claimable = claimableSessions();
+		} catch {
+			// Leave the banner up; "Add them" still resolves the claims.
+		} finally {
+			verifying = false;
+		}
+	}
 
 	function readDismissed(): boolean {
 		try {

@@ -38,7 +38,7 @@ func (r *adminResolver) PauseSession(ctx context.Context, obj *model.Admin, id s
 	if err != nil {
 		return nil, toGQLError(err)
 	}
-	return toSession(s, true), nil
+	return toSession(s, true, viewerID(ctx)), nil
 }
 
 // Builtin is the resolver for the builtin field. Provenance is not part of the
@@ -90,7 +90,7 @@ func (r *mutationResolver) CreateSession(ctx context.Context, mapID string) (*mo
 	if err != nil {
 		return nil, toGQLError(err)
 	}
-	out := toSession(s, true)
+	out := toSession(s, true, viewerID(ctx))
 	out.OwnerToken = &token
 	return out, nil
 }
@@ -121,7 +121,7 @@ func (r *mutationResolver) SetProgram(ctx context.Context, sessionID string, pro
 	if err != nil {
 		return nil, toGQLError(err)
 	}
-	return toSession(s, true), nil
+	return toSession(s, true, viewerID(ctx)), nil
 }
 
 // Run is the resolver for the run field. Anyone holding the session id may
@@ -138,7 +138,7 @@ func (r *mutationResolver) Run(ctx context.Context, sessionID string, speedMs *i
 	if err != nil {
 		return nil, toGQLError(err)
 	}
-	return toSession(s, r.mayEdit(ctx, sessionID, ownerToken)), nil
+	return toSession(s, r.mayEdit(ctx, sessionID, ownerToken), viewerID(ctx)), nil
 }
 
 // Pause is the resolver for the pause field.
@@ -150,7 +150,7 @@ func (r *mutationResolver) Pause(ctx context.Context, sessionID string, ownerTok
 	if err != nil {
 		return nil, toGQLError(err)
 	}
-	return toSession(s, r.mayEdit(ctx, sessionID, ownerToken)), nil
+	return toSession(s, r.mayEdit(ctx, sessionID, ownerToken), viewerID(ctx)), nil
 }
 
 // Step is the resolver for the step field.
@@ -162,7 +162,7 @@ func (r *mutationResolver) Step(ctx context.Context, sessionID string, ownerToke
 	if err != nil {
 		return nil, toGQLError(err)
 	}
-	return toSession(s, r.mayEdit(ctx, sessionID, ownerToken)), nil
+	return toSession(s, r.mayEdit(ctx, sessionID, ownerToken), viewerID(ctx)), nil
 }
 
 // Reset is the resolver for the reset field.
@@ -174,7 +174,7 @@ func (r *mutationResolver) Reset(ctx context.Context, sessionID string, ownerTok
 	if err != nil {
 		return nil, toGQLError(err)
 	}
-	return toSession(s, r.mayEdit(ctx, sessionID, ownerToken)), nil
+	return toSession(s, r.mayEdit(ctx, sessionID, ownerToken), viewerID(ctx)), nil
 }
 
 // ClaimSessions is the resolver for the claimSessions field. Each claim needs the
@@ -323,7 +323,7 @@ func (r *queryResolver) Session(ctx context.Context, id string, ownerToken *stri
 	if !r.Service.SessionVisibleTo(s, viewerID(ctx)) {
 		return nil, nil
 	}
-	return toSession(s, r.mayEdit(ctx, id, ownerToken)), nil
+	return toSession(s, r.mayEdit(ctx, id, ownerToken), viewerID(ctx)), nil
 }
 
 // CanPlaySession is the resolver for the canPlaySession field. It answers
@@ -377,7 +377,7 @@ func (r *queryResolver) Sessions(ctx context.Context, sort *model.SessionSort, l
 		if !r.Service.SessionVisibleTo(s, viewer) {
 			continue
 		}
-		out = append(out, toSession(s, false))
+		out = append(out, toSession(s, false, viewer))
 	}
 	return out, nil
 }

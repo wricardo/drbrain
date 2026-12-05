@@ -4,7 +4,7 @@ import { GAME, SITE, TITLE, pageTitle } from './brand';
 describe('brand', () => {
 	it('composes the full name and page titles', () => {
 		expect(TITLE).toBe(`${SITE} - ${GAME}`);
-		expect(pageTitle()).toBe('Dr Brain - Mazes');
-		expect(pageTitle('Maps')).toBe('Maps — Dr Brain - Mazes');
+		expect(pageTitle()).toBe('Mazes · drbrain');
+		expect(pageTitle('Maps')).toBe('Maps · Mazes · drbrain');
 	});
 });

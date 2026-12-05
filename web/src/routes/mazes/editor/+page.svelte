@@ -38,6 +38,7 @@
 	import type { AdminMap, GameMap, MapInput, MapStatus, MapValidationResult } from '$lib/mazes/types';
 	import MiniGrid from '$lib/mazes/components/MiniGrid.svelte';
 	import Button from '@drbrain/ui/components/Button.svelte';
+	import PageHeader from '@drbrain/ui/components/PageHeader.svelte';
 
 	const client = getContextClient();
 
@@ -364,26 +365,25 @@
 <svelte:head><title>{pageTitle('Map editor')}</title></svelte:head>
 <svelte:window onpointerup={() => (painting = false)} />
 
-<div class="mx-auto max-w-6xl px-4 sm:px-6 py-6">
-	<div class="flex flex-wrap items-center gap-2">
-		<h1 class="text-2xl font-semibold text-indigo-950">Map editor</h1>
-		{#if statusLabel}
-			<span
-				class={`rounded-full px-2 py-0.5 text-xs font-medium ${
-					statusLabel === 'Draft' ? 'bg-amber-100 text-amber-900' : 'bg-emerald-50 text-emerald-800'
-				}`}
-				data-testid="editor-status">{statusLabel}</span
-			>
-		{/if}
-		{#if ownsMap}
-			<span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900" data-testid="editor-yours">Your map</span>
-		{/if}
-	</div>
-	<p class="mt-1 text-sm text-slate-700">
-		Pick a glyph, paint each level, validate to see the par, then save a draft. Publishing needs a
-		reachable finish. Saving needs a signed-in account; the admin key is only for shipped and legacy maps.
-	</p>
+<div class="db-container pt-8 sm:pt-10">
+	<PageHeader title="Map editor" description="Pick a glyph, paint each level, validate to see the par, then save a draft.">
+		{#snippet actions()}
+			{#if statusLabel}
+				<span
+					class={`rounded-full px-2 py-0.5 text-xs font-medium ${
+						statusLabel === 'Draft' ? 'bg-amber-100 text-amber-900' : 'bg-emerald-50 text-emerald-800'
+					}`}
+					data-testid="editor-status">{statusLabel}</span
+				>
+			{/if}
+			{#if ownsMap}
+				<span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900" data-testid="editor-yours">Your map</span>
+			{/if}
+		{/snippet}
+	</PageHeader>
+</div>
 
+<div class="db-container py-6">
 	{#if $account.loaded && !signedIn}
 		<p class="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm text-indigo-900" data-testid="editor-signin-hint">
 			You are not signed in. Sign in to validate, save drafts, publish and delete maps.

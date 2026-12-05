@@ -40,4 +40,17 @@ describe('account store', () => {
 		expect(mutation).toHaveBeenCalled();
 		expect(get(account).me).toBeNull();
 	});
+
+	it('clears every localStorage entry and cookie on sign-out', async () => {
+		localStorage.setItem('drbrain.auth.token', 'jwt-token');
+		localStorage.setItem('drbrain-mazes.ownerTokens', '{"m1":"tok"}');
+		document.cookie = 'drbrain_pref=dark; path=/';
+		expect(localStorage.length).toBeGreaterThan(0);
+		expect(document.cookie).toContain('drbrain_pref=dark');
+
+		await signOut({ mutation: vi.fn(() => ok({ logout: true })) } as never);
+
+		expect(localStorage.length).toBe(0);
+		expect(document.cookie).not.toContain('drbrain_pref=dark');
+	});
 });

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Button from '@drbrain/ui/components/Button.svelte';
+
 	let {
 		won,
 		title,
@@ -35,45 +37,73 @@
 		onclose: () => void;
 	} = $props();
 
-	let primary = $state<HTMLButtonElement | null>(null);
+	let dialog = $state<HTMLDivElement | null>(null);
 	$effect(() => {
-		primary?.focus();
+		dialog?.querySelector<HTMLElement>('[data-variant="primary"]')?.focus();
 	});
 </script>
 
-<div class="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
-	<div role="dialog" aria-modal="true" aria-labelledby="result-title" class="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-xl text-center" data-testid="result-modal">
-		<button type="button" onclick={onclose} class="absolute right-4 top-3 text-gray-400 hover:text-gray-900" aria-label="Close and keep the board visible">✕</button>
-		<h2 id="result-title" class="text-2xl font-light {won ? 'text-green-800' : 'text-red-700'}">{title}</h2>
-		<p class="mt-2 text-sm text-gray-600">{detail}</p>
+<div
+	class="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
+	role="presentation"
+	onclick={(e) => e.target === e.currentTarget && onclose()}
+>
+	<div
+		bind:this={dialog}
+		role="dialog"
+		aria-modal="true"
+		aria-labelledby="result-title"
+		class="relative w-full max-w-md rounded-[var(--db-radius-lg)] bg-[var(--db-surface)] border border-[var(--db-line)] p-6 shadow-[var(--db-shadow-raised)] text-center"
+		data-testid="result-modal"
+	>
+		<button
+			type="button"
+			onclick={onclose}
+			class="absolute right-4 top-3 text-[var(--db-muted)] hover:text-[var(--db-ink)]"
+			aria-label="Close and keep the board visible">✕</button
+		>
+		<h2 id="result-title" class="text-2xl font-semibold {won ? 'text-[var(--db-success)]' : 'text-[var(--db-danger)]'}">
+			{title}
+		</h2>
+		<p class="mt-2 text-sm text-[var(--db-muted)]">{detail}</p>
 		<dl class="mt-5 grid grid-cols-4 gap-2 text-center">
-			<div class="rounded-xl bg-gray-50 px-2 py-2"><dt class="text-[11px] text-gray-500">Parks</dt><dd class="text-base font-medium text-gray-800">{parks} / {totalParks}</dd></div>
-			<div class="rounded-xl bg-gray-50 px-2 py-2"><dt class="text-[11px] text-gray-500">Moves</dt><dd class="text-base font-medium text-gray-800">{moves}</dd></div>
-			<div class="rounded-xl bg-gray-50 px-2 py-2"><dt class="text-[11px] text-gray-500">Battery</dt><dd class="text-base font-medium text-gray-800">{battery} / {maxBattery}</dd></div>
-			<div class="rounded-xl bg-gray-50 px-2 py-2"><dt class="text-[11px] text-gray-500">Resets</dt><dd class="text-base font-medium text-gray-800">{resets}</dd></div>
+			<div class="rounded-[var(--db-radius)] bg-[var(--db-page)] px-2 py-2">
+				<dt class="text-[11px] text-[var(--db-muted)]">Parks</dt>
+				<dd class="text-base font-medium text-[var(--db-ink)]">
+					{parks} / {totalParks}
+				</dd>
+			</div>
+			<div class="rounded-[var(--db-radius)] bg-[var(--db-page)] px-2 py-2">
+				<dt class="text-[11px] text-[var(--db-muted)]">Moves</dt>
+				<dd class="text-base font-medium text-[var(--db-ink)]">{moves}</dd>
+			</div>
+			<div class="rounded-[var(--db-radius)] bg-[var(--db-page)] px-2 py-2">
+				<dt class="text-[11px] text-[var(--db-muted)]">Battery</dt>
+				<dd class="text-base font-medium text-[var(--db-ink)]">
+					{battery} / {maxBattery}
+				</dd>
+			</div>
+			<div class="rounded-[var(--db-radius)] bg-[var(--db-page)] px-2 py-2">
+				<dt class="text-[11px] text-[var(--db-muted)]">Resets</dt>
+				<dd class="text-base font-medium text-[var(--db-ink)]">{resets}</dd>
+			</div>
 		</dl>
 		<div class="mt-6 flex flex-wrap justify-center gap-2">
-			<button
-				bind:this={primary}
-				type="button"
-				onclick={onreset}
-				disabled={resetting}
-				class="text-sm px-5 py-2.5 rounded-full bg-[#393c41] text-white hover:bg-black transition-colors disabled:opacity-50"
-			>{resetting ? 'Resetting…' : 'Try again'}</button>
-			<button
-				type="button"
+			<Button variant="primary" onclick={onreset} disabled={resetting}>{resetting ? 'Resetting…' : 'Try again'}</Button>
+			<Button
+				variant="secondary"
 				onclick={onnext}
 				disabled={!nextMapName || startingNext}
 				title={nextMapName ? `Start a new session on ${nextMapName}` : 'No other map available'}
-				class="text-sm px-5 py-2.5 rounded-full border border-gray-300 text-[#393c41] hover:border-gray-500 transition-colors disabled:opacity-50"
-			>{startingNext ? 'Starting…' : 'Next map'}</button>
-			<a href="/tesla/maps" class="text-sm px-5 py-2.5 rounded-full border border-gray-300 text-[#393c41] hover:border-gray-500 transition-colors">All maps</a>
+				>{startingNext ? 'Starting…' : 'Next map'}</Button
+			>
+			<Button variant="secondary" href="/tesla/maps">All maps</Button>
 		</div>
 		{#if nextMapName}
-			<p class="mt-3 text-xs text-gray-500">Next map: {nextMapName}</p>
+			<p class="mt-3 text-xs text-[var(--db-muted)]">Next map: {nextMapName}</p>
 		{/if}
 		{#if nextError}
-			<p class="mt-2 text-xs text-red-700">{nextError}</p>
+			<p class="mt-2 text-xs text-[var(--db-danger)]">{nextError}</p>
 		{/if}
 	</div>
 </div>

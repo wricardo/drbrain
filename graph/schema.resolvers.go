@@ -1119,28 +1119,28 @@ func (r *tesla_MutationResolver) CreateSession(ctx context.Context, obj *graph3.
 }
 
 // DeleteSession is the resolver for the deleteSession field.
-func (r *tesla_MutationResolver) DeleteSession(ctx context.Context, obj *graph3.Resolver, id string) (*model3.DeleteSessionResult, error) {
-	return obj.Mutation().DeleteSession(ctx, id)
+func (r *tesla_MutationResolver) DeleteSession(ctx context.Context, obj *graph3.Resolver, id string, ownerToken *string) (*model3.DeleteSessionResult, error) {
+	return obj.Mutation().DeleteSession(ctx, id, ownerToken)
 }
 
 // UpdateSession is the resolver for the updateSession field.
-func (r *tesla_MutationResolver) UpdateSession(ctx context.Context, obj *graph3.Resolver, id string, displayName string) (*model3.Session, error) {
-	return obj.Mutation().UpdateSession(ctx, id, displayName)
+func (r *tesla_MutationResolver) UpdateSession(ctx context.Context, obj *graph3.Resolver, id string, displayName string, ownerToken *string) (*model3.Session, error) {
+	return obj.Mutation().UpdateSession(ctx, id, displayName, ownerToken)
 }
 
 // Move is the resolver for the move field.
-func (r *tesla_MutationResolver) Move(ctx context.Context, obj *graph3.Resolver, sessionID string, direction model3.Direction, reset *bool) (*model3.MoveResult, error) {
-	return obj.Mutation().Move(ctx, sessionID, direction, reset)
+func (r *tesla_MutationResolver) Move(ctx context.Context, obj *graph3.Resolver, sessionID string, direction model3.Direction, reset *bool, ownerToken *string) (*model3.MoveResult, error) {
+	return obj.Mutation().Move(ctx, sessionID, direction, reset, ownerToken)
 }
 
 // BulkMove is the resolver for the bulkMove field.
-func (r *tesla_MutationResolver) BulkMove(ctx context.Context, obj *graph3.Resolver, sessionID string, moves []model3.Direction, reset *bool) (*model3.BulkMoveResult, error) {
-	return obj.Mutation().BulkMove(ctx, sessionID, moves, reset)
+func (r *tesla_MutationResolver) BulkMove(ctx context.Context, obj *graph3.Resolver, sessionID string, moves []model3.Direction, reset *bool, ownerToken *string) (*model3.BulkMoveResult, error) {
+	return obj.Mutation().BulkMove(ctx, sessionID, moves, reset, ownerToken)
 }
 
 // Reset is the resolver for the reset field.
-func (r *tesla_MutationResolver) Reset(ctx context.Context, obj *graph3.Resolver, sessionID string) (*model3.GameState, error) {
-	return obj.Mutation().Reset(ctx, sessionID)
+func (r *tesla_MutationResolver) Reset(ctx context.Context, obj *graph3.Resolver, sessionID string, ownerToken *string) (*model3.GameState, error) {
+	return obj.Mutation().Reset(ctx, sessionID, ownerToken)
 }
 
 // CreateMap is the resolver for the createMap field.
@@ -1176,6 +1176,11 @@ func (r *tesla_MutationResolver) ValidateMap(ctx context.Context, obj *graph3.Re
 // Session is the resolver for the session field.
 func (r *tesla_QueryResolver) Session(ctx context.Context, obj *graph3.Resolver, id string) (*model3.Session, error) {
 	return obj.Query().Session(ctx, id)
+}
+
+// CanPlaySession is the resolver for the canPlaySession field.
+func (r *tesla_QueryResolver) CanPlaySession(ctx context.Context, obj *graph3.Resolver, id string, ownerToken *string) (bool, error) {
+	return obj.Query().CanPlaySession(ctx, id, ownerToken)
 }
 
 // Sessions is the resolver for the sessions field.

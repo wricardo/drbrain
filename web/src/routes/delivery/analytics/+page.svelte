@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '@drbrain/ui/components/PageHeader.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -173,16 +174,12 @@
 </svelte:head>
 
 <div class="db-container py-8">
-	<header class="mb-6 flex flex-wrap items-end justify-between gap-4">
-		<div>
-			<p class="db-kicker">Delivery</p>
-			<h1 class="text-3xl font-bold tracking-tight">Analytics by tick</h1>
-			<p class="mt-1 max-w-2xl text-sm text-muted">
-				Compare cash, boxes delivered, reputation, orders and spend on the same game clock.
-				Tick 0 is each session’s start, so sessions played at different times line up.
-			</p>
-		</div>
-	</header>
+	<div class="mb-6">
+	<PageHeader
+		title="Analytics"
+		description="Compare cash, boxes delivered, reputation, orders and spend on the same game clock. Tick 0 is each session’s start, so sessions played at different times line up."
+	/>
+	</div>
 
 	{#if error}
 		<p

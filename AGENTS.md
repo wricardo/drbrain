@@ -93,6 +93,8 @@ go run ./cmd/merge-schema -check
 go run ./cmd/gentypes -check
 ```
 
+Always restart the server after modifying code, don't suggest, just do it.
+
 Issue tracking uses Beads: `bd ready`, `bd show <id>`, `bd update <id> --claim`, `bd close <id>`, `bd prime`. Never use markdown TODO lists. Do not commit or push unless explicitly asked.
 
 ## Code Conventions & Common Patterns

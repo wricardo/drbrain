@@ -8,6 +8,35 @@ import (
 
 const deleteQ = `mutation($id: ID!, $t: String) { deleteSession(id: $id, ownerToken: $t) }`
 
+// A signed-in creator's session belongs to their account automatically, so the
+// browser must not offer it as a guest run to claim. mine is the signal: true
+// only for the owning account, false for guests and other accounts.
+func TestCreateSessionReportsAccountOwnership(t *testing.T) {
+	ts := newAccountsServer(t, "")
+	alice, anon, bob := newBrowser(t, ts.URL), newBrowser(t, ts.URL), newBrowser(t, ts.URL)
+	alice.signIn("alice", "/")
+	bob.signIn("bob", "/")
+
+	create := `mutation { createSession(mapID: "wide") { id mine } }`
+	out := alice.gql(create, nil)
+	if dig(t, out, "data", "createSession", "mine") != true {
+		t.Fatalf("signed-in create is not account-owned: %v", out)
+	}
+	id := dig(t, out, "data", "createSession", "id").(string)
+
+	if out := anon.gql(create, nil); dig(t, out, "data", "createSession", "mine") != false {
+		t.Fatalf("guest create reports mine: %v", out)
+	}
+
+	// The same public session is never "mine" for a stranger.
+	q := `query($id: ID!) { session(id: $id) { mine } }`
+	for name, b := range map[string]*browser{"guest": anon, "other account": bob} {
+		if out := b.gql(q, map[string]any{"id": id}); dig(t, out, "data", "session", "mine") != false {
+			t.Fatalf("%s sees mine=true: %v", name, out)
+		}
+	}
+}
+
 // Anyone who knows a session id (it is in the public watch link) must not be able
 // to delete a signed-in player's run; guest sessions stay open as before.
 func TestOnlyTheOwnerCanDeleteASignedInPlayersSession(t *testing.T) {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '@drbrain/ui/components/PageHeader.svelte';
 	import { pageTitle } from '$lib/motor/brand';
 	import { onDestroy, onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -97,7 +98,7 @@
 			const data = await unwrap<{ createSession: Session }>(
 				client.mutation(CREATE_SESSION_MUTATION, { mapID: map.id })
 			);
-			rememberSession(data.createSession.id, data.createSession.ownerToken);
+			rememberSession(data.createSession.id, data.createSession.ownerToken, data.createSession.mine);
 			await goto(`/motor/play/${data.createSession.id}`);
 		} catch (e) {
 			error = describeError(e);
@@ -109,14 +110,11 @@
 
 <svelte:head><title>{pageTitle('Leaderboard')}</title></svelte:head>
 
-<div class="mx-auto max-w-6xl px-4 sm:px-6 py-8 space-y-5">
-	<header>
-		<h1 class="text-2xl font-semibold text-indigo-950">Leaderboard</h1>
-		<p class="mt-1 text-sm text-slate-700">
-			The tapes are tiny, so the best programs are the smallest. Each map ranks its winners by the slots their program uses and the steps its
-			run took. The server records both when a run is won, so they cannot be edited.
-		</p>
-	</header>
+<div class="db-container py-8 space-y-5">
+	<PageHeader
+		title="Leaderboard"
+		description="The tapes are tiny, so the best programs are the smallest. Each map ranks its winners by the slots their program uses, then by the steps the run took. The server records both when a run is won."
+	/>
 
 	<div class="flex flex-wrap items-center gap-3">
 		<label class="flex items-center gap-2 text-sm text-indigo-900" for="lb-map">

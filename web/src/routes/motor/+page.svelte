@@ -12,7 +12,6 @@
 	import { describeError, type DescribedError } from '@drbrain/ui/errors';
 	import { CREATE_SESSION_MUTATION, MAPS_QUERY, SESSION_QUERY, SESSIONS_QUERY } from '$lib/motor/queries';
 	import { forgetSession, isFinished, lastSessionId, ownsSession, progressText, recentStarted, rememberSession, statusText } from '$lib/motor/sessions';
-	import { account } from '$lib/account/stores/account';
 	import { absoluteTime, relativeTime } from '@drbrain/ui/time';
 	import type { GameMap, Session, SessionSummary } from '$lib/motor/types';
 
@@ -65,7 +64,7 @@
 			const data = await unwrap<{ createSession: Session }>(
 				client.mutation(CREATE_SESSION_MUTATION, { mapID: map.id })
 			);
-			rememberSession(data.createSession.id, data.createSession.ownerToken);
+			rememberSession(data.createSession.id, data.createSession.ownerToken, data.createSession.mine);
 			await goto(`/motor/play/${data.createSession.id}`);
 		} catch (e) {
 			error = describeError(e);
@@ -108,27 +107,11 @@
 
 	<section id="maps" class="scroll-mt-6">
 		<div class="flex flex-wrap items-baseline justify-between gap-2">
-			<h2 class="text-2xl font-bold tracking-tight">Pick a map</h2>
+			<h2 class="text-xl font-semibold tracking-tight">Pick a map</h2>
 			{#if maps.length > HOME_MAPS}
 				<a href="/motor/maps" class="text-sm font-medium text-indigo-700 underline" data-testid="browse-all">Browse all {maps.length} maps →</a>
 			{/if}
 		</div>
-		<p class="mt-1 text-sm text-slate-700">Start with the easiest maps. New here? Read <a href="/motor/learn" class="underline text-indigo-700">how it works</a>.</p>
-		<div class="mt-4 max-w-sm">
-			{#if $account.me}
-				<p class="text-sm text-slate-700" data-testid="playing-as">
-					Playing as <strong class="text-indigo-950">{$account.me.displayName || $account.me.handle}</strong>
-					<span class="text-slate-500">@{ $account.me.handle }</span>. Your runs are saved to your profile and appear
-					under your handle; change the name in <a href="/settings" class="text-indigo-700 underline">Settings</a>.
-				</p>
-			{:else}
-				<p class="text-sm text-slate-700" data-testid="playing-as">
-					Playing as a guest: your runs appear as <strong class="text-indigo-950">Guest</strong> on the
-					leaderboard. <a href="/settings" class="text-indigo-700 underline">Sign in</a> to appear under your handle.
-				</p>
-			{/if}
-		</div>
-
 		{#if error}
 			<p role="alert" class="mt-4 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-900">
 				<strong>{error.title}.</strong> {error.message}
@@ -154,16 +137,16 @@
 
 	<section aria-label="What you will do" class="grid gap-4 sm:grid-cols-3">
 		<div class="db-panel p-5">
-			<h2 class="mt-2 font-medium text-indigo-950">Program, don't drive</h2>
-			<p class="mt-1 text-sm leading-relaxed text-slate-600">Drop instructions into the slots, press Run and watch the robot execute them one step at a time.</p>
+			<h2 class="font-semibold text-indigo-950">Program, don't drive</h2>
+			<p class="mt-1 text-sm leading-relaxed text-[var(--db-muted)]">Drop instructions into the slots, press Run and watch the robot execute them one step at a time.</p>
 		</div>
 		<div class="db-panel p-5">
-			<h2 class="mt-2 font-medium text-indigo-950">Find the pattern</h2>
-			<p class="mt-1 text-sm leading-relaxed text-slate-600">Tapes are tiny. Package repeated rows, turns and loops into subroutines — and nest them — to fit the route.</p>
+			<h2 class="font-semibold text-indigo-950">Find the pattern</h2>
+			<p class="mt-1 text-sm leading-relaxed text-[var(--db-muted)]">Tapes are tiny. Package repeated rows, turns and loops into subroutines — and nest them — to fit the route.</p>
 		</div>
 		<div class="db-panel p-5">
-			<h2 class="mt-2 font-medium text-indigo-950">Try it with an AI</h2>
-			<p class="mt-1 text-sm leading-relaxed text-slate-600">Every session has a “Play with an AI” prompt you can paste into a chat. <a href="/motor/learn#ai" class="underline text-indigo-700">How agents play</a></p>
+			<h2 class="font-semibold text-indigo-950">Try it with an AI</h2>
+			<p class="mt-1 text-sm leading-relaxed text-[var(--db-muted)]">Every session has a “Play with an AI” prompt you can paste into a chat. <a href="/motor/learn#ai" class="underline text-indigo-700">How agents play</a></p>
 		</div>
 	</section>
 
@@ -173,15 +156,10 @@
 			<a href="/motor/sessions" class="text-sm text-indigo-700 underline">View all sessions</a>
 		</div>
 		{#if sessions.length === 0}
-			<p class="mt-2 text-sm text-slate-600">
-				Nobody has played yet.
-				<button
-					type="button"
-					class="ml-2 rounded-full bg-indigo-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-					disabled={!starter || creating}
-					onclick={() => starter && play(starter)}>Play the first map</button
-				>
-			</p>
+			<div class="mt-2 flex flex-wrap items-center gap-3">
+				<p class="text-sm text-[var(--db-muted)]">Nobody has played yet.</p>
+				<Button disabled={!starter || creating} onclick={() => starter && play(starter)}>Play the first map</Button>
+			</div>
 		{:else}
 			<ul class="mt-3 divide-y divide-indigo-100 rounded-xl border border-indigo-200 bg-white">
 				{#each sessions as s (s.id)}

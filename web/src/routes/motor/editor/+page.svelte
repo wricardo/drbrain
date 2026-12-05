@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '@drbrain/ui/components/PageHeader.svelte';
 	import { pageTitle } from '$lib/motor/brand';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -385,14 +386,14 @@
 <svelte:head><title>{pageTitle('Map editor')}</title></svelte:head>
 <svelte:window onpointerup={() => (painting = false)} />
 
-<div class="mx-auto max-w-6xl px-4 sm:px-6 py-6">
-	<h1 class="text-2xl font-semibold text-indigo-950">Map editor</h1>
-	<p class="mt-1 text-sm text-slate-700">
-		Paint the board, set the start cell and tape sizes, then save a draft. A draft is visible only to you and
-		can be played until you publish it; publishing runs the full validation. Every map operation needs a
-		signed-in account, and changing a built-in map needs the admin key.
-	</p>
+<div class="db-container pt-8 sm:pt-10">
+	<PageHeader
+		title="Map editor"
+		description="Paint the board, set the start cell and tape sizes, then save a draft. A draft is visible only to you and can be played until you publish it; publishing runs the full validation. Every map operation needs a signed-in account, and changing a built-in map needs the admin key."
+	/>
+</div>
 
+<div class="db-container py-6">
 	{#if $account.loaded && !$account.me}
 		<p class="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm text-indigo-900" data-testid="editor-signin-hint">
 			You are not signed in. Sign in to validate, save drafts, play them and publish.

@@ -156,12 +156,13 @@ func (s *Server) registerTools() {
 		Description: "Move the Tesla one step. Direction: up/down/left/right.",
 		InputSchema: mcp.ToolInputSchema{
 			Type:     "object",
-			Required: []string{"session_id", "direction"},
+			Required: []string{"session_id", "direction", "owner_token"},
 			Properties: map[string]interface{}{
-				"session_id": map[string]interface{}{"type": "string"},
-				"direction":  map[string]interface{}{"type": "string", "enum": []string{"up", "down", "left", "right"}},
-				"reset":      map[string]interface{}{"type": "boolean", "description": "Reset before moving"},
-				"intent":     map[string]interface{}{"type": "string", "description": "Explain reasoning"},
+				"session_id":  map[string]interface{}{"type": "string"},
+				"owner_token": map[string]interface{}{"type": "string", "description": "The owner_token create_session returned; only the creator may drive"},
+				"direction":   map[string]interface{}{"type": "string", "enum": []string{"up", "down", "left", "right"}},
+				"reset":       map[string]interface{}{"type": "boolean", "description": "Reset before moving"},
+				"intent":      map[string]interface{}{"type": "string", "description": "Explain reasoning"},
 			},
 		},
 	}, s.handleMove)
@@ -171,24 +172,26 @@ func (s *Server) registerTools() {
 		Description: "Execute multiple moves at once. Each move: up/down/left/right.",
 		InputSchema: mcp.ToolInputSchema{
 			Type:     "object",
-			Required: []string{"session_id", "moves"},
+			Required: []string{"session_id", "moves", "owner_token"},
 			Properties: map[string]interface{}{
-				"session_id": map[string]interface{}{"type": "string"},
-				"moves":      map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}},
-				"reset":      map[string]interface{}{"type": "boolean"},
-				"intent":     map[string]interface{}{"type": "string"},
+				"session_id":  map[string]interface{}{"type": "string"},
+				"owner_token": map[string]interface{}{"type": "string", "description": "The owner_token create_session returned; only the creator may drive"},
+				"moves":       map[string]interface{}{"type": "array", "items": map[string]interface{}{"type": "string"}},
+				"reset":       map[string]interface{}{"type": "boolean"},
+				"intent":      map[string]interface{}{"type": "string"},
 			},
 		},
 	}, s.handleBulkMove)
 
 	s.mcpServer.AddTool(mcp.Tool{
 		Name:        "reset_game",
-		Description: "Reset session to initial state.",
+		Description: "Reset session to initial state. Requires the owner_token create_session returned.",
 		InputSchema: mcp.ToolInputSchema{
 			Type:     "object",
-			Required: []string{"session_id"},
+			Required: []string{"session_id", "owner_token"},
 			Properties: map[string]interface{}{
-				"session_id": map[string]interface{}{"type": "string"},
+				"session_id":  map[string]interface{}{"type": "string"},
+				"owner_token": map[string]interface{}{"type": "string", "description": "The owner_token create_session returned"},
 			},
 		},
 	}, s.handleReset)
@@ -239,25 +242,27 @@ func (s *Server) registerTools() {
 
 	s.mcpServer.AddTool(mcp.Tool{
 		Name:        "update_session",
-		Description: "Update session metadata such as display name.",
+		Description: "Update session metadata such as display name. Requires the owner_token create_session returned.",
 		InputSchema: mcp.ToolInputSchema{
 			Type:     "object",
-			Required: []string{"id", "display_name"},
+			Required: []string{"id", "display_name", "owner_token"},
 			Properties: map[string]interface{}{
 				"id":           map[string]interface{}{"type": "string", "description": "Session ID"},
 				"display_name": map[string]interface{}{"type": "string", "description": "New display name"},
+				"owner_token":  map[string]interface{}{"type": "string", "description": "The owner_token create_session returned"},
 			},
 		},
 	}, s.handleUpdateSession)
 
 	s.mcpServer.AddTool(mcp.Tool{
 		Name:        "delete_session",
-		Description: "Delete an existing session by ID.",
+		Description: "Delete an existing session by ID. Requires the owner_token create_session returned.",
 		InputSchema: mcp.ToolInputSchema{
 			Type:     "object",
-			Required: []string{"id"},
+			Required: []string{"id", "owner_token"},
 			Properties: map[string]interface{}{
-				"id": map[string]interface{}{"type": "string", "description": "Session ID"},
+				"id":          map[string]interface{}{"type": "string", "description": "Session ID"},
+				"owner_token": map[string]interface{}{"type": "string", "description": "The owner_token create_session returned"},
 			},
 		},
 	}, s.handleDeleteSession)
@@ -741,6 +746,9 @@ func (s *Server) handleGameState(ctx context.Context, req mcp.CallToolRequest) (
 
 func (s *Server) handleMove(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	sessionID := str(req, "session_id")
+	if err := s.svc.AuthorizeSessionEdit(ctx, sessionID, service.SessionActor{OwnerToken: str(req, "owner_token")}); err != nil {
+		return errResult(err)
+	}
 	result, err := s.svc.Move(ctx, sessionID, str(req, "direction"), boolParam(req, "reset"))
 	if err != nil {
 		return errResult(err)
@@ -753,6 +761,9 @@ func (s *Server) handleMove(ctx context.Context, req mcp.CallToolRequest) (*mcp.
 
 func (s *Server) handleBulkMove(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	sessionID := str(req, "session_id")
+	if err := s.svc.AuthorizeSessionEdit(ctx, sessionID, service.SessionActor{OwnerToken: str(req, "owner_token")}); err != nil {
+		return errResult(err)
+	}
 	raw, _ := req.GetArguments()["moves"].([]interface{})
 	moves := make([]string, 0, len(raw))
 	for _, m := range raw {
@@ -772,6 +783,9 @@ func (s *Server) handleBulkMove(ctx context.Context, req mcp.CallToolRequest) (*
 
 func (s *Server) handleReset(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	sessionID := str(req, "session_id")
+	if err := s.svc.AuthorizeSessionEdit(ctx, sessionID, service.SessionActor{OwnerToken: str(req, "owner_token")}); err != nil {
+		return errResult(err)
+	}
 	state, err := s.svc.Reset(ctx, sessionID)
 	if err != nil {
 		return errResult(err)
@@ -844,6 +858,9 @@ func (s *Server) handleUpdateSession(ctx context.Context, req mcp.CallToolReques
 	if displayName == "" {
 		return errResult(fmt.Errorf("display_name is required"))
 	}
+	if err := s.svc.AuthorizeSessionChange(ctx, id, service.SessionActor{OwnerToken: str(req, "owner_token")}); err != nil {
+		return errResult(err)
+	}
 	session, err := s.svc.UpdateSessionDisplayName(ctx, id, displayName)
 	if err != nil {
 		return errResult(err)
@@ -855,6 +872,9 @@ func (s *Server) handleDeleteSession(ctx context.Context, req mcp.CallToolReques
 	id := strAny(req.GetArguments(), "id", "session_id")
 	if id == "" {
 		return errResult(fmt.Errorf("id is required"))
+	}
+	if err := s.svc.AuthorizeSessionChange(ctx, id, service.SessionActor{OwnerToken: str(req, "owner_token")}); err != nil {
+		return errResult(err)
 	}
 	if err := s.svc.DeleteSession(ctx, id); err != nil {
 		return errResult(err)

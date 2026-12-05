@@ -660,6 +660,8 @@ models:
     fields:
       session:
         resolver: true
+      canPlaySession:
+        resolver: true
       sessions:
         resolver: true
       unifiedSessions:

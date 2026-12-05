@@ -4,11 +4,13 @@
 	import { getContextClient, queryStore, gql } from '@urql/svelte';
 	import { createClient as createWsClient } from 'graphql-ws';
 	import { directionGlyph, hasDirections } from '$lib/tesla/directional';
-	import { MAPS_QUERY, MOVE_MUTATION, RESET_MUTATION } from '$lib/tesla/queries';
+	import { CAN_PLAY_QUERY, MAPS_QUERY, MOVE_MUTATION, RESET_MUTATION } from '$lib/tesla/queries';
 	import { mapLabel, nextMap as nextMapAfter, type MapSummary } from '$lib/tesla/maps';
 	import { crashDirections, crashWarning } from '$lib/tesla/crash';
 	import { createGameSession } from '$lib/tesla/createSession';
+	import { ownerTokenFor } from '$lib/tesla/sessionTokens';
 	import AiPromptCard from '@drbrain/ui/components/AiPromptCard.svelte';
+	import Button from '@drbrain/ui/components/Button.svelte';
 	import ConnectionBadge from '@drbrain/ui/components/ConnectionBadge.svelte';
 	import type { ConnectionState } from '@drbrain/ui/session';
 	import ResultModal from '$lib/tesla/components/ResultModal.svelte';
@@ -67,7 +69,18 @@
 		}
 	`;
 
-	const sessionQuery = queryStore({ client, query: gql(SESSION_QUERY), variables: { id: sessionId } });
+	const ownerToken = ownerTokenFor(sessionId);
+	const canPlayQuery = queryStore({
+		client,
+		query: gql(CAN_PLAY_QUERY),
+		variables: { id: sessionId, ownerToken }
+	});
+	const canControl = $derived<boolean>($canPlayQuery.data?.canPlaySession === true);
+	const sessionQuery = queryStore({
+		client,
+		query: gql(SESSION_QUERY),
+		variables: { id: sessionId }
+	});
 	const sessionDisplayName = $derived($sessionQuery.data?.session?.displayName ?? null);
 	const mapsQuery = queryStore({ client, query: gql(MAPS_QUERY) });
 	const allMaps = $derived<MapSummary[]>($mapsQuery.data?.maps ?? []);
@@ -80,7 +93,12 @@
 		toPosition: Position;
 		success: boolean;
 	};
-	type Cell = { type: string; visited: boolean; id: string; allowedDirections: string[] };
+	type Cell = {
+		type: string;
+		visited: boolean;
+		id: string;
+		allowedDirections: string[];
+	};
 	type GameState = {
 		battery: number;
 		maxBattery: number;
@@ -136,9 +154,7 @@
 	let fullGridMode = $state<'none' | 'auto' | 'password'>('none');
 	const isUsingFullGrid = $derived(!!fullGrid);
 	const displayPlayerPos = $derived(
-		gameState?.fogEnabled && !isUsingFullGrid
-			? (gameState.playerPos ?? null)
-			: (animatedPos ?? gameState?.playerPos ?? null)
+		gameState?.fogEnabled && !isUsingFullGrid ? (gameState.playerPos ?? null) : (animatedPos ?? gameState?.playerPos ?? null)
 	);
 	const activeGrid = $derived<Cell[][]>(fullGrid ?? gameState?.nearbyGrid ?? []);
 	const fogBoardVisible = $derived(!!gameState?.fogEnabled && !!sessionGridSize);
@@ -185,9 +201,12 @@
 
 	// Direct graphql-ws subscription — bypasses urql store compatibility issues
 	$effect(() => {
-		const WS_URL = typeof window !== 'undefined'
-			? `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/graphql`
-			: (import.meta.env.DEV ? 'ws://localhost:8080/graphql' : '');
+		const WS_URL =
+			typeof window !== 'undefined'
+				? `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/graphql`
+				: import.meta.env.DEV
+					? 'ws://localhost:8080/graphql'
+					: '';
 
 		const wsClient = createWsClient({
 			url: WS_URL,
@@ -206,7 +225,9 @@
 					if (!gs) return;
 					liveState = withStableFogState(gs, liveState);
 				},
-				error(err) { console.error('WS error', err); },
+				error(err) {
+					console.error('WS error', err);
+				},
 				complete() {}
 			}
 		);
@@ -224,9 +245,7 @@
 			initialLoading = true;
 			initialError = null;
 			try {
-				const result = await client
-					.query(gql(GAME_STATE_QUERY), { sessionID: sessionId }, { requestPolicy: 'network-only' })
-					.toPromise();
+				const result = await client.query(gql(GAME_STATE_QUERY), { sessionID: sessionId }, { requestPolicy: 'network-only' }).toPromise();
 				if (cancelled) return;
 				if (result.error) throw result.error;
 				const initialState = result.data?.gameState as GameState | undefined;
@@ -246,11 +265,14 @@
 		};
 	});
 
-	const llmPrompt = $derived(`Use this GraphQL API to control an existing Tesla Road Trip game session.
+	// Interpolated into the prompt so a copied agent call carries the credential.
+	const ownerArg = ownerToken ? `, ownerToken: "${ownerToken}"` : '';
+	const llmPrompt = $derived(`Use this GraphQL API to ${canControl ? 'control' : 'watch'} an existing Tesla Road Trip game session.
 
 Goal: visit every park — query gameState.totalParks for the target count. Each successful move costs 1 battery; home (H) and superchargers (S) refill it. Moving into a building, water, or off the map ends the game immediately (the crash costs no battery). Moving the wrong way on a one-way road is simply rejected instead — no crash, no battery cost, keep driving. Do not rely on bumping into things to scout — read nearbyGrid's tile types before moving. Reaching 0 battery away from a charger also ends the game. Full rules and every field: ${typeof window !== 'undefined' ? window.location.origin : ''}/llms.txt
 
 Session ID: ${sessionId}
+${canControl ? `Owner token: ${ownerToken} (required on every write)` : 'You are spectating: reading works, writes are FORBIDDEN.'}
 GraphQL endpoint: ${typeof window !== 'undefined' ? window.location.origin : ''}/graphql
 Playground: ${typeof window !== 'undefined' ? window.location.origin : ''}/graphql/playground
 MCP endpoint: ${typeof window !== 'undefined' ? window.location.origin : ''}/mcp (Streamable HTTP transport)
@@ -299,7 +321,7 @@ query {
 
 ## Send one move
 mutation {
-  move(sessionID: "${sessionId}", direction: RIGHT) {
+  move(sessionID: "${sessionId}"${ownerArg}, direction: RIGHT) {
     success
     message
     attemptedTo { x y tileChar tileType passable }
@@ -318,7 +340,7 @@ mutation {
 
 ## Send a move sequence
 mutation {
-  bulkMove(sessionID: "${sessionId}", moves: [UP, RIGHT, DOWN]) {
+  bulkMove(sessionID: "${sessionId}"${ownerArg}, moves: [UP, RIGHT, DOWN]) {
     success
     movesExecuted
     requestedMoves
@@ -346,15 +368,17 @@ batteryRisk is a hint based on the Manhattan distance to the nearest charger on 
 stopReasonCode "already_over" (or a move message starting "Game is already over") means the game had already ended; nothing moved. It is not a blocked path: call reset.
 
 ## Manage this session
-mutation { reset(sessionID: "${sessionId}") { playerPos { x y } battery score victory gameOver fogRadius nearbyGrid { x y type visited id allowedDirections } } }
+mutation { reset(sessionID: "${sessionId}"${ownerArg}) { playerPos { x y } battery score victory gameOver fogRadius nearbyGrid { x y type visited id allowedDirections } } }
 query { history(sessionID: "${sessionId}", page: 1, limit: 20, order: DESC) { totalMoves moves { moveNumber action success battery } } }
-mutation { deleteSession(id: "${sessionId}") { message } }
+mutation { deleteSession(id: "${sessionId}"${ownerArg}) { message } }
 
 Directions: UP DOWN LEFT RIGHT. RIGHT = x+1, DOWN = y+1. Full grid coordinates are grid[y][x].
 One-way roads: a move must be listed (north/south/east/west) in allowedDirections of both the cell you leave and the cell you enter, when those lists are non-empty.
-${gameState?.fogEnabled
-	? `This session uses FOG (radius ${gameState.fogRadius}). nearbyGrid is the (2r+1)x(2r+1) window around the car; every cell carries its map coordinates in x and y, so key what you learn by those (off-map cells read as building, with off-map coordinates). Never select grid without the correct password: the error nulls the whole gameState response. If you already know the grid password, grid(password: ...) reveals the full map; otherwise skip it and explore via nearbyGrid/move/bulkMove — do not try to guess the password.`
-	: `Fog is off: grid needs no password (the password argument is ignored). nearbyGrid is the 3x3 window around the car; every cell carries its map coordinates in x and y.`}`);
+${
+	gameState?.fogEnabled
+		? `This session uses FOG (radius ${gameState.fogRadius}). nearbyGrid is the (2r+1)x(2r+1) window around the car; every cell carries its map coordinates in x and y, so key what you learn by those (off-map cells read as building, with off-map coordinates). Never select grid without the correct password: the error nulls the whole gameState response. If you already know the grid password, grid(password: ...) reveals the full map; otherwise skip it and explore via nearbyGrid/move/bulkMove — do not try to guess the password.`
+		: `Fog is off: grid needs no password (the password argument is ignored). nearbyGrid is the 3x3 window around the car; every cell carries its map coordinates in x and y.`
+}`);
 
 	// gameState.mapName is the map's display name; the session carries the map id.
 	const sessionMapId = $derived<string>($sessionQuery.data?.session?.mapName ?? '');
@@ -366,7 +390,8 @@ ${gameState?.fogEnabled
 	$effect(() => {
 		if (!isOver) resultDismissed = false;
 	});
-	const showResult = $derived(isOver && !resultDismissed);
+	// Spectators never get the result modal: its actions all require the owner token.
+	const showResult = $derived(canControl && isOver && !resultDismissed);
 	let startingNext = $state(false);
 	let nextError = $state<string | null>(null);
 
@@ -398,12 +423,40 @@ ${gameState?.fogEnabled
 	];
 
 	type StatusTone = 'neutral' | 'active' | 'won' | 'lost';
-	const statusLine = $derived.by<{ label: string; reason: string; tone: StatusTone }>(() => {
-		if (!gameState) return { label: initialError ? 'Unavailable' : 'Loading…', reason: '', tone: 'neutral' };
-		if (gameState.victory) return { label: 'Won', reason: `all ${gameState.totalParks} parks in ${gameState.totalMoves} moves`, tone: 'won' };
-		if (gameState.gameOver) return { label: 'Lost', reason: outOfBattery ? 'out of battery' : 'crashed', tone: 'lost' };
-		if (gameState.totalMoves === 0) return { label: 'Ready', reason: 'press an arrow key to start', tone: 'neutral' };
-		return { label: 'Playing', reason: lowBattery ? 'battery low, find a charger' : '', tone: 'active' };
+	const statusLine = $derived.by<{
+		label: string;
+		reason: string;
+		tone: StatusTone;
+	}>(() => {
+		if (!gameState)
+			return {
+				label: initialError ? 'Unavailable' : 'Loading…',
+				reason: '',
+				tone: 'neutral'
+			};
+		if (gameState.victory)
+			return {
+				label: 'Won',
+				reason: `all ${gameState.totalParks} parks in ${gameState.totalMoves} moves`,
+				tone: 'won'
+			};
+		if (gameState.gameOver)
+			return {
+				label: 'Lost',
+				reason: outOfBattery ? 'out of battery' : 'crashed',
+				tone: 'lost'
+			};
+		if (gameState.totalMoves === 0)
+			return {
+				label: 'Ready',
+				reason: 'press an arrow key to start',
+				tone: 'neutral'
+			};
+		return {
+			label: 'Playing',
+			reason: lowBattery ? 'battery low, find a charger' : '',
+			tone: 'active'
+		};
 	});
 
 	async function fetchFullGrid(password: string): Promise<Cell[][]> {
@@ -543,14 +596,20 @@ ${gameState?.fogEnabled
 	}
 
 	async function sendMove(direction: Direction) {
-		if (isMoving || isResetting || isManualAnimating || gameState?.gameOver || gameState?.victory) return;
+		if (!canControl || isMoving || isResetting || isManualAnimating || gameState?.gameOver || gameState?.victory) return;
 
 		const from = displayPlayerPos ?? gameState?.playerPos ?? null;
 		isMoving = true;
 		moveError = null;
 
 		try {
-			const result = await client.mutation(gql(MOVE_MUTATION), { sessionID: sessionId, direction }).toPromise();
+			const result = await client
+				.mutation(gql(MOVE_MUTATION), {
+					sessionID: sessionId,
+					direction,
+					ownerToken
+				})
+				.toPromise();
 			if (result.error) throw result.error;
 
 			const move = result.data?.move;
@@ -579,7 +638,7 @@ ${gameState?.fogEnabled
 	}
 
 	async function resetSession() {
-		if (isMoving || isResetting) return;
+		if (!canControl || isMoving || isResetting) return;
 		// Mid-run resets lose progress: require a second press. A finished game resets immediately.
 		if (!isOver && !resetArmed) {
 			resetArmed = true;
@@ -594,7 +653,7 @@ ${gameState?.fogEnabled
 		moveError = null;
 
 		try {
-			const result = await client.mutation(gql(RESET_MUTATION), { sessionID: sessionId }).toPromise();
+			const result = await client.mutation(gql(RESET_MUTATION), { sessionID: sessionId, ownerToken }).toPromise();
 			if (result.error) throw result.error;
 
 			const resetState = result.data?.reset;
@@ -633,6 +692,7 @@ ${gameState?.fogEnabled
 				return;
 			}
 			if (showShortcuts) return;
+			if (!canControl) return;
 
 			if (event.key.toLowerCase() === 'r' && !event.metaKey && !event.ctrlKey) {
 				event.preventDefault();
@@ -661,32 +721,46 @@ ${gameState?.fogEnabled
 
 	function cellColorClass(cell: Cell): string {
 		switch (cell.type) {
-			case 'home': return 'bg-red-500 border-red-200';
-			case 'park': return cell.visited ? 'bg-emerald-800 border-emerald-700' : 'bg-emerald-500 border-emerald-200';
-			case 'supercharger': return 'bg-yellow-400 border-yellow-200';
-			case 'water': return 'bg-blue-400 border-blue-200';
-			case 'building': return 'bg-slate-700 border-slate-600';
-			default: return 'bg-white border-gray-100';
+			case 'home':
+				return 'bg-red-500 border-red-200';
+			case 'park':
+				return cell.visited ? 'bg-emerald-800 border-emerald-700' : 'bg-emerald-500 border-emerald-200';
+			case 'supercharger':
+				return 'bg-yellow-400 border-yellow-200';
+			case 'water':
+				return 'bg-blue-400 border-blue-200';
+			case 'building':
+				return 'bg-slate-700 border-slate-600';
+			default:
+				return 'bg-white border-gray-100';
 		}
 	}
 
 	// Glyphs keep tile types readable without relying on colour alone.
 	function tileGlyph(cell: Cell): string {
 		switch (cell.type) {
-			case 'home': return '⌂';
-			case 'park': return cell.visited ? '✓' : '🌳';
-			case 'supercharger': return '⚡';
-			case 'water': return '≈';
-			default: return '';
+			case 'home':
+				return '⌂';
+			case 'park':
+				return cell.visited ? '✓' : '🌳';
+			case 'supercharger':
+				return '⚡';
+			case 'water':
+				return '≈';
+			default:
+				return '';
 		}
 	}
 
 	function tileGlyphClass(cell: Cell): string {
 		switch (cell.type) {
 			case 'home':
-			case 'water': return 'text-white font-bold';
-			case 'park': return cell.visited ? 'text-white font-bold' : '';
-			default: return '';
+			case 'water':
+				return 'text-white font-bold';
+			case 'park':
+				return cell.visited ? 'text-white font-bold' : '';
+			default:
+				return '';
 		}
 	}
 
@@ -846,38 +920,44 @@ ${gameState?.fogEnabled
 </script>
 
 <svelte:head>
-	<title>{mapName || 'Session'} · {sessionDisplayName ?? 'Unnamed session'} — Tesla Road Trip</title>
+	<title>{mapName || 'Session'} · {sessionDisplayName ?? 'Unnamed session'} · Tesla Road Trip · drbrain</title>
 </svelte:head>
 
 <div class="max-w-[1900px] mx-auto px-3 sm:px-4 py-4 lg:py-6">
-	<!-- header: map name · player name · live badge -->
-	<header class="game-run-title db-panel mb-4">
-		<div class="min-w-0">
-			<div class="flex flex-wrap items-center gap-2">
-				<h1 class="text-2xl lg:text-3xl">{mapName || 'Loading…'}</h1>
-				{#if gameState?.fogEnabled}
-					<span class="inline-flex items-center rounded-full bg-blue-100 text-blue-800 px-2 py-0.5 text-xs">🌫 Fog r{gameState.fogRadius}{fullMapRevealed ? ' · revealed' : ''}</span>
-				{/if}
-			</div>
-			<p class="mt-1 text-sm text-gray-600">
-				{sessionDisplayName ?? 'Unnamed session'}
-				<span class="text-gray-400">·</span>
-				<button
-					onclick={() => navigator.clipboard.writeText(sessionId)}
-					class="font-mono text-xs text-gray-500 hover:text-blue-700 transition-colors"
-					title="Copy session ID"
-				>{sessionId}</button>
-			</p>
+
+	<div
+		class={`grid grid-cols-1 gap-4 xl:gap-6 items-start ${isLargeMap ? '' : 'lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_26rem] lg:grid-rows-[auto_1fr]'}`}
+	>
+	<!-- header: map name · player name · live badge, compacted into the side column -->
+	<header class={`db-panel px-3 py-2 sm:px-4 ${isLargeMap ? '' : 'lg:col-start-2 lg:row-start-1'}`}>
+		<div class="flex flex-wrap items-center justify-between gap-2">
+			<h1 class="min-w-0 truncate text-lg font-semibold tracking-tight" title={mapName}>
+				{mapName || 'Loading…'}
+			</h1>
+			<ConnectionBadge state={connection} tone="tesla" />
 		</div>
-		<ConnectionBadge state={connection} tone="tesla" />
+		<p class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--db-muted)]">
+			<span class="truncate">{sessionDisplayName ?? 'Unnamed session'}</span>
+			<span aria-hidden="true">·</span>
+			<button
+				onclick={() => navigator.clipboard.writeText(sessionId)}
+				class="font-mono hover:text-[var(--db-accent)] transition-colors"
+				title="Copy session ID">{sessionId}</button
+			>
+			{#if gameState?.fogEnabled}
+				<span class="inline-flex items-center rounded-full bg-[var(--db-accent-wash)] px-2 py-0.5 text-[var(--db-accent)]"
+					>🌫 Fog r{gameState.fogRadius}{fullMapRevealed ? ' · revealed' : ''}</span
+				>
+			{/if}
+		</p>
 	</header>
 
-	<div class={`grid grid-cols-1 gap-4 xl:gap-6 items-start ${isLargeMap ? '' : 'lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_26rem]'}`}>
 		<!-- left: board -->
-		<section class="min-w-0 bg-white rounded-2xl border border-[#e8e8e8] shadow-sm">
+		<section class={`min-w-0 bg-[var(--db-surface)] rounded-[var(--db-radius)] border border-[var(--db-line)] shadow-sm ${isLargeMap ? '' : 'lg:col-start-1 lg:row-start-1 lg:row-span-2'}`}>
 			{#if gameState}
 				<div class="sr-only" aria-live="polite">
-					Battery {gameState.battery} of {gameState.maxBattery}. Parks {gameState.score} of {gameState.totalParks}.
+					Battery {gameState.battery} of {gameState.maxBattery}. Parks {gameState.score}
+					of {gameState.totalParks}.
 					{#if gameState.victory}You won.{:else if gameState.gameOver}Game over. {endDetail}{/if}
 					{moveError ?? ''}
 				</div>
@@ -885,229 +965,332 @@ ${gameState?.fogEnabled
 
 			<div class="p-3 sm:p-4 flex items-start board-pane">
 				{#if boardSize > 0}
-					<table class="game-board border-collapse" role="grid" aria-label="Game board" style={`--grid-size: ${boardSize}; --board-width: ${isLargeMap ? '92vw' : 'calc(100vw - 30rem)'}`}>
+					<table
+						class="game-board border-collapse"
+						role="grid"
+						aria-label="Game board"
+						style={`--grid-size: ${boardSize}; --board-width: ${isLargeMap ? '92vw' : 'calc(100vw - 30rem)'}`}
+					>
 						<tbody>
-						{#each boardIndices as y}
-							<tr>
-								{#each boardIndices as x}
-									{@const cell = getRenderedCell(x, y)}
-									{@const isPlayer = isPlayerCell(x, y)}
-									{@const isTrail = isTrailCell(x, y)}
-									{@const isCrash = crashCell?.x === x && crashCell?.y === y}
-									{@const isBlocked = blockedCell?.x === x && blockedCell?.y === y}
-									<td class="game-cell text-center border transition-colors
+							{#each boardIndices as y}
+								<tr>
+									{#each boardIndices as x}
+										{@const cell = getRenderedCell(x, y)}
+										{@const isPlayer = isPlayerCell(x, y)}
+										{@const isTrail = isTrailCell(x, y)}
+										{@const isCrash = crashCell?.x === x && crashCell?.y === y}
+										{@const isBlocked = blockedCell?.x === x && blockedCell?.y === y}
+										<td
+											class="game-cell text-center border transition-colors
 										{cell ? cellColorClass(cell) : 'bg-slate-300 border-slate-400'}
 										{isTrail && !isPlayer ? 'ring-2 ring-inset ring-sky-300' : ''}
 										{cell?.visited && !isPlayer && cell.type !== 'park' ? 'opacity-60' : ''}"
-										class:crash-cell={isCrash}
-										class:blocked-flash={isBlocked}
-										role="gridcell"
-										aria-label={cellLabel(cell, isPlayer)}>
-										{#if isPlayer}
-											{gameState?.gameOver && !gameState.victory && !crashCell ? '💥' : '🚗'}
-										{:else if isCrash}
-											💥
-										{:else if isTrail}
-											<span class="text-sky-500 leading-none">•</span>
-										{:else if cell && tileGlyph(cell)}
-											<span class="leading-none {tileGlyphClass(cell)}">{tileGlyph(cell)}</span>
-										{:else if cell && hasDirections(cell)}
-											<span class={`leading-none ${cellTextClass(cell)}`}>{directionGlyph(cell.allowedDirections)}</span>
-										{/if}
-									</td>
-								{/each}
-							</tr>
-						{/each}
+											class:crash-cell={isCrash}
+											class:blocked-flash={isBlocked}
+											role="gridcell"
+											aria-label={cellLabel(cell, isPlayer)}
+										>
+											{#if isPlayer}
+												{gameState?.gameOver && !gameState.victory && !crashCell ? '💥' : '🚗'}
+											{:else if isCrash}
+												💥
+											{:else if isTrail}
+												<span class="text-sky-500 leading-none">•</span>
+											{:else if cell && tileGlyph(cell)}
+												<span class="leading-none {tileGlyphClass(cell)}">{tileGlyph(cell)}</span>
+											{:else if cell && hasDirections(cell)}
+												<span class={`leading-none ${cellTextClass(cell)}`}>{directionGlyph(cell.allowedDirections)}</span>
+											{/if}
+										</td>
+									{/each}
+								</tr>
+							{/each}
 						</tbody>
 					</table>
 				{:else if initialLoading}
-					<div class="flex items-center justify-center h-64 text-gray-500">
+					<div class="flex items-center justify-center h-64 text-[var(--db-muted)]">
 						<div class="text-center">
 							<span class="text-4xl block mb-3">🚗</span>
-							<p class="text-sm">Loading <code class="font-mono">{sessionId}</code>…</p>
+							<p class="text-sm">
+								Loading <code class="font-mono">{sessionId}</code>…
+							</p>
 						</div>
 					</div>
 				{:else if initialError}
-					<div class="flex flex-col items-center justify-center h-64 gap-3 text-red-700">
+					<div class="flex flex-col items-center justify-center h-64 gap-3 text-[var(--db-danger)]">
 						<p class="text-sm">Session not found: {initialError}</p>
-						<a href="/tesla" class="bg-[#393c41] text-white text-sm px-5 py-2.5 rounded-full hover:bg-black transition-colors">Pick a map</a>
+						<Button href="/tesla" variant="primary">Pick a map</Button>
 					</div>
 				{:else}
-					<div class="flex items-center justify-center h-64 text-gray-500">
+					<div class="flex items-center justify-center h-64 text-[var(--db-muted)]">
 						<div class="text-center">
 							<span class="text-4xl block mb-3">🚗</span>
-							<p class="text-sm">Waiting for moves on <code class="font-mono">{sessionId}</code>…</p>
+							<p class="text-sm">
+								Waiting for moves on <code class="font-mono">{sessionId}</code>…
+							</p>
 							<p class="text-xs mt-2">Point an AI at this session to see it play</p>
 						</div>
 					</div>
 				{/if}
 			</div>
 
-			<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-gray-600 px-4 pb-4">
+			<div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-[var(--db-muted)] px-4 pb-4">
 				<div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-					<span class="flex items-center gap-1"><span class="inline-flex items-center justify-center w-4 h-4 rounded-sm bg-red-500 text-white font-bold leading-none">⌂</span> Home</span>
-					<span class="flex items-center gap-1"><span class="inline-flex items-center justify-center w-4 h-4 rounded-sm bg-emerald-500 text-[10px] leading-none">🌳</span> Park</span>
-					<span class="flex items-center gap-1"><span class="inline-flex items-center justify-center w-4 h-4 rounded-sm bg-yellow-400 text-[10px] leading-none">⚡</span> Charger</span>
-					<span class="flex items-center gap-1"><span class="inline-flex items-center justify-center w-4 h-4 rounded-sm bg-blue-400 text-white font-bold leading-none">≈</span> Water</span>
+					<span class="flex items-center gap-1"
+						><span class="inline-flex items-center justify-center w-4 h-4 rounded-sm bg-red-500 text-white font-bold leading-none">⌂</span> Home</span
+					>
+					<span class="flex items-center gap-1"
+						><span class="inline-flex items-center justify-center w-4 h-4 rounded-sm bg-emerald-500 text-[10px] leading-none">🌳</span> Park</span
+					>
+					<span class="flex items-center gap-1"
+						><span class="inline-flex items-center justify-center w-4 h-4 rounded-sm bg-yellow-400 text-[10px] leading-none">⚡</span> Charger</span
+					>
+					<span class="flex items-center gap-1"
+						><span class="inline-flex items-center justify-center w-4 h-4 rounded-sm bg-blue-400 text-white font-bold leading-none">≈</span> Water</span
+					>
 					<span class="flex items-center gap-1"><span class="inline-block w-4 h-4 rounded-sm bg-slate-700"></span> Blocked</span>
 					<span class="flex items-center gap-1"><span class="text-sky-500">•</span> Trail</span>
 				</div>
-				<a href="/tesla/lobby" class="hover:text-gray-900 underline-offset-2 hover:underline transition-colors">← Back to sessions</a>
+				<a href="/tesla/lobby" class="hover:text-[var(--db-ink)] underline-offset-2 hover:underline transition-colors">← Back to sessions</a
+				>
 			</div>
 		</section>
 
 		<!-- right: status · stats · controls · help · AI -->
-		<aside class={`min-w-0 space-y-3 ${isLargeMap ? '' : 'lg:sticky lg:top-4'}`}>
-			<!-- 1. status line -->
-			<div class="rounded-2xl bg-white border border-[#e8e8e8] shadow-sm px-4 py-3 flex items-center gap-2 text-sm" data-testid="status-line">
-				<span class="h-2.5 w-2.5 shrink-0 rounded-full {statusLine.tone === 'won' ? 'bg-green-600' : statusLine.tone === 'lost' ? 'bg-red-600' : statusLine.tone === 'active' ? 'bg-[#3e6ae1]' : 'bg-gray-400'}" aria-hidden="true"></span>
-				<span class="font-medium {statusLine.tone === 'won' ? 'text-green-800' : statusLine.tone === 'lost' ? 'text-red-700' : 'text-[#393c41]'}">{statusLine.label}</span>
+		<aside class={`min-w-0 space-y-3 ${isLargeMap ? '' : 'lg:col-start-2 lg:row-start-2 lg:sticky lg:top-4'}`}>
+			<!-- 1. status line: only once the run ends (won/lost) or while loading fails -->
+			{#if statusLine.tone !== 'active'}
+			<div
+				class="rounded-[var(--db-radius)] bg-[var(--db-surface)] border border-[var(--db-line)] shadow-sm px-4 py-3 flex items-center gap-2 text-sm"
+				data-testid="status-line"
+			>
+				<span
+					class="h-2.5 w-2.5 shrink-0 rounded-full {statusLine.tone === 'won'
+						? 'bg-[var(--db-success)]'
+						: statusLine.tone === 'lost'
+							? 'bg-[var(--db-danger)]'
+							: 'bg-[var(--db-muted)]'}"
+					aria-hidden="true"
+				></span>
+				<span
+					class="font-medium {statusLine.tone === 'won'
+						? 'text-[var(--db-success)]'
+						: statusLine.tone === 'lost'
+							? 'text-[var(--db-danger)]'
+							: 'text-[var(--db-ink)]'}">{statusLine.label}</span
+				>
 				{#if gameState?.gameOver && !gameState.victory}
-					<span class="text-gray-400">·</span>
-					<span class="text-gray-600 min-w-0 truncate" title={endDetail}>{endDetail}</span>
+					<span class="text-[var(--db-muted)]">·</span>
+					<span class="text-[var(--db-muted)] min-w-0 truncate" title={endDetail}>{endDetail}</span>
 				{:else if statusLine.reason}
-					<span class="text-gray-400">·</span>
-					<span class="text-gray-600 min-w-0 truncate">{statusLine.reason}</span>
+					<span class="text-[var(--db-muted)]">·</span>
+					<span class="text-[var(--db-muted)] min-w-0 truncate">{statusLine.reason}</span>
 				{/if}
 				{#if isOver && resultDismissed}
-					<button type="button" onclick={() => (resultDismissed = false)} class="ml-auto shrink-0 text-xs text-gray-600 underline hover:text-gray-900">Show result</button>
+					<button
+						type="button"
+						onclick={() => (resultDismissed = false)}
+						class="ml-auto shrink-0 text-xs text-[var(--db-muted)] underline hover:text-[var(--db-ink)]">Show result</button
+					>
 				{/if}
 			</div>
+			{/if}
 
 			{#if gameState}
 				<!-- 2. stats row -->
 				<dl class="grid grid-cols-4 gap-2 text-center" data-testid="stats">
-					<div class="rounded-xl bg-white border border-[#e8e8e8] px-2 py-2">
-						<dt class="text-[11px] text-gray-500">Battery</dt>
-						<dd class="text-base font-medium tabular-nums {lowBattery || outOfBattery ? 'text-red-700' : 'text-gray-800'}">{gameState.battery} / {gameState.maxBattery}</dd>
-						<div class="mt-1 h-1.5 bg-gray-100 rounded-full overflow-hidden" role="progressbar" aria-label="Battery" aria-valuemin={0} aria-valuemax={gameState.maxBattery} aria-valuenow={gameState.battery}>
-							<div class="h-full rounded-full transition-all duration-300 {batteryPct > 50 ? 'bg-green-500' : batteryPct > 25 ? 'bg-orange-500' : 'bg-red-500'} {lowBattery ? 'low-battery' : ''}" style="width: {batteryPct}%"></div>
+					<div class="rounded-[var(--db-radius)] bg-[var(--db-surface)] border border-[var(--db-line)] px-2 py-2">
+						<dt class="text-[11px] text-[var(--db-muted)]">Battery</dt>
+						<dd
+							class="text-base font-medium tabular-nums {lowBattery || outOfBattery ? 'text-[var(--db-danger)]' : 'text-[var(--db-ink)]'}"
+						>
+							{gameState.battery} / {gameState.maxBattery}
+						</dd>
+						<div
+							class="mt-1 h-1.5 bg-[var(--db-tint)] rounded-full overflow-hidden"
+							role="progressbar"
+							aria-label="Battery"
+							aria-valuemin={0}
+							aria-valuemax={gameState.maxBattery}
+							aria-valuenow={gameState.battery}
+						>
+							<div
+								class="h-full rounded-full transition-all duration-300 {batteryPct > 50
+									? 'bg-[var(--db-success)]'
+									: batteryPct > 25
+										? 'bg-orange-500'
+										: 'bg-[var(--db-danger)]'} {lowBattery ? 'low-battery' : ''}"
+								style="width: {batteryPct}%"
+							></div>
 						</div>
 					</div>
-					<div class="rounded-xl bg-white border border-[#e8e8e8] px-2 py-2">
-						<dt class="text-[11px] text-gray-500">Parks</dt>
-						<dd class="text-base font-medium tabular-nums text-gray-800">{gameState.score} / {gameState.totalParks}</dd>
+					<div class="rounded-[var(--db-radius)] bg-[var(--db-surface)] border border-[var(--db-line)] px-2 py-2">
+						<dt class="text-[11px] text-[var(--db-muted)]">Parks</dt>
+						<dd class="text-base font-medium tabular-nums text-[var(--db-ink)]">
+							{gameState.score} / {gameState.totalParks}
+						</dd>
 					</div>
-					<div class="rounded-xl bg-white border border-[#e8e8e8] px-2 py-2">
-						<dt class="text-[11px] text-gray-500">Moves</dt>
-						<dd class="text-base font-medium tabular-nums text-gray-800">{gameState.totalMoves}</dd>
+					<div class="rounded-[var(--db-radius)] bg-[var(--db-surface)] border border-[var(--db-line)] px-2 py-2">
+						<dt class="text-[11px] text-[var(--db-muted)]">Moves</dt>
+						<dd class="text-base font-medium tabular-nums text-[var(--db-ink)]">
+							{gameState.totalMoves}
+						</dd>
 					</div>
-					<div class="rounded-xl bg-white border border-[#e8e8e8] px-2 py-2">
-						<dt class="text-[11px] text-gray-500">Resets</dt>
-						<dd class="text-base font-medium tabular-nums text-gray-800">{gameState.resetCount}</dd>
+					<div class="rounded-[var(--db-radius)] bg-[var(--db-surface)] border border-[var(--db-line)] px-2 py-2">
+						<dt class="text-[11px] text-[var(--db-muted)]">Resets</dt>
+						<dd class="text-base font-medium tabular-nums text-[var(--db-ink)]">
+							{gameState.resetCount}
+						</dd>
 					</div>
 				</dl>
 
 				<!-- 3. controls -->
-				<div class="rounded-2xl bg-white border border-[#e8e8e8] shadow-sm p-4">
-					<h2 class="text-xs font-semibold uppercase tracking-widest text-gray-600">Controls</h2>
-					<div class="mt-3 flex items-center gap-5">
-						<div class="grid grid-cols-3 gap-1 shrink-0" role="group" aria-label="Drive controls">
-							{#each [['', ''], ['UP', '↑'], ['', ''], ['LEFT', '←'], ['DOWN', '↓'], ['RIGHT', '→']] as [dir, glyph]}
-								{#if dir}
-									{@const danger = crashDirs[dir as Direction]}
-									<button
-										type="button"
-										aria-label={danger ? `Drive ${dir.toLowerCase()} (warning: ${crashWarning(danger)})` : `Drive ${dir.toLowerCase()}`}
-										title={danger ? `⚠ ${crashWarning(danger)}` : `Drive ${dir.toLowerCase()}`}
-										onclick={() => sendMove(dir as Direction)}
-										disabled={isOver || isMoving || isResetting || isManualAnimating}
-										class="dpad-btn"
-										class:dpad-danger={!!danger}
-										data-crash={danger ?? undefined}
-									>{glyph}{#if danger}<span class="dpad-warn" aria-hidden="true">⚠</span>{/if}</button>
+				{#if !canControl}
+					<div
+						class="rounded-[var(--db-radius)] bg-[var(--db-surface)] border border-[var(--db-line)] shadow-sm p-4"
+						data-testid="spectator-notice"
+					>
+						<h2 class="text-xs font-semibold uppercase tracking-widest text-[var(--db-muted)]">Spectating</h2>
+						<p class="mt-2 text-xs text-[var(--db-muted)]">
+							Only the session's creator can drive it. Watch the car live here, or start your own session.
+						</p>
+					</div>
+				{:else}
+					<div class="rounded-[var(--db-radius)] bg-[var(--db-surface)] border border-[var(--db-line)] shadow-sm p-4">
+						<h2 class="text-xs font-semibold uppercase tracking-widest text-[var(--db-muted)]">Controls</h2>
+						<div class="mt-3 flex items-center gap-5">
+							<div class="grid grid-cols-3 gap-1 shrink-0" role="group" aria-label="Drive controls">
+								{#each [['', ''], ['UP', '↑'], ['', ''], ['LEFT', '←'], ['DOWN', '↓'], ['RIGHT', '→']] as [dir, glyph]}
+									{#if dir}
+										{@const danger = crashDirs[dir as Direction]}
+										<button
+											type="button"
+											aria-label={danger ? `Drive ${dir.toLowerCase()} (warning: ${crashWarning(danger)})` : `Drive ${dir.toLowerCase()}`}
+											title={danger ? `⚠ ${crashWarning(danger)}` : `Drive ${dir.toLowerCase()}`}
+											onclick={() => sendMove(dir as Direction)}
+											disabled={isOver || isMoving || isResetting || isManualAnimating}
+											class="dpad-btn"
+											class:dpad-danger={!!danger}
+											data-crash={danger ?? undefined}
+											>{glyph}{#if danger}<span class="dpad-warn" aria-hidden="true">⚠</span>{/if}</button
+										>
+									{:else}
+										<span></span>
+									{/if}
+								{/each}
+							</div>
+							<div class="min-w-0 text-xs text-[var(--db-muted)] space-y-2">
+								{#if Object.keys(crashDirs).length > 0}
+									<p class="text-[var(--db-danger)]">
+										⚠ Red arrow: {Object.entries(crashDirs)
+											.map(([d, k]) => `${d.toLowerCase()} ${crashWarning(k)}`)
+											.join('; ')}.
+									</p>
 								{:else}
-									<span></span>
+									<p>
+										No crash ahead in any direction{gameState.fogEnabled && !isUsingFullGrid ? ' that the car can see' : ''}.
+									</p>
 								{/if}
-							{/each}
+								{#if moveError}
+									<p class="text-[var(--db-danger)]">⚠ {moveError}</p>
+								{/if}
+							</div>
 						</div>
-						<div class="min-w-0 text-xs text-gray-600 space-y-2">
-							{#if Object.keys(crashDirs).length > 0}
-								<p class="text-red-700">⚠ Red arrow: {Object.entries(crashDirs).map(([d, k]) => `${d.toLowerCase()} ${crashWarning(k)}`).join('; ')}.</p>
-							{:else}
-								<p>No crash ahead in any direction{gameState.fogEnabled && !isUsingFullGrid ? ' that the car can see' : ''}.</p>
-							{/if}
-							{#if moveError}
-								<p class="text-amber-800">⚠ {moveError}</p>
-							{/if}
+						<div class="mt-4">
+							<button
+								type="button"
+								onclick={resetSession}
+								disabled={isMoving || isResetting}
+								class="text-sm px-4 py-1.5 rounded-lg border transition-colors disabled:opacity-40 disabled:cursor-not-allowed
+								{resetArmed
+									? 'bg-[var(--db-danger)] border-[var(--db-danger)] text-white hover:opacity-90'
+									: 'border-[var(--db-danger)] text-[var(--db-danger)] hover:bg-[var(--db-accent-wash)]'}"
+							>
+								{isResetting ? 'Resetting…' : resetArmed ? 'Click again to confirm' : 'Reset session'}
+								{#if !resetArmed && !isResetting}<kbd class="kbd-inline-light" aria-hidden="true">R</kbd>{/if}
+							</button>
 						</div>
 					</div>
-					<div class="mt-4">
-						<button
-							type="button"
-							onclick={resetSession}
-							disabled={isMoving || isResetting}
-							class="text-sm px-4 py-1.5 rounded-full border transition-colors disabled:opacity-40 disabled:cursor-not-allowed
-								{resetArmed ? 'bg-red-700 border-red-700 text-white hover:bg-red-800' : 'border-red-300 text-red-700 hover:bg-red-50'}"
-						>
-							{isResetting ? 'Resetting…' : resetArmed ? 'Click again to confirm' : 'Reset session'}
-							{#if !resetArmed && !isResetting}<kbd class="kbd-inline-light" aria-hidden="true">R</kbd>{/if}
-						</button>
-					</div>
-				</div>
+				{/if}
 
-				<!-- 4. help -->
-				<div class="rounded-2xl bg-white border border-[#e8e8e8] shadow-sm p-4">
-					<h2 class="text-xs font-semibold uppercase tracking-widest text-gray-600">Help</h2>
-					<ul class="mt-2 space-y-1.5 text-xs text-gray-600">
-						<li><kbd class="kbd">↑</kbd><kbd class="kbd">↓</kbd><kbd class="kbd">←</kbd><kbd class="kbd">→</kbd> drive one tile (1 battery)</li>
+				<!-- 4. help (players only) -->
+				{#if canControl}
+				<div class="rounded-[var(--db-radius)] bg-[var(--db-surface)] border border-[var(--db-line)] shadow-sm p-4">
+					<h2 class="text-xs font-semibold uppercase tracking-widest text-[var(--db-muted)]">Help</h2>
+					<ul class="mt-2 space-y-1.5 text-xs text-[var(--db-muted)]">
+						<li>
+							<kbd class="kbd">↑</kbd><kbd class="kbd">↓</kbd><kbd class="kbd">←</kbd><kbd class="kbd">→</kbd> drive one tile (1 battery)
+						</li>
 						<li><kbd class="kbd">R</kbd> reset — twice mid-run</li>
 						<li><kbd class="kbd">?</kbd> for shortcuts</li>
 						<li>Visit every park; ⌂ and ⚡ refill the battery</li>
 						<li>Water, buildings and the map edge end the run</li>
 					</ul>
-					<a href="/tesla/learn" class="mt-3 inline-block text-xs font-medium text-[#393c41] hover:underline">All rules →</a>
+					<a href="/tesla/learn" class="mt-3 inline-block text-xs font-medium text-[var(--db-ink)] hover:underline">All rules →</a>
 				</div>
+				{/if}
 			{/if}
 
-			<!-- 6. play with an AI -->
-			<AiPromptCard prompt={llmPrompt} blurb={`Copy the prompt into an AI chat to let it drive session ${sessionId}.`} tone="tesla" />
+			<!-- 6. play with an AI (players only) -->
+			{#if canControl}
+				<AiPromptCard prompt={llmPrompt} blurb={`Copy the prompt into an AI chat to let it drive session ${sessionId}.`} tone="tesla" />
+			{/if}
 
-			{#if gameState?.fogEnabled}
-				<div class="rounded-2xl bg-white border border-[#e8e8e8] shadow-sm p-4">
-					<h2 class="text-xs font-semibold uppercase tracking-widest text-gray-600">Fog mode</h2>
+			{#if canControl && gameState?.fogEnabled}
+				<div class="rounded-[var(--db-radius)] bg-[var(--db-surface)] border border-[var(--db-line)] shadow-sm p-4">
+					<h2 class="text-xs font-semibold uppercase tracking-widest text-[var(--db-muted)]">Fog mode</h2>
 					{#if fullMapRevealed}
-						<p class="text-xs text-gray-600 mt-1">You won — the whole map is revealed.</p>
+						<p class="text-xs text-[var(--db-muted)] mt-1">You won — the whole map is revealed.</p>
 					{:else}
-					<p class="text-xs text-gray-600 mt-1">This session hides the map beyond {gameState.fogRadius} cell{gameState.fogRadius === 1 ? '' : 's'} of the car. Enter the password chosen at creation to reveal the full map.</p>
-					{#if generatedFogPassword}
-						<p class="text-xs text-gray-700 mt-2">
-							Auto-generated password:
-							<button type="button" onclick={() => navigator.clipboard.writeText(generatedFogPassword)} title="Copy password" class="font-mono font-semibold underline decoration-dotted hover:text-blue-700">{generatedFogPassword}</button>
+						<p class="text-xs text-[var(--db-muted)] mt-1">
+							This session hides the map beyond {gameState.fogRadius} cell{gameState.fogRadius === 1 ? '' : 's'} of the car. Enter the password
+							chosen at creation to reveal the full map.
 						</p>
-					{/if}
-					<div class="mt-3 flex flex-wrap items-center gap-2">
-						<input
-							type="text"
-							bind:value={gridPasswordInput}
-							placeholder="Grid password"
-							aria-label="Grid password"
-							class="min-w-[10rem] flex-1 border border-gray-300 rounded-lg px-3 py-1.5 text-xs bg-white focus-visible:outline-2 focus-visible:outline-blue-600"
-						/>
-						<button
-							type="button"
-							onclick={unlockFullGrid}
-							disabled={loadingFullGrid || !gridPasswordInput.trim()}
-							class="text-xs px-3 py-1.5 rounded-full border border-blue-300 text-blue-700 hover:bg-blue-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-						>
-							{loadingFullGrid ? 'Unlocking…' : 'Unlock full grid'}
-						</button>
-						{#if isUsingFullGrid}
+						{#if generatedFogPassword}
+							<p class="text-xs text-[var(--db-ink)] mt-2">
+								Auto-generated password:
+								<button
+									type="button"
+									onclick={() => navigator.clipboard.writeText(generatedFogPassword)}
+									title="Copy password"
+									class="font-mono font-semibold underline decoration-dotted hover:text-[var(--db-accent)]">{generatedFogPassword}</button
+								>
+							</p>
+						{/if}
+						<div class="mt-3 flex flex-wrap items-center gap-2">
+							<input
+								type="text"
+								bind:value={gridPasswordInput}
+								placeholder="Grid password"
+								aria-label="Grid password"
+								class="min-w-[10rem] flex-1 border border-[var(--db-control)] rounded-lg px-3 py-1.5 text-xs bg-[var(--db-surface)] focus-visible:outline-2 focus-visible:outline-[var(--db-focus)]"
+							/>
 							<button
 								type="button"
-								onclick={clearFullGrid}
-								class="text-xs px-3 py-1.5 rounded-full border border-gray-300 text-gray-700 hover:bg-gray-50 transition-colors"
+								onclick={unlockFullGrid}
+								disabled={loadingFullGrid || !gridPasswordInput.trim()}
+								class="text-xs px-3 py-1.5 rounded-lg border border-[var(--db-accent)] text-[var(--db-accent)] hover:bg-[var(--db-accent-wash)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
 							>
-								Use nearby grid
+								{loadingFullGrid ? 'Unlocking…' : 'Unlock full grid'}
 							</button>
+							{#if isUsingFullGrid}
+								<button
+									type="button"
+									onclick={clearFullGrid}
+									class="text-xs px-3 py-1.5 rounded-lg border border-[var(--db-line)] text-[var(--db-ink)] hover:bg-[var(--db-tint)] transition-colors"
+								>
+									Use nearby grid
+								</button>
+							{/if}
+						</div>
+						{#if appliedGridPassword && isUsingFullGrid}
+							<p class="text-xs text-[var(--db-success)] mt-2">Full grid unlocked for this session.</p>
 						{/if}
-					</div>
-					{#if appliedGridPassword && isUsingFullGrid}
-						<p class="text-xs text-green-800 mt-2">Full grid unlocked for this session.</p>
-					{/if}
-					{#if fullGridError}
-						<p class="text-xs text-red-700 mt-2">{fullGridError}</p>
-					{/if}
+						{#if fullGridError}
+							<p class="text-xs text-[var(--db-danger)] mt-2">
+								{fullGridError}
+							</p>
+						{/if}
 					{/if}
 				</div>
 			{/if}
@@ -1117,16 +1300,22 @@ ${gameState?.fogEnabled
 	<!-- Progress by move: full width under the board and controls, like the
 	     delivery play screen's analytics, so the charts are wide enough to
 	     read a long run instead of squeezed into the sidebar. -->
-	<section id="run-progress" class="mt-4 xl:mt-6 bg-white rounded-2xl border border-[#e8e8e8] shadow-sm p-4 sm:p-6" aria-labelledby="run-progress-title">
+	<section
+		id="run-progress"
+		class="mt-4 xl:mt-6 bg-[var(--db-surface)] rounded-[var(--db-radius)] border border-[var(--db-line)] shadow-sm p-4 sm:p-6"
+		aria-labelledby="run-progress-title"
+	>
 		<div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
 			<div>
-				<h2 id="run-progress-title" class="text-lg font-light text-[#171a20]">Progress by move</h2>
-				<p class="mt-0.5 text-sm text-gray-500">
-					The run's total move count is its timeline: every attempt counts, and a reset restarts the
-					attempt without restarting the numbering.
+				<h2 id="run-progress-title" class="text-lg font-semibold text-[var(--db-ink)]">Progress by move</h2>
+				<p class="mt-0.5 text-sm text-[var(--db-muted)]">
+					The run's total move count is its timeline: every attempt counts, and a reset restarts the attempt without restarting the
+					numbering.
 				</p>
 			</div>
-			<a href="/tesla/analytics?sessions={sessionId}" class="text-sm text-gray-600 hover:text-gray-900 hover:underline">Compare with other runs →</a>
+			<a href="/tesla/analytics?sessions={sessionId}" class="text-sm text-[var(--db-muted)] hover:text-[var(--db-ink)] hover:underline"
+				>Compare with other runs →</a
+			>
 		</div>
 		<ProgressPanel {sessionId} moves={gameState?.totalMoves ?? 0} resets={gameState?.resetCount ?? 0} />
 	</section>
@@ -1169,10 +1358,7 @@ ${gameState?.fogEnabled
 		   instead of a 28px-per-cell board (~2800px) overflowing the page. */
 		--cell-size: clamp(
 			max(0.5rem, min(1.75rem, calc(var(--board-width) / var(--grid-size) * 0.75))),
-			min(
-				calc((var(--board-width) - 2rem) / var(--grid-size)),
-				calc((100vh - 16rem) / var(--grid-size))
-			),
+			min(calc((var(--board-width) - 2rem) / var(--grid-size)), calc((100vh - 16rem) / var(--grid-size))),
 			4.1rem
 		);
 		margin-inline: auto;
@@ -1189,7 +1375,7 @@ ${gameState?.fogEnabled
 	.crash-cell {
 		position: relative;
 		z-index: 1;
-		outline: 3px solid #b91c1c;
+		outline: 3px solid var(--db-danger);
 		outline-offset: -3px;
 		animation: crash-pulse 1s ease-in-out infinite;
 	}
@@ -1197,7 +1383,7 @@ ${gameState?.fogEnabled
 	.blocked-flash {
 		position: relative;
 		z-index: 1;
-		outline: 3px solid #f59e0b;
+		outline: 3px solid var(--db-accent);
 		outline-offset: -3px;
 		animation: shake 0.35s ease-in-out;
 	}
@@ -1207,13 +1393,22 @@ ${gameState?.fogEnabled
 	}
 
 	@keyframes crash-pulse {
-		50% { opacity: 0.55; }
+		50% {
+			opacity: 0.55;
+		}
 	}
 
 	@keyframes shake {
-		0%, 100% { transform: translateX(0); }
-		25% { transform: translateX(-3px); }
-		75% { transform: translateX(3px); }
+		0%,
+		100% {
+			transform: translateX(0);
+		}
+		25% {
+			transform: translateX(-3px);
+		}
+		75% {
+			transform: translateX(3px);
+		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {
@@ -1232,9 +1427,9 @@ ${gameState?.fogEnabled
 		height: 1.35rem;
 		margin: 0 0.08rem;
 		border-radius: 0.35rem;
-		border: 1px solid #d1d5db;
-		background: #f9fafb;
-		color: #374151;
+		border: 1px solid var(--db-control);
+		background: var(--db-page);
+		color: var(--db-ink);
 		font-size: 0.7rem;
 		font-weight: 600;
 		line-height: 1;
@@ -1254,27 +1449,27 @@ ${gameState?.fogEnabled
 	}
 
 	.kbd-inline-light {
-		border: 1px solid #fca5a5;
+		border: 1px solid var(--db-line);
 	}
 
 	.dpad-btn {
 		width: 2.75rem;
 		height: 2.75rem;
 		border-radius: 0.6rem;
-		border: 1px solid #d1d5db;
-		background: #f9fafb;
-		color: #374151;
+		border: 1px solid var(--db-control);
+		background: var(--db-page);
+		color: var(--db-ink);
 		font-size: 1.1rem;
 		line-height: 1;
 		transition: background-color 0.15s;
 	}
 
 	.dpad-btn:hover:not(:disabled) {
-		background: #e5e7eb;
+		background: var(--db-tint);
 	}
 
 	.dpad-btn:focus-visible {
-		outline: 2px solid #2563eb;
+		outline: 2px solid var(--db-focus);
 		outline-offset: 2px;
 	}
 
@@ -1283,13 +1478,13 @@ ${gameState?.fogEnabled
 	}
 
 	.dpad-danger {
-		border-color: #dc2626;
-		background: #fef2f2;
-		color: #b91c1c;
+		border-color: var(--db-danger);
+		background: var(--db-accent-wash);
+		color: var(--db-danger);
 	}
 
 	.dpad-danger:hover:not(:disabled) {
-		background: #fee2e2;
+		background: var(--db-tint);
 	}
 
 	.dpad-warn {

@@ -1,7 +1,10 @@
 <script lang="ts">
-	import { GAME, pageTitle } from '$lib/mazes/brand';
+	import Button from '@drbrain/ui/components/Button.svelte';
+	import Hero from '@drbrain/ui/components/Hero.svelte';
 	import AiPromptCard from '@drbrain/ui/components/AiPromptCard.svelte';
 	import Cookie from '@drbrain/ui/components/Cookie.svelte';
+	import MiniGrid from '$lib/mazes/components/MiniGrid.svelte';
+	import { pageTitle } from '$lib/mazes/brand';
 	import { PORTAL_COLORS } from '$lib/mazes/tower';
 	import { buildGenericPrompt } from '$lib/mazes/prompt';
 	import { SHORTCUTS } from '$lib/mazes/shortcuts';
@@ -9,175 +12,282 @@
 	const origin = typeof window !== 'undefined' ? window.location.origin : '';
 	const genericPrompt = $derived(buildGenericPrompt(origin));
 
-	const toc: [string, string][] = [
-		['#game', 'The game'],
-		['#tiles', 'Tiles'],
-		['#rules', 'Rules'],
-		['#controls', 'Controls'],
-		['#ai', 'How an AI plays'],
-		['#connect', 'Let an AI play'],
-		['#tips', 'Tips']
+	/** The shipped Ladder map: three short floors joined by stairs. */
+	const example = {
+		name: 'Ladder',
+		levels: [
+			['Sooo.', '...o.', '...oU', '.....', '.....'],
+			['.U...', '.o...', '.oooD', '.....', '.....'],
+			['.D...', '.o...', '.ooo.', '...o.', '...F.']
+		]
+	};
+
+	const tiles: { glyph: string; name: string; text: string; swatch: string }[] = [
+		{ glyph: 'o', name: 'Stone', text: 'Walkable floor. Almost everything you can stand on is stone.', swatch: 'background: var(--board-wall); color: var(--board-start-ink)' },
+		{ glyph: '.', name: 'Void', text: 'Empty space. You cannot enter it, and the edge of a level blocks you the same way.', swatch: 'background: var(--board-tile-a)' },
+		{ glyph: 'S', name: 'Start', text: 'Where the miner begins, always on the bottom level. Reset brings you back here.', swatch: 'background: var(--board-start); color: var(--board-start-ink)' },
+		{ glyph: 'F', name: 'Finish', text: 'The cookie, always on the top level. Stepping on it wins the game.', swatch: 'background: #d9a066; color: #4a2c12' },
+		{ glyph: '▲', name: 'Stairs up', text: 'A blue stamp. Stepping on it lifts you to the same spot one level up, where you land on the paired ▼.', swatch: 'background: var(--board-wall); color: var(--board-up)' },
+		{ glyph: '▼', name: 'Stairs down', text: 'A red stamp. Stepping on it drops you to the same spot one level down, where you land on the paired ▲.', swatch: 'background: var(--board-wall); color: var(--board-down)' },
+		{ glyph: '1–9', name: 'Portal', text: 'A coloured ring with a digit. Each digit appears exactly twice in the tower, always on the same level; stepping on one sends you to its twin. Only stairs change level.', swatch: 'background: var(--board-wall-edge); color: #3b82f6' }
 	];
 
-	const tiles: [string, string, string][] = [
-		['o', 'Stone', 'Walkable. Everything that is not void is a stone-like tile you can stand on.'],
-		['.', 'Void', 'Empty space: you cannot enter it, and neither can you leave the level at its edge.'],
-		['S', 'Start', 'Where the miner begins, always on the bottom level (Level 1 on screen, level 0 in the API). Reset brings you back here.'],
-		['F', 'Finish', 'The cookie, always on the top level. Stepping on it wins the game.'],
-		['U', 'Stairs up', 'A blue ▲ stamp. Stepping on it lifts you to the same column and row on the level above, where you land on its paired ▼.'],
-		['D', 'Stairs down', 'A red ▼ stamp. Stepping on it drops you to the same column and row on the level below, where you land on its paired ▲.'],
-		['1–9', 'Portal', 'A coloured ring with its digit. Every digit used appears exactly twice in the tower; stepping on one teleports you to its twin, always on the same level. Only stairs change level.']
+	const firstRun: [string, string][] = [
+		['Pick a tower', 'Open Mazes and start on an easy map. Map cards preview only the first floor — the rest is for you to discover.'],
+		['Step', 'Use the arrow keys or WASD, tap the d-pad, or click a tile next to the miner. One step is one move.'],
+		['Change floors', 'Walk onto a ▲ to climb and a ▼ to drop. Portals hop you across the floor you are on.'],
+		['Reset and retry', 'Press R to go back to the start. Your attempts and best move count are kept.']
+	];
+
+	/** The verified route through Ladder: 17 moves. */
+	const tour: [string, string, string, string][] = [
+		['1', 'Right ×3, down ×2, right ×1', '6', 'The staircase at the far right'],
+		['2', 'Land on stairs down, left ×3, up ×2', '5', 'The staircase at the top left'],
+		['3 (top)', 'Land on stairs down, down ×2, right ×2, down ×2', '6', 'The cookie']
+	];
+
+	const controls: [string[], string][] = [
+		[['←', '↑', '↓', '→'], SHORTCUTS[0][1]],
+		[['W', 'A', 'S', 'D'], SHORTCUTS[1][1]],
+		[['R'], SHORTCUTS[2][1]],
+		[['?'], SHORTCUTS[3][1]],
+		[['Esc'], SHORTCUTS[4][1]],
+		[['Click'], 'Step onto a tile next to the miner.']
+	];
+
+	const strategies: [string, string][] = [
+		['Probe for free', 'A blocked move is not counted, so bumping into a wall to see what is there never costs you.'],
+		['Arrival is safe', 'Landing on paired stairs or a portal exit never triggers it. Step off and back on to use it again.'],
+		['Stairs are two-way', 'Every ▲ has a ▼ at the same spot one level up, so wherever you can climb you can come back down from the spot you landed on.'],
+		['Follow the pipe', 'On a level, a dotted line joins a portal to its twin when both are on it; a “?” badge means the twin is on a level you have not seen yet.'],
+		['Use the tower', 'The tower shows every level, START at the bottom, FINISH on top and a “You are here” marker. Click a level you have already visited to look at it again without moving.'],
+		['Write the route down', 'On multi-floor maps, note each staircase and portal as you find it. Re-reading your own notes beats re-walking a floor.'],
+		['Beat par', 'Par is the shortest possible route. The result dialog compares your moves with it, and the session keeps your best.'],
+		['Mind the budget', 'Reaching the move limit without finishing loses the game; reset and plan a shorter route.']
 	];
 
 	const aiSteps: [string, string][] = [
-		['Read the catalog', 'Ask for the map list: size, number of levels, the first level preview, the move limit and the par. Create a session to get the view of the level the miner stands on.'],
-		['Explore and keep notes', 'Every response carries the current level view. Record each level, stair and portal you find; blocked moves are free, so bumping around is cheap. Then treat what you know as a graph using level, x and y (y grows downward, level 0 is the bottom).'],
-		['Play it', 'move sends one direction; bulkMove sends several and stops early at WON or LOST, and at the first blocked move so a wrong plan cannot run on from the wrong tile (pass stopOnBlocked: false to skip blocked moves instead).'],
-		['Read the result', 'Check the status and lossReason. If it lost, reset and try again. The attempts counter and the best move count are kept on the session.']
+		['Read the map card', 'It sees the tower size, the move limit and the first floor. The other floors stay hidden until the miner gets there.'],
+		['Explore and take notes', 'Every reply shows the floor the miner is on. The AI records the stairs and portals it finds and builds a map of the tower as it goes.'],
+		['Drive', 'It sends one direction at a time, or a short run of moves that stops at the first blocked step.'],
+		['Recover and retry', 'If a route fails or the move limit is close, it resets and tries a shorter plan. Attempts and best are kept on the session.']
 	];
-
-	const tips: [string, string][] = [
-		['Probe for free', 'A blocked move is not counted, so bumping into a wall to see what is there never costs you.'],
-		['Arrival is safe', 'Landing on paired stairs or a portal exit never triggers it. Step off and back on to use it again.'],
-		['Stairs are two-way', 'Every ▲ has a ▼ at the same column and row one level up (and vice versa), so wherever you can climb you can come back down from the spot you landed on.'],
-		['Follow the pipe', 'On a level, a dotted line joins a portal to its twin when both are on it; a “?” badge means the twin is on a level you cannot see yet.'],
-		['Use the tower', 'The tower shows every level, START at the bottom, FINISH on top and a “You are here” marker on the miner’s level. Click a level you have already visited to look at it again without moving.'],
-		['Beat par', 'Par is the shortest possible route. The result dialog compares your moves with it, and the session keeps your best.'],
-		['Mind the budget', 'Reaching the move limit without finishing loses the game; reset and plan a shorter route.'],
-		['Effects never chain', 'Landing on stairs or a portal exit never triggers another effect on the same move, so you can plan each hop separately. A stairs tile always triggers when you step on it, so you cannot walk across one like a corridor.']
-	];
-
-	const keys: [string, string][] = [...SHORTCUTS, ['Click a tile', 'Step onto a tile next to the miner']];
 </script>
 
-<svelte:head><title>{pageTitle('How it works')}</title></svelte:head>
+<svelte:head>
+	<title>{pageTitle('How it works')}</title>
+	<meta
+		name="description"
+		content="The Mazes manual for players: the tiles, the tower of floors, how stairs and portals work, the controls, and a worked route through the three-floor Ladder map."
+	/>
+</svelte:head>
 
-<div class="mx-auto max-w-3xl px-4 sm:px-6 py-8 space-y-10">
-	<section id="game" class="scroll-mt-6">
-		<h1 class="text-2xl font-semibold text-indigo-950">How {GAME} works</h1>
-		<p class="mt-3 text-slate-800">
-			You steer the miner through a tower of floors, one tile per move, from START to the cookie
-			<svg viewBox="-16 -16 32 32" class="inline h-5 w-5 align-text-bottom" role="img" aria-label="cookie"><Cookie cx={0} cy={0} /></svg>
-			at FINISH. The tower is wrapped in <strong>fog</strong>: you only ever see the level you stand on, so you map it by exploring. Stairs and portals are how you get between levels. It is a puzzle about finding a short route:
-			the move limit is finite and <em>par</em> tells you the best possible score. People play with the keyboard, the d-pad or clicks; AI agents play through an API, and any game can be watched live.
-		</p>
-		<nav aria-label="On this page" class="mt-4 flex flex-wrap gap-2 text-sm">
-			{#each toc as [href, label]}
-				<a {href} class="rounded-full border border-indigo-200 bg-white px-3 py-1 text-indigo-800 hover:bg-indigo-50">{label}</a>
-			{/each}
-		</nav>
-	</section>
+<Hero
+	label="Mazes manual"
+	title="How Mazes"
+	accent="works"
+	description="Climb a tower of maze floors and reach the cookie on the top floor. Learn what every tile does, how stairs and portals move you between floors, then follow a three-floor tower from START to FINISH."
+	image="/art/mazes.webp"
+>
+	<Button href="/mazes">Browse towers <span aria-hidden="true">→</span></Button>
+	<Button href="#example" variant="secondary">See a worked example</Button>
+</Hero>
 
+<section id="game" aria-labelledby="game-h">
+	<h2 id="game-h">The game</h2>
+	<p>
+		You steer the miner through a tower of floors, one tile per move, from START to the cookie
+		<svg viewBox="-16 -16 32 32" class="inline h-5 w-5 align-text-bottom" role="img" aria-label="cookie"><Cookie cx={0} cy={0} /></svg>
+		at FINISH. The tower is wrapped in <strong>fog</strong>: you only see the floor you stand on, so you map it by
+		exploring. Stairs and portals are how you get between floors. The move limit is finite, and <em>par</em> tells you
+		the best possible score.
+	</p>
+	<p>
+		You play with the keyboard, the d-pad or clicks. Any run can also be handed to an AI and watched live — the same
+		fog applies to it.
+	</p>
 
+	<h3>Your first run</h3>
+	<div class="cards">
+		{#each firstRun as [title, desc], i}
+			<div class="card">
+				<h3>{i + 1}. {title}</h3>
+				<p>{desc}</p>
+			</div>
+		{/each}
+	</div>
+</section>
 
-	<section id="tiles" class="scroll-mt-6" aria-labelledby="tiles-h">
-		<h2 id="tiles-h" class="text-xl font-semibold text-indigo-950">Tiles</h2>
-		<ul class="mt-3 space-y-2">
-			{#each tiles as [glyph, name, text] (glyph)}
-				<li class="flex items-start gap-3 rounded-lg border border-indigo-100 bg-white p-3">
-					<span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border-2 border-indigo-200 bg-indigo-50 font-bold text-indigo-900" aria-hidden="true">{glyph}</span>
-					<div>
-						<p class="font-semibold">{name}</p>
-						<p class="text-sm text-slate-700">{text}</p>
-					</div>
-				</li>
-			{/each}
-		</ul>
-		<p class="mt-3 flex flex-wrap items-center gap-2 text-sm text-slate-800">
-			Portal colours:
-			{#each Object.entries(PORTAL_COLORS) as [digit, c] (digit)}
-				<span
-					class="inline-flex h-7 w-7 items-center justify-center rounded-full border-[3px] text-xs font-bold"
-					style="border-color: {c.ring}; background: {c.hole}; color: {c.ring}"
-					title="{digit}: {c.name}">{digit}</span
-				>
-			{/each}
-		</p>
-	</section>
+<section id="example" aria-labelledby="example-h">
+	<h2 id="example-h">A worked example</h2>
+	<p>
+		<strong>Ladder</strong> is three small floors joined by a staircase at one end of each. START is at the top-left of
+		the bottom floor; the cookie is near the bottom of the top floor.
+	</p>
+	<div class="cards three mt-4">
+		{#each example.levels as rows, i}
+			<div class="card">
+				<h3>{i + 1 === example.levels.length ? 'Top floor' : i === 0 ? 'Bottom floor' : `Floor ${i + 1}`}</h3>
+				<div class="mt-2 max-w-48"><MiniGrid {rows} label={`Ladder, floor ${i + 1}`} /></div>
+			</div>
+		{/each}
+	</div>
+	<p class="mt-4">
+		The route climbs three times and never backtracks: across the first floor to its staircase, left and up across the
+		second, then down and right to the cookie. That is <strong>17 moves</strong> in total.
+	</p>
 
-	<section id="rules" class="scroll-mt-6" aria-labelledby="rules-h">
-		<h2 id="rules-h" class="text-xl font-semibold text-indigo-950">Rules</h2>
-		<h3 class="mt-3 font-semibold text-indigo-950">Fog of the tower</h3>
-		<ul class="mt-2 list-disc space-y-1 pl-5 text-slate-800">
-			<li>The board shows <strong>only the level you stand on</strong>. Nothing about the other levels is sent to your browser — not even to spectators — until the miner gets there.</li>
-			<li>The START is always on the <strong>bottom</strong> level and the FINISH on the <strong>top</strong> level, as the tower on the side shows. The map card on the home page previews only the first level.</li>
-			<li>This page remembers the levels the miner has already visited. Click one in the tower to look at it again; it is dimmed and labelled <em>remembered</em>, and the miner is not on it. Levels you have not visited yet show a “?”. Reloading the page forgets what was remembered.</li>
-		</ul>
-		<h3 class="mt-5 font-semibold text-indigo-950">Moves, stairs, portals and limits</h3>
-		<ul class="mt-2 list-disc space-y-1 pl-5 text-slate-800">
-			<li>
-				<strong>Coordinates:</strong> <code>level</code> 0 is the bottom, <code>x</code> is the column and <code>y</code> the row; row 0 is the <em>top</em>, so
-				<strong>y grows downward</strong>. Up means <code>y − 1</code>, right <code>x + 1</code>, down <code>y + 1</code>, left <code>x − 1</code>. The board numbers levels from 1 for people (“Level 2 of 4”) and shows the API index next to it (“API level 1”), which is what AI agents and the API use.
-			</li>
-			<li>Every successful move is counted. A move into void or off the edge is <strong>blocked</strong>: nothing changes and it is <strong>not counted</strong>.</li>
-			<li>Taking stairs or a portal is still one move. The tile you stepped on and the tile you land on are both added to your trail; the effect never chains into another one, and arriving on a stairs or portal tile does not trigger it — step off and back on to use it again.</li>
-			<li>Arriving by portal does not trigger the twin. Step off and back on to teleport again.</li>
-			<li>
-				You <strong>win</strong> when you step on FINISH — even on the very last allowed move. If you reach the move limit without finishing you <strong>lose</strong>
-				(<code>MOVE_LIMIT</code>). Reset puts you back at the start and keeps your attempts and best score.
-			</li>
-			<li><strong>Par</strong> is the length of the shortest winning route, computed by the server. Your best result so far is shown next to it.</li>
-		</ul>
-	</section>
+	<h3>What happens</h3>
+	<div class="table-wrap">
+		<table>
+			<thead>
+				<tr><th scope="col">Floor</th><th scope="col">Route</th><th scope="col">Moves</th><th scope="col">Where you end</th></tr>
+			</thead>
+			<tbody>
+				{#each tour as [floor, route, moves, end]}
+					<tr>
+						<th scope="row" class="whitespace-nowrap font-semibold text-body">{floor}</th>
+						<td>{route}</td>
+						<td>{moves}</td>
+						<td>{end}</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
+	<p class="callout">
+		Notice the landing rule: when you arrive on stairs you do <strong>not</strong> bounce to the next floor. The
+		staircase only fires when you step onto it, so each hop is one clean move and never chains into another.
+	</p>
+</section>
 
-	<section id="controls" class="scroll-mt-6" aria-labelledby="keys-h">
-		<h2 id="keys-h" class="text-xl font-semibold text-indigo-950">Controls</h2>
-		<p class="mt-2 text-sm text-slate-800">Keyboard play works anywhere on the page except while typing in a text field. On touch screens use the d-pad in the Controls panel. Press <kbd class="rounded border border-indigo-200 bg-white px-1">?</kbd> on the play page for the list of shortcuts.</p>
-		<dl class="mt-3 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-			{#each keys as [k, d]}
-				<dt><kbd class="rounded border border-indigo-200 bg-white px-1.5">{k}</kbd></dt>
-				<dd>{d}</dd>
-			{/each}
-		</dl>
-		<p class="mt-2 text-sm text-slate-800">
-			The tower beside the board lists every level with a “You are here” marker on the miner’s level and the START (bottom) and FINISH (top) labels. Click a level you have already visited to look at it again (read-only, marked remembered); the board jumps back to the miner on its next move.
-		</p>
-	</section>
+<section id="tiles" aria-labelledby="tiles-h">
+	<h2 id="tiles-h">Tiles</h2>
+	<div class="table-wrap">
+		<table>
+			<thead>
+				<tr><th scope="col">Tile</th><th scope="col">Glyph</th><th scope="col">What it does</th></tr>
+			</thead>
+			<tbody>
+				{#each tiles as tile}
+					<tr>
+						<th scope="row" class="whitespace-nowrap font-semibold text-body">
+							<span
+								class="mr-2 inline-flex h-5 w-5 items-center justify-center rounded-[3px] align-middle text-[10px] leading-none font-bold"
+								style={tile.swatch}
+								aria-hidden="true">{tile.glyph === '1–9' ? '1' : tile.glyph}</span
+							>{tile.name}
+						</th>
+						<td class="whitespace-nowrap font-mono text-xs">{tile.glyph}</td>
+						<td>{tile.text}</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
+	<p class="mt-3 flex flex-wrap items-center gap-2 text-sm">
+		Portal colours:
+		{#each Object.entries(PORTAL_COLORS) as [digit, c] (digit)}
+			<span
+				class="inline-flex h-7 w-7 items-center justify-center rounded-full border-[3px] text-xs font-bold"
+				style="border-color: {c.ring}; background: {c.hole}; color: {c.ring}"
+				title="{digit}: {c.name}">{digit}</span
+			>
+		{/each}
+	</p>
+</section>
 
-	<section id="ai" class="scroll-mt-6" aria-labelledby="ai-h">
-		<h2 id="ai-h" class="text-xl font-semibold text-indigo-950">How an AI plays</h2>
-		<ol class="mt-3 flex flex-col gap-3">
-			{#each aiSteps as [title, desc], i}
-				<li class="flex items-start gap-4 rounded-xl border border-indigo-100 bg-white p-4">
-					<span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-sm font-medium text-white" aria-hidden="true">{i + 1}</span>
-					<div>
-						<p class="text-sm font-semibold text-indigo-950">{title}</p>
-						<p class="mt-0.5 text-sm leading-relaxed text-slate-700">{desc}</p>
-					</div>
-				</li>
-			{/each}
-		</ol>
-	</section>
+<section id="rules" aria-labelledby="rules-h">
+	<h2 id="rules-h">Rules</h2>
+	<h3>Fog of the tower</h3>
+	<ul>
+		<li>The board shows <strong>only the floor you stand on</strong>. Nothing about the other floors is shown — not even to spectators — until the miner gets there.</li>
+		<li>START is always on the <strong>bottom</strong> floor and FINISH on the <strong>top</strong> one, as the tower beside the board shows. The map card on the home page previews only the first floor.</li>
+		<li>The page remembers the floors the miner has visited. Click one in the tower to look at it again; it is dimmed and labelled <em>remembered</em>. Reloading the page forgets them.</li>
+	</ul>
+	<h3>Moves, stairs, portals and limits</h3>
+	<ul>
+		<li>Every successful move is counted. A move into void or off the edge is <strong>blocked</strong>: nothing changes and it is <strong>not counted</strong>.</li>
+		<li>Taking stairs or a portal is still one move. The tile you stepped on and the tile you land on are both added to your trail.</li>
+		<li>Arriving on stairs or a portal does <strong>not</strong> trigger it. Step off and back on to use it again. Effects never chain into a second hop on the same move.</li>
+		<li>You <strong>win</strong> when you step on FINISH, even on the very last allowed move. If you reach the move limit without finishing, you <strong>lose</strong>. Reset puts you back at the start and keeps your attempts and best score.</li>
+		<li><strong>Par</strong> is the length of the shortest winning route, worked out by the game. Your best result so far is shown next to it.</li>
+	</ul>
+</section>
 
-	<section id="connect" class="scroll-mt-6" aria-labelledby="connect-h">
-		<h2 id="connect-h" class="text-xl font-semibold text-indigo-950">Let an AI play</h2>
-		<p class="mt-3 text-sm leading-relaxed text-slate-800">
-			Everything an agent needs is in one page: <a href="/mazes/llms.txt" target="_blank" rel="noreferrer" class="font-medium underline">llms.txt</a>
-			(rules, connection details, and working GraphQL examples). To hand a <em>specific</em> session to an AI, open it and use the
-			<strong>“Play with an AI”</strong> card — the copied prompt includes the session id, the level the miner is on (the only one it may see), the fog rules and the exact calls to make, plus the owner token that lets the agent move the miner.
-			To let an agent pick a map and create its own session, copy this prompt:
-		</p>
-		<div class="mt-3">
-			<AiPromptCard
-				prompt={genericPrompt}
-				title="Prompt for any AI agent"
-				blurb="Paste it into an AI chat that can make HTTP requests; it will read llms.txt, create a session and play to win."
-			/>
-		</div>
-		<p class="mt-3 text-sm"><a href="/mazes/llms.txt" target="_blank" rel="noreferrer" class="inline-block rounded-full bg-indigo-600 px-5 py-2 font-semibold text-white hover:bg-indigo-700">Open llms.txt</a></p>
-	</section>
+<section id="controls" aria-labelledby="keys-h">
+	<h2 id="keys-h">Controls</h2>
+	<p>Keyboard play works anywhere on the play page except while typing in a text field. On touch screens use the d-pad in the Controls panel.</p>
+	<div class="table-wrap">
+		<table>
+			<thead>
+				<tr><th scope="col">Key</th><th scope="col">Action</th></tr>
+			</thead>
+			<tbody>
+				{#each controls as [keys, action]}
+					<tr>
+						<td class="whitespace-nowrap">
+							{#each keys as k}
+								<kbd class="mr-1 inline-flex h-6 min-w-6 items-center justify-center rounded-md border border-[var(--db-line)] bg-[var(--db-surface)] px-1.5 font-mono text-xs">{k}</kbd>
+							{/each}
+						</td>
+						<td>{action}</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
+	<p>
+		The tower beside the board lists every floor with a “You are here” marker and the START (bottom) and FINISH (top)
+		labels. Click a floor you have already visited to look at it again (read-only, marked remembered); the board jumps
+		back to the miner on your next move.
+	</p>
+</section>
 
-	<section id="tips" class="scroll-mt-6" aria-labelledby="tips-h">
-		<h2 id="tips-h" class="text-xl font-semibold text-indigo-950">Tips</h2>
-		<div class="mt-3 grid gap-3 sm:grid-cols-2">
-			{#each tips as [title, desc]}
-				<div class="rounded-xl border border-indigo-100 bg-white p-4">
-					<p class="text-sm font-semibold text-indigo-950">{title}</p>
-					<p class="mt-1 text-sm leading-relaxed text-slate-700">{desc}</p>
-				</div>
-			{/each}
-		</div>
-	</section>
+<section id="tips" aria-labelledby="tips-h">
+	<h2 id="tips-h">Tips</h2>
+	<div class="cards">
+		{#each strategies as [title, desc]}
+			<div class="card">
+				<h3>{title}</h3>
+				<p>{desc}</p>
+			</div>
+		{/each}
+	</div>
+</section>
 
-	<p><a href="/mazes" class="inline-block rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">Pick a map</a></p>
-</div>
+<section id="ai" aria-labelledby="ai-h">
+	<h2 id="ai-h">Playing with an AI</h2>
+	<p>
+		Any run can be handed to an AI. It sees exactly what you see — the floor the miner is on, and nothing else — so
+		watching it play is also a look at how an agent explores and keeps notes. A run goes through four moves.
+	</p>
+	<div class="cards">
+		{#each aiSteps as [title, desc], i}
+			<div class="card">
+				<h3>{i + 1}. {title}</h3>
+				<p>{desc}</p>
+			</div>
+		{/each}
+	</div>
+
+	<h3>Hand over a run</h3>
+	<p>
+		Open a session and use the <strong>“Play with an AI”</strong> card: the copied prompt includes the session id, the
+		floor the miner is on and the exact calls to move it. Paste it into an AI chat that can make web requests and it
+		takes over; you can still watch every move. The generic prompt below lets an agent pick a tower and start its own
+		run.
+	</p>
+	<div class="mt-3">
+		<AiPromptCard
+			prompt={genericPrompt}
+			title="Prompt for any AI agent"
+			blurb="Paste it into an AI chat that can make web requests. It will read the rules, create a session and play to win."
+		/>
+	</div>
+	<p class="mt-3">
+		People who write their own agents can read the full rules in
+		<a href="/mazes/llms.txt" target="_blank" rel="noreferrer" class="db-text-link">llms.txt</a>.
+	</p>
+	<p class="mt-4"><Button href="/mazes">Pick a tower <span aria-hidden="true">→</span></Button></p>
+</section>

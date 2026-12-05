@@ -267,7 +267,7 @@
 			const data = await unwrap<{ createSession: Session }>(
 				client.mutation(CREATE_SESSION_MUTATION, { mapID: next.id })
 			);
-			rememberSession(data.createSession.id, data.createSession.ownerToken);
+			rememberSession(data.createSession.id, data.createSession.ownerToken, data.createSession.mine);
 			// Full navigation: this page keeps one session store for its lifetime.
 			window.location.assign(`/motor/play/${data.createSession.id}`);
 		});
@@ -349,7 +349,7 @@
 <svelte:head><title>{pageTitle(runTitle(session?.map.name, session && { playing, status }))}</title></svelte:head>
 <svelte:window onkeydown={onWindowKey} />
 
-<div class="mx-auto max-w-6xl px-4 sm:px-6 py-6">
+<div class="db-container py-6">
 	{#if $store.loading}
 		<Skeleton label="Loading session…" height="14rem" />
 	{:else if !session}
@@ -359,16 +359,6 @@
 			<a href="/motor" class="ml-2 underline">Back to maps</a>
 		</div>
 	{:else}
-		<div class="game-run-title db-panel">
-			<div>
-				<h1 class="text-2xl font-semibold text-indigo-950">{session.map.name}</h1>
-				<p class="text-sm text-slate-600">
-					{ownsSession(session.id) ? 'your session' : 'spectator view'} ·
-					<a class="underline" href="/motor/watch/{session.id}">spectator link</a>
-				</p>
-			</div>
-			<ConnectionBadge state={connection} />
-		</div>
 
 		{#if actionError}
 			<p role="alert" class="mt-3 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-900" data-testid="action-error">
@@ -384,13 +374,24 @@
 			</p>
 		{/if}
 
-		<div class="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
-			<!-- On phones the board is pinned at the top so it stays visible while you edit and run (see BoardPanel). On wide screens it sits in its own sticky column. -->
-			<BoardPanel map={session.map} vm={session.vm} lastEvent={session.lastEvent} pinned>
-				<p class="sr-only" role="status" aria-live="polite" data-testid="result-live">{resultText}</p>
-			</BoardPanel>
+		<div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)] lg:grid-rows-[auto_1fr]">
+			<header class="db-panel px-3 py-2 sm:px-4 lg:col-start-2 lg:row-start-1">
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<h1 class="min-w-0 truncate text-lg font-semibold tracking-tight text-indigo-950">{session.map.name}</h1>
+					<ConnectionBadge state={connection} />
+				</div>
+				<p class="mt-0.5 text-xs text-[var(--db-muted)]">
+					{ownsSession(session.id) ? 'your session' : 'spectator view'} ·
+					<a class="underline" href="/motor/watch/{session.id}">spectator link</a>
+				</p>
+			</header>
 
-			<section aria-label="Program" class="min-w-0 space-y-3 sm:space-y-4">
+			<!-- On phones the board is pinned at the top so it stays visible while you edit and run (see BoardPanel). On wide screens it sits in its own sticky column. -->
+			<div class="lg:col-start-1 lg:row-start-1 lg:row-span-2"><BoardPanel map={session.map} vm={session.vm} lastEvent={session.lastEvent} pinned>
+				<p class="sr-only" role="status" aria-live="polite" data-testid="result-live">{resultText}</p>
+			</BoardPanel></div>
+
+			<section aria-label="Program" class="min-w-0 space-y-3 sm:space-y-4 lg:col-start-2 lg:row-start-2">
 				<!-- On phones the status pill and the stats share one wrapped line: the four stat cards cost ~90px of height there. -->
 				<div class="flex flex-wrap items-center gap-x-3 gap-y-1 sm:block sm:space-y-4">
 					<p

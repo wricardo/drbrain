@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	MAX_OWN_SESSIONS,
+	accountOwnedIds,
 	claimableSessions,
 	forgetAllOwnerTokens,
 	forgetOwnerTokens,
@@ -50,6 +51,23 @@ describe('owner tokens', () => {
 		expect(ownerTokens()).toEqual({ b: '2' });
 		forgetAllOwnerTokens();
 		expect(ownerTokens()).toEqual({});
+	});
+
+	it('keep the token of an account-owned session but never offer it for claiming', () => {
+		rememberSession('aaaaaaaaaaaaaaaa', 'tok-a', true); // created while signed in
+		rememberSession('bbbbbbbbbbbbbbbb', 'tok-b'); // guest run
+		expect(ownerTokenFor('aaaaaaaaaaaaaaaa')).toBe('tok-a'); // still usable for AI handoff
+		expect(accountOwnedIds()).toEqual(['aaaaaaaaaaaaaaaa']);
+		expect(claimableSessions()).toEqual([{ sessionID: 'bbbbbbbbbbbbbbbb', ownerToken: 'tok-b' }]);
+	});
+
+	it('drop the account-owned marker when the token is forgotten', () => {
+		rememberSession('aaaaaaaaaaaaaaaa', 'tok-a', true);
+		forgetOwnerTokens(['aaaaaaaaaaaaaaaa']);
+		expect(accountOwnedIds()).toEqual([]);
+		expect(ownerTokens()).toEqual({});
+		forgetAllOwnerTokens();
+		expect(accountOwnedIds()).toEqual([]);
 	});
 
 	it('survive corrupt or unavailable storage', () => {

@@ -1,0 +1,175 @@
+/*
+ * Prose rhythm shared by every game manual, so manual pages stay plain markup.
+ * Scope: an <article class="manual"> inside a page layout; rules are global
+ * because Svelte scoping would not reach the markup rendered by page children.
+ */
+
+.manual h1.page-title {
+	font-size: clamp(1.9rem, 3vw, 2.6rem);
+	font-weight: 700;
+	letter-spacing: -0.03em;
+	line-height: 1.1;
+}
+
+.manual p.lede {
+	margin-top: 0.75rem;
+	max-width: 68ch;
+	color: var(--db-muted);
+	font-size: 1.05rem;
+	line-height: 1.6;
+}
+
+.manual section {
+	margin-top: 2.75rem;
+	scroll-margin-top: 6rem;
+}
+
+.manual section > h2 {
+	font-size: 1.45rem;
+	font-weight: 700;
+	letter-spacing: -0.02em;
+}
+
+.manual h3 {
+	margin-top: 1.5rem;
+	font-weight: 650;
+}
+
+.manual section > p,
+.manual section > ul,
+.manual section > ol,
+.manual .prose-block > p,
+.manual .prose-block > ul {
+	margin-top: 0.65rem;
+	max-width: 72ch;
+	line-height: 1.65;
+}
+
+.manual section > ul,
+.manual .prose-block > ul {
+	list-style: disc;
+	padding-left: 1.25rem;
+}
+
+.manual section > ol {
+	list-style: decimal;
+	padding-left: 1.25rem;
+}
+
+.manual li + li {
+	margin-top: 0.35rem;
+}
+
+.manual .cards {
+	margin-top: 1rem;
+	display: grid;
+	gap: 0.75rem;
+}
+
+@media (min-width: 640px) {
+	.manual .cards {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
+@media (min-width: 1100px) {
+	.manual .cards.three {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+}
+
+.manual .card {
+	border: 1px solid var(--db-line);
+	border-radius: var(--db-radius);
+	background: var(--db-surface);
+	padding: 1rem;
+}
+
+.manual .card > h3 {
+	margin-top: 0;
+}
+
+.manual .card > p,
+.manual .card > ul {
+	margin-top: 0.35rem;
+	color: var(--db-muted);
+	font-size: 0.925rem;
+	line-height: 1.55;
+}
+
+.manual .card > ul {
+	list-style: disc;
+	padding-left: 1.1rem;
+}
+
+.manual .formula {
+	margin-top: 0.75rem;
+	overflow-x: auto;
+	border: 1px solid var(--db-line);
+	border-radius: var(--db-radius);
+	background: var(--db-accent-wash);
+	padding: 0.75rem 1rem;
+	font-family: var(--db-mono, ui-monospace, monospace);
+	font-size: 0.875rem;
+	white-space: pre;
+}
+
+.manual .table-wrap {
+	margin-top: 0.9rem;
+	overflow-x: auto;
+}
+
+.manual .table-wrap table {
+	width: 100%;
+	min-width: 34rem;
+	text-align: left;
+	font-size: 0.9rem;
+}
+
+.manual .table-wrap th,
+.manual .table-wrap td {
+	padding: 0.5rem 1rem 0.5rem 0;
+	vertical-align: top;
+}
+
+.manual .table-wrap thead th {
+	color: var(--db-muted);
+	font-size: 0.72rem;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+}
+
+.manual .table-wrap tbody tr {
+	border-top: 1px solid var(--db-line);
+}
+
+.manual .table-wrap tbody td {
+	color: var(--db-muted);
+}
+
+.manual .callout {
+	margin-top: 1rem;
+	max-width: 72ch;
+	border-left: 3px solid var(--db-accent);
+	background: var(--db-accent-wash);
+	border-radius: 0 var(--db-radius) var(--db-radius) 0;
+	padding: 0.75rem 1rem;
+	line-height: 1.6;
+}
+
+.manual dl.terms {
+	margin-top: 1rem;
+	display: grid;
+	gap: 0.9rem;
+}
+
+.manual dl.terms dt {
+	font-weight: 650;
+}
+
+.manual dl.terms dd {
+	margin-top: 0.15rem;
+	max-width: 72ch;
+	color: var(--db-muted);
+	line-height: 1.55;
+}

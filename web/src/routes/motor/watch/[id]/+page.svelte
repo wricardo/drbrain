@@ -87,7 +87,7 @@
 
 <svelte:head><title>{pageTitle(session ? watchTitle(session.map.name, { playing, status }) : 'Watch')}</title></svelte:head>
 
-<div class="mx-auto max-w-6xl px-4 sm:px-6 py-6">
+<div class="db-container py-6">
 	{#if $store.loading}
 		<p role="status" class="text-sm text-slate-600">Loading session…</p>
 	{:else if !session}
@@ -97,13 +97,6 @@
 			<a href="/motor" class="ml-2 underline">Back to maps</a>
 		</div>
 	{:else}
-		<div class="flex flex-wrap items-center justify-between gap-2">
-			<div>
-				<h1 class="text-2xl font-semibold text-indigo-950">Watching: {session.map.name}</h1>
-				<p class="text-sm text-slate-600">{session.id} · {isOwner ? 'owner view' : 'spectator view'}</p>
-			</div>
-			<ConnectionBadge state={$store.connection} />
-		</div>
 		{#if $store.error && $store.connection !== 'live'}
 			<p role="status" class="mt-2 text-xs text-amber-800">{$store.error.title}: retrying…</p>
 		{/if}
@@ -114,9 +107,17 @@
 			</p>
 		{/if}
 
-		<div class="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
-			<BoardPanel map={session.map} vm={session.vm} lastEvent={session.lastEvent} pinned />
-			<section aria-label="Program" class="space-y-4">
+		<div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)] lg:grid-rows-[auto_1fr]">
+			<header class="db-panel px-3 py-2 sm:px-4 lg:col-start-2 lg:row-start-1">
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<h1 class="min-w-0 truncate text-lg font-semibold tracking-tight text-indigo-950">Watching {session.map.name}</h1>
+					<ConnectionBadge state={$store.connection} />
+				</div>
+				<p class="mt-0.5 text-xs text-[var(--db-muted)]">{session.id} · {isOwner ? 'owner view' : 'spectator view'}</p>
+			</header>
+
+			<div class="lg:col-start-1 lg:row-start-1 lg:row-span-2"><BoardPanel map={session.map} vm={session.vm} lastEvent={session.lastEvent} pinned /></div>
+			<section aria-label="Program" class="space-y-4 lg:col-start-2 lg:row-start-2">
 				<p
 					class="rounded-lg px-3 py-2 text-sm font-semibold {status === 'WON'
 						? 'bg-emerald-50 text-emerald-900'

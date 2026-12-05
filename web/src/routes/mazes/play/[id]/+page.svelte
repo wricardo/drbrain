@@ -187,7 +187,7 @@
 <svelte:head><title>{pageTitle(session?.map.name)}</title></svelte:head>
 <svelte:window onkeydown={onKeyDown} />
 
-<div class="mx-auto max-w-7xl px-4 sm:px-6 py-6">
+<div class="db-container py-6">
 	{#if $store.loading}
 		<Skeleton label="Loading session…" height="14rem" />
 	{:else if !session}
@@ -197,10 +197,21 @@
 			<a href="/mazes" class="ml-2 underline">Back to maps</a>
 		</div>
 	{:else}
-		<div class="game-run-title db-panel">
-			<div>
-				<h1 class="text-2xl font-semibold text-indigo-950" title={session.map.description}>{session.map.name}</h1>
-				<p class="text-sm text-slate-600">
+
+		{#if actionError}
+			<p role="alert" class="mt-3 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-900" data-testid="action-error">
+				<strong>{actionError.title}</strong>{#if actionError.code}<span class="ml-1 font-mono text-xs">[{actionError.code}]</span>{/if}
+				{#if actionError.message}— {actionError.message}{/if}
+			</p>
+		{/if}
+
+		<div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-[auto_1fr]">
+			<header class="db-panel px-3 py-2 sm:px-4 lg:col-start-2 lg:row-start-1">
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<h1 class="min-w-0 truncate text-lg font-semibold tracking-tight text-indigo-950" title={session.map.description}>{session.map.name}</h1>
+					<ConnectionBadge state={connection} />
+				</div>
+				<p class="mt-0.5 text-xs text-[var(--db-muted)]">
 					{session.displayName || 'Anonymous'} ·
 					{#if mode === 'checking'}
 						checking access…
@@ -210,19 +221,9 @@
 						read-only spectator view
 					{/if}
 				</p>
-			</div>
-			<ConnectionBadge state={connection} />
-		</div>
+			</header>
 
-		{#if actionError}
-			<p role="alert" class="mt-3 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-900" data-testid="action-error">
-				<strong>{actionError.title}</strong>{#if actionError.code}<span class="ml-1 font-mono text-xs">[{actionError.code}]</span>{/if}
-				{#if actionError.message}— {actionError.message}{/if}
-			</p>
-		{/if}
-
-		<div class="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
-			<section aria-label="Board" class="space-y-2">
+			<section aria-label="Board" class="space-y-2 lg:col-start-1 lg:row-start-1 lg:row-span-2">
 				<div class="flex flex-wrap items-center justify-between gap-2 text-sm">
 					<h2 class="font-semibold text-indigo-950" data-testid="level-title">
 						{levelName(level)} <span class="font-normal text-slate-600">of {session.map.levelCount}</span>
@@ -253,7 +254,7 @@
 				<p class="sr-only" role="status" aria-live="polite">{lastMove}</p>
 			</section>
 
-			<section aria-label="Game" class="space-y-4">
+			<section aria-label="Game" class="space-y-4 lg:col-start-2 lg:row-start-2">
 				<StatusLine {session} spectator={!owned} />
 				<p class="sr-only" role="status" aria-live="polite" data-testid="result-live">{resultText}</p>
 				<Stats {session} />

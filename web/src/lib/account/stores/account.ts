@@ -2,7 +2,7 @@ import { writable, type Readable } from 'svelte/store';
 import type { Client } from '@urql/svelte';
 import { unwrap } from '@drbrain/ui/graphql'
 import { accountRequestContext, ACCOUNT_QUERY, LOGOUT_MUTATION } from '$lib/account/queries';
-import { clearAuthToken } from '$lib/account/token';
+import { clearClientStorage } from '$lib/account/token';
 import type { Account, AuthProvider } from '$lib/account/types';
 
 export interface AccountState {
@@ -36,10 +36,10 @@ export function setMe(me: Account | null): void {
 	state.update((s) => ({ ...s, me }));
 }
 
-/** Signs out locally and tells the server (which has nothing to revoke). The
- * token is cleared even when the call fails. */
+/** Signs out locally and tells the server (which has nothing to revoke). Every
+ * localStorage entry and cookie is cleared even when the call fails. */
 export async function signOut(client: Pick<Client, 'mutation'>): Promise<void> {
-	clearAuthToken();
+	clearClientStorage();
 	try {
 		await unwrap(client.mutation(LOGOUT_MUTATION, {}, accountRequestContext));
 	} finally {

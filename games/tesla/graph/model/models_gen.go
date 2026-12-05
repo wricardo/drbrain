@@ -324,6 +324,11 @@ type Session struct {
 	// was supplied: the server-generated password for grid(password: ...). It is never
 	// returned again, so store it. Always null on every other query/mutation.
 	GeneratedGridPassword *string `json:"generatedGridPassword,omitempty"`
+	// Only set in the createSession response: the secret that proves this caller
+	// created the session. Every write (move, bulkMove, reset, updateSession,
+	// deleteSession) needs it, or a sign-in to the owning account. It is never
+	// returned again, so store it.
+	OwnerToken *string `json:"ownerToken,omitempty"`
 }
 
 // One page of the session list.

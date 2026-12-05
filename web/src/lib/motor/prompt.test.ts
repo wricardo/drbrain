@@ -117,6 +117,12 @@ describe('buildGenericPrompt', () => {
 		expect(g).toContain('createSession');
 		expect(g).toContain('http://h:1/motor/watch/SESSION_ID');
 	});
+	it('makes the agent list the maps and ask before creating a session', () => {
+		const g = buildGenericPrompt('http://h:1');
+		expect(g).toContain('Start by listing the maps for me');
+		expect(g).toContain('ask which one I want to play');
+		expect(g).toContain('Do not create a session until I have chosen');
+	});
 });
 
 describe('tile rules in prompts', () => {

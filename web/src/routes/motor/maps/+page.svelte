@@ -1,4 +1,6 @@
 <script lang="ts">
+	import PageHeader from '@drbrain/ui/components/PageHeader.svelte';
+	import Button from '@drbrain/ui/components/Button.svelte';
 	import { pageTitle } from '$lib/motor/brand';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -44,7 +46,7 @@
 			const data = await unwrap<{ createSession: Session }>(
 				client.mutation(CREATE_SESSION_MUTATION, { mapID: map.id })
 			);
-			rememberSession(data.createSession.id, data.createSession.ownerToken);
+			rememberSession(data.createSession.id, data.createSession.ownerToken, data.createSession.mine);
 			await goto(`/motor/play/${data.createSession.id}`);
 		} catch (e) {
 			error = describeError(e);
@@ -61,14 +63,13 @@
 
 <svelte:head><title>{pageTitle('Maps')}</title></svelte:head>
 
-<div class="mx-auto max-w-6xl px-4 sm:px-6 py-8">
-	<div class="flex items-center justify-between gap-3">
-		<div>
-			<h1 class="text-2xl font-semibold text-indigo-950">Maps</h1>
-			<p class="mt-1 text-sm text-slate-700">{hasCommunity ? 'The official levels come first, easy to hard, then maps made by players.' : 'Ordered from easy to hard.'} Press Play to start a new session.</p>
-		</div>
-		<a href="/motor/editor" class="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-700">New map</a>
-	</div>
+<div class="db-container py-8">
+	<PageHeader
+		title="Maps"
+		description="{hasCommunity ? 'The official levels come first, easy to hard, then maps made by players.' : 'Ordered from easy to hard.'} Play starts a new session on the map."
+	>
+		{#snippet actions()}<Button href="/motor/editor" variant="secondary">New map</Button>{/snippet}
+	</PageHeader>
 
 	<div class="mt-5 flex flex-wrap items-center gap-3">
 		<label class="sr-only" for="map-search">Search maps</label>

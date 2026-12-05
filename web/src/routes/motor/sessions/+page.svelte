@@ -1,4 +1,6 @@
 <script lang="ts">
+	import PageHeader from '@drbrain/ui/components/PageHeader.svelte';
+	import Button from '@drbrain/ui/components/Button.svelte';
 	import { pageTitle } from '$lib/motor/brand';
 	import { onDestroy, onMount } from 'svelte';
 	import { getContextClient } from '@urql/svelte';
@@ -116,31 +118,19 @@
 
 <svelte:head><title>{pageTitle('Sessions')}</title></svelte:head>
 
-<div class="mx-auto max-w-6xl px-4 sm:px-6 py-8 space-y-5">
-	<header class="flex flex-wrap items-end justify-between gap-3">
-		<div>
-			<h1 class="text-2xl font-semibold text-indigo-950">Sessions</h1>
-			<p class="mt-1 text-sm text-slate-700">Every run on this server. Anyone can watch or play any session.</p>
-		</div>
-		<div class="flex items-center gap-3">
-			<span class="text-xs text-slate-600">Auto-refreshes every 10 s</span>
-			<button
-				type="button"
-				onclick={() => load()}
-				disabled={loading}
-				class="rounded-full border border-indigo-300 bg-white px-4 py-1.5 text-sm font-medium text-indigo-900 hover:bg-indigo-50 disabled:opacity-60"
-				>Refresh</button
-			>
-			<a
+<div class="db-container py-8 space-y-5">
+	<PageHeader title="Sessions" description="Every run on this server. Anyone can watch or play any session.">
+		{#snippet actions()}
+			<span class="text-xs text-[var(--db-muted)]">Refreshes every 10 s</span>
+			<Button variant="secondary" disabled={loading} onclick={() => load()}>Refresh</Button>
+			<Button
 				href={selected.length ? `/multi?ids=${selected.join(',')}` : undefined}
 				aria-disabled={selected.length === 0}
-				class="rounded-full px-4 py-1.5 text-sm font-semibold {selected.length
-					? 'bg-indigo-600 text-white hover:bg-indigo-700'
-					: 'pointer-events-none bg-indigo-100 text-indigo-400'}"
-				data-testid="watch-selected">Watch selected ({selected.length})</a
+				class={selected.length ? '' : 'pointer-events-none opacity-50'}
+				data-testid="watch-selected">Watch selected ({selected.length})</Button
 			>
-		</div>
-	</header>
+		{/snippet}
+	</PageHeader>
 
 	<div class="flex flex-wrap items-center gap-3">
 		<div class="flex flex-wrap gap-1.5" role="group" aria-label="Status">

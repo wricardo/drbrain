@@ -1179,6 +1179,7 @@ type ComplexityRoot struct {
 		LastEvent    func(childComplexity int) int
 		Map          func(childComplexity int) int
 		MapID        func(childComplexity int) int
+		Mine         func(childComplexity int) int
 		OwnerToken   func(childComplexity int) int
 		Playing      func(childComplexity int) int
 		Program      func(childComplexity int) int
@@ -1532,17 +1533,17 @@ type ComplexityRoot struct {
 	}
 
 	Tesla_Mutation struct {
-		BulkMove      func(childComplexity int, sessionID string, moves []model5.Direction, reset *bool) int
+		BulkMove      func(childComplexity int, sessionID string, moves []model5.Direction, reset *bool, ownerToken *string) int
 		ClaimMap      func(childComplexity int, name string, editKey string) int
 		CreateMap     func(childComplexity int, name string, mapArg model5.GameMapInput) int
 		CreateSession func(childComplexity int, mapID *string, mapName *string, fogEnabled *bool, fogRadius *int, gridPassword *string, moveDelayMs *int) int
 		DeleteMap     func(childComplexity int, name string, editKey *string) int
-		DeleteSession func(childComplexity int, id string) int
-		Move          func(childComplexity int, sessionID string, direction model5.Direction, reset *bool) int
+		DeleteSession func(childComplexity int, id string, ownerToken *string) int
+		Move          func(childComplexity int, sessionID string, direction model5.Direction, reset *bool, ownerToken *string) int
 		PublishMap    func(childComplexity int, name string) int
-		Reset         func(childComplexity int, sessionID string) int
+		Reset         func(childComplexity int, sessionID string, ownerToken *string) int
 		UpdateMap     func(childComplexity int, name string, patch model5.GameMapPatchInput, editKey *string) int
-		UpdateSession func(childComplexity int, id string, displayName string) int
+		UpdateSession func(childComplexity int, id string, displayName string, ownerToken *string) int
 		ValidateMap   func(childComplexity int, mapArg model5.GameMapInput) int
 	}
 
@@ -1562,6 +1563,7 @@ type ComplexityRoot struct {
 	}
 
 	Tesla_Query struct {
+		CanPlaySession  func(childComplexity int, id string, ownerToken *string) int
 		GameState       func(childComplexity int, sessionID string) int
 		History         func(childComplexity int, sessionID string, page *int, limit *int, order *model5.SortOrder) int
 		Map             func(childComplexity int, name string, password *string) int
@@ -1581,6 +1583,7 @@ type ComplexityRoot struct {
 		ID                    func(childComplexity int) int
 		LastActionAt          func(childComplexity int) int
 		MapName               func(childComplexity int) int
+		OwnerToken            func(childComplexity int) int
 	}
 
 	Tesla_SessionList struct {
@@ -1848,11 +1851,11 @@ type Tesla_GameStateResolver interface {
 }
 type Tesla_MutationResolver interface {
 	CreateSession(ctx context.Context, obj *graph5.Resolver, mapID *string, mapName *string, fogEnabled *bool, fogRadius *int, gridPassword *string, moveDelayMs *int) (*model5.Session, error)
-	DeleteSession(ctx context.Context, obj *graph5.Resolver, id string) (*model5.DeleteSessionResult, error)
-	UpdateSession(ctx context.Context, obj *graph5.Resolver, id string, displayName string) (*model5.Session, error)
-	Move(ctx context.Context, obj *graph5.Resolver, sessionID string, direction model5.Direction, reset *bool) (*model5.MoveResult, error)
-	BulkMove(ctx context.Context, obj *graph5.Resolver, sessionID string, moves []model5.Direction, reset *bool) (*model5.BulkMoveResult, error)
-	Reset(ctx context.Context, obj *graph5.Resolver, sessionID string) (*model5.GameState, error)
+	DeleteSession(ctx context.Context, obj *graph5.Resolver, id string, ownerToken *string) (*model5.DeleteSessionResult, error)
+	UpdateSession(ctx context.Context, obj *graph5.Resolver, id string, displayName string, ownerToken *string) (*model5.Session, error)
+	Move(ctx context.Context, obj *graph5.Resolver, sessionID string, direction model5.Direction, reset *bool, ownerToken *string) (*model5.MoveResult, error)
+	BulkMove(ctx context.Context, obj *graph5.Resolver, sessionID string, moves []model5.Direction, reset *bool, ownerToken *string) (*model5.BulkMoveResult, error)
+	Reset(ctx context.Context, obj *graph5.Resolver, sessionID string, ownerToken *string) (*model5.GameState, error)
 	CreateMap(ctx context.Context, obj *graph5.Resolver, name string, mapArg model5.GameMapInput) (*model5.GameMap, error)
 	UpdateMap(ctx context.Context, obj *graph5.Resolver, name string, patch model5.GameMapPatchInput, editKey *string) (*model5.GameMap, error)
 	PublishMap(ctx context.Context, obj *graph5.Resolver, name string) (*model5.GameMap, error)
@@ -1862,6 +1865,7 @@ type Tesla_MutationResolver interface {
 }
 type Tesla_QueryResolver interface {
 	Session(ctx context.Context, obj *graph5.Resolver, id string) (*model5.Session, error)
+	CanPlaySession(ctx context.Context, obj *graph5.Resolver, id string, ownerToken *string) (bool, error)
 	Sessions(ctx context.Context, obj *graph5.Resolver, sort *model5.SessionSort, order *model5.SortOrder, limit *int) (*model5.SessionList, error)
 	UnifiedSessions(ctx context.Context, obj *graph5.Resolver, mapName *string) (*model5.UnifiedSessions, error)
 	GameState(ctx context.Context, obj *graph5.Resolver, sessionID string) (*model5.GameState, error)
@@ -7747,6 +7751,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Motor_Session.MapID(childComplexity), true
 
+	case "Motor_Session.mine":
+		if e.complexity.Motor_Session.Mine == nil {
+			break
+		}
+
+		return e.complexity.Motor_Session.Mine(childComplexity), true
+
 	case "Motor_Session.ownerToken":
 		if e.complexity.Motor_Session.OwnerToken == nil {
 			break
@@ -9892,7 +9903,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.complexity.Tesla_Mutation.BulkMove(childComplexity, args["sessionID"].(string), args["moves"].([]model5.Direction), args["reset"].(*bool)), true
+		return e.complexity.Tesla_Mutation.BulkMove(childComplexity, args["sessionID"].(string), args["moves"].([]model5.Direction), args["reset"].(*bool), args["ownerToken"].(*string)), true
 
 	case "Tesla_Mutation.claimMap":
 		if e.complexity.Tesla_Mutation.ClaimMap == nil {
@@ -9952,7 +9963,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.complexity.Tesla_Mutation.DeleteSession(childComplexity, args["id"].(string)), true
+		return e.complexity.Tesla_Mutation.DeleteSession(childComplexity, args["id"].(string), args["ownerToken"].(*string)), true
 
 	case "Tesla_Mutation.move":
 		if e.complexity.Tesla_Mutation.Move == nil {
@@ -9964,7 +9975,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.complexity.Tesla_Mutation.Move(childComplexity, args["sessionID"].(string), args["direction"].(model5.Direction), args["reset"].(*bool)), true
+		return e.complexity.Tesla_Mutation.Move(childComplexity, args["sessionID"].(string), args["direction"].(model5.Direction), args["reset"].(*bool), args["ownerToken"].(*string)), true
 
 	case "Tesla_Mutation.publishMap":
 		if e.complexity.Tesla_Mutation.PublishMap == nil {
@@ -9988,7 +9999,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.complexity.Tesla_Mutation.Reset(childComplexity, args["sessionID"].(string)), true
+		return e.complexity.Tesla_Mutation.Reset(childComplexity, args["sessionID"].(string), args["ownerToken"].(*string)), true
 
 	case "Tesla_Mutation.updateMap":
 		if e.complexity.Tesla_Mutation.UpdateMap == nil {
@@ -10012,7 +10023,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.complexity.Tesla_Mutation.UpdateSession(childComplexity, args["id"].(string), args["displayName"].(string)), true
+		return e.complexity.Tesla_Mutation.UpdateSession(childComplexity, args["id"].(string), args["displayName"].(string), args["ownerToken"].(*string)), true
 
 	case "Tesla_Mutation.validateMap":
 		if e.complexity.Tesla_Mutation.ValidateMap == nil {
@@ -10067,6 +10078,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Tesla_ProgressSeries.SessionID(childComplexity), true
+
+	case "Tesla_Query.canPlaySession":
+		if e.complexity.Tesla_Query.CanPlaySession == nil {
+			break
+		}
+
+		args, err := ec.field_Tesla_Query_canPlaySession_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Tesla_Query.CanPlaySession(childComplexity, args["id"].(string), args["ownerToken"].(*string)), true
 
 	case "Tesla_Query.gameState":
 		if e.complexity.Tesla_Query.GameState == nil {
@@ -10214,6 +10237,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Tesla_Session.MapName(childComplexity), true
+
+	case "Tesla_Session.ownerToken":
+		if e.complexity.Tesla_Session.OwnerToken == nil {
+			break
+		}
+
+		return e.complexity.Tesla_Session.OwnerToken(childComplexity), true
 
 	case "Tesla_SessionList.count":
 		if e.complexity.Tesla_SessionList.Count == nil {
@@ -15122,6 +15152,11 @@ type Motor_Session {
 	"""
 	lastEvent: Motor_StepEvent
 	"""
+	True when the session belongs to the signed-in viewer's account. False for a guest
+	session and for another account's session; always false for an anonymous request.
+	"""
+	mine: Boolean!
+	"""
 	Secret that proves the caller created this session; keep it private. Returned only by the
 	createSession response that made the session and null everywhere else (queries, lists,
 	subscriptions). It is the credential for playing the session (pass it to setProgram, run, step,
@@ -15727,6 +15762,13 @@ type Tesla_Session {
 	returned again, so store it. Always null on every other query/mutation.
 	"""
 	generatedGridPassword: String
+	"""
+	Only set in the createSession response: the secret that proves this caller
+	created the session. Every write (move, bulkMove, reset, updateSession,
+	deleteSession) needs it, or a sign-in to the owning account. It is never
+	returned again, so store it.
+	"""
+	ownerToken: String
 }
 """
 Everything a client needs to render and reason about one session.
@@ -16418,6 +16460,12 @@ type Tesla_Query {
 	"""
 	session(id: ID!): Tesla_Session!
 	"""
+	Whether this caller may drive the session: true for its creator's ownerToken
+	or owning account, false otherwise. Watching needs no credential, so this is
+	how a UI decides whether to show drive controls.
+	"""
+	canPlaySession(id: ID!, ownerToken: String): Boolean!
+	"""
 	Saved sessions, paged by ` + "`" + `limit` + "`" + `; ` + "`" + `sort` + "`" + `/` + "`" + `order` + "`" + ` control the ranking.
 	"""
 	sessions(sort: Tesla_SessionSort = ACTION, order: Tesla_SortOrder = DESC, limit: Int): Tesla_SessionList!
@@ -16459,29 +16507,32 @@ ownership or the admin key.
 type Tesla_Mutation {
 	"""
 	Start a session on a map. ` + "`" + `mapID` + "`" + ` (or the legacy ` + "`" + `mapName` + "`" + `) selects the map;
-	fog and its radius are opt-in. Move speed is per session.
+	fog and its radius are opt-in. Move speed is per session. The response carries
+	the secret ownerToken needed to change the session later, so keep it.
 	"""
-	createSession(mapID: String, mapName: String, fogEnabled: Boolean = false, fogRadius: Int = 1, gridPassword: String, moveDelayMs: Int): Tesla_Session!
+	createSession(mapID: String, mapName: String, fogEnabled: Boolean = true, fogRadius: Int = 1, gridPassword: String, moveDelayMs: Int): Tesla_Session!
 	"""
-	Delete a session.
+	Delete a session. Creator-only: pass the ownerToken from createSession or be
+	signed in to the owning account (FORBIDDEN otherwise).
 	"""
-	deleteSession(id: ID!): Tesla_DeleteSessionResult!
+	deleteSession(id: ID!, ownerToken: String): Tesla_DeleteSessionResult!
 	"""
-	Rename the save.
+	Rename the save. Creator-only, as deleteSession.
 	"""
-	updateSession(id: ID!, displayName: String!): Tesla_Session!
+	updateSession(id: ID!, displayName: String!, ownerToken: String): Tesla_Session!
 	"""
-	One step. ` + "`" + `reset` + "`" + ` restarts the run before moving.
+	One step. ` + "`" + `reset` + "`" + ` restarts the run before moving. Creator-only, as deleteSession.
 	"""
-	move(sessionID: ID!, direction: Tesla_Direction!, reset: Boolean = false): Tesla_MoveResult!
+	move(sessionID: ID!, direction: Tesla_Direction!, reset: Boolean = false, ownerToken: String): Tesla_MoveResult!
 	"""
 	Several steps in order (at most 50 per call), stopping early on game over.
+	Creator-only, as deleteSession.
 	"""
-	bulkMove(sessionID: ID!, moves: [Tesla_Direction!]!, reset: Boolean = false): Tesla_BulkMoveResult!
+	bulkMove(sessionID: ID!, moves: [Tesla_Direction!]!, reset: Boolean = false, ownerToken: String): Tesla_BulkMoveResult!
 	"""
-	Restart the run.
+	Restart the run. Creator-only, as deleteSession.
 	"""
-	reset(sessionID: ID!): Tesla_GameState!
+	reset(sessionID: ID!, ownerToken: String): Tesla_GameState!
 	"""
 	Creates a DRAFT map owned by the signed-in player (UNAUTHENTICATED otherwise). Update it
 	until it wins, then publishMap.
@@ -25876,6 +25927,11 @@ func (ec *executionContext) field_Tesla_Mutation_bulkMove_args(ctx context.Conte
 		return nil, err
 	}
 	args["reset"] = arg2
+	arg3, err := ec.field_Tesla_Mutation_bulkMove_argsOwnerToken(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["ownerToken"] = arg3
 	return args, nil
 }
 func (ec *executionContext) field_Tesla_Mutation_bulkMove_argsSessionID(
@@ -25929,6 +25985,24 @@ func (ec *executionContext) field_Tesla_Mutation_bulkMove_argsReset(
 	}
 
 	var zeroVal *bool
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Tesla_Mutation_bulkMove_argsOwnerToken(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*string, error) {
+	if _, ok := rawArgs["ownerToken"]; !ok {
+		var zeroVal *string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ownerToken"))
+	if tmp, ok := rawArgs["ownerToken"]; ok {
+		return ec.unmarshalOString2ᚖstring(ctx, tmp)
+	}
+
+	var zeroVal *string
 	return zeroVal, nil
 }
 
@@ -26236,6 +26310,11 @@ func (ec *executionContext) field_Tesla_Mutation_deleteSession_args(ctx context.
 		return nil, err
 	}
 	args["id"] = arg0
+	arg1, err := ec.field_Tesla_Mutation_deleteSession_argsOwnerToken(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["ownerToken"] = arg1
 	return args, nil
 }
 func (ec *executionContext) field_Tesla_Mutation_deleteSession_argsID(
@@ -26253,6 +26332,24 @@ func (ec *executionContext) field_Tesla_Mutation_deleteSession_argsID(
 	}
 
 	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Tesla_Mutation_deleteSession_argsOwnerToken(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*string, error) {
+	if _, ok := rawArgs["ownerToken"]; !ok {
+		var zeroVal *string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ownerToken"))
+	if tmp, ok := rawArgs["ownerToken"]; ok {
+		return ec.unmarshalOString2ᚖstring(ctx, tmp)
+	}
+
+	var zeroVal *string
 	return zeroVal, nil
 }
 
@@ -26274,6 +26371,11 @@ func (ec *executionContext) field_Tesla_Mutation_move_args(ctx context.Context, 
 		return nil, err
 	}
 	args["reset"] = arg2
+	arg3, err := ec.field_Tesla_Mutation_move_argsOwnerToken(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["ownerToken"] = arg3
 	return args, nil
 }
 func (ec *executionContext) field_Tesla_Mutation_move_argsSessionID(
@@ -26330,6 +26432,24 @@ func (ec *executionContext) field_Tesla_Mutation_move_argsReset(
 	return zeroVal, nil
 }
 
+func (ec *executionContext) field_Tesla_Mutation_move_argsOwnerToken(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*string, error) {
+	if _, ok := rawArgs["ownerToken"]; !ok {
+		var zeroVal *string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ownerToken"))
+	if tmp, ok := rawArgs["ownerToken"]; ok {
+		return ec.unmarshalOString2ᚖstring(ctx, tmp)
+	}
+
+	var zeroVal *string
+	return zeroVal, nil
+}
+
 func (ec *executionContext) field_Tesla_Mutation_publishMap_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -26366,6 +26486,11 @@ func (ec *executionContext) field_Tesla_Mutation_reset_args(ctx context.Context,
 		return nil, err
 	}
 	args["sessionID"] = arg0
+	arg1, err := ec.field_Tesla_Mutation_reset_argsOwnerToken(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["ownerToken"] = arg1
 	return args, nil
 }
 func (ec *executionContext) field_Tesla_Mutation_reset_argsSessionID(
@@ -26383,6 +26508,24 @@ func (ec *executionContext) field_Tesla_Mutation_reset_argsSessionID(
 	}
 
 	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Tesla_Mutation_reset_argsOwnerToken(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*string, error) {
+	if _, ok := rawArgs["ownerToken"]; !ok {
+		var zeroVal *string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ownerToken"))
+	if tmp, ok := rawArgs["ownerToken"]; ok {
+		return ec.unmarshalOString2ᚖstring(ctx, tmp)
+	}
+
+	var zeroVal *string
 	return zeroVal, nil
 }
 
@@ -26473,6 +26616,11 @@ func (ec *executionContext) field_Tesla_Mutation_updateSession_args(ctx context.
 		return nil, err
 	}
 	args["displayName"] = arg1
+	arg2, err := ec.field_Tesla_Mutation_updateSession_argsOwnerToken(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["ownerToken"] = arg2
 	return args, nil
 }
 func (ec *executionContext) field_Tesla_Mutation_updateSession_argsID(
@@ -26511,6 +26659,24 @@ func (ec *executionContext) field_Tesla_Mutation_updateSession_argsDisplayName(
 	return zeroVal, nil
 }
 
+func (ec *executionContext) field_Tesla_Mutation_updateSession_argsOwnerToken(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*string, error) {
+	if _, ok := rawArgs["ownerToken"]; !ok {
+		var zeroVal *string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ownerToken"))
+	if tmp, ok := rawArgs["ownerToken"]; ok {
+		return ec.unmarshalOString2ᚖstring(ctx, tmp)
+	}
+
+	var zeroVal *string
+	return zeroVal, nil
+}
+
 func (ec *executionContext) field_Tesla_Mutation_validateMap_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -26536,6 +26702,57 @@ func (ec *executionContext) field_Tesla_Mutation_validateMap_argsMap(
 	}
 
 	var zeroVal model5.GameMapInput
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Tesla_Query_canPlaySession_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := ec.field_Tesla_Query_canPlaySession_argsID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := ec.field_Tesla_Query_canPlaySession_argsOwnerToken(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["ownerToken"] = arg1
+	return args, nil
+}
+func (ec *executionContext) field_Tesla_Query_canPlaySession_argsID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["id"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
+	if tmp, ok := rawArgs["id"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Tesla_Query_canPlaySession_argsOwnerToken(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*string, error) {
+	if _, ok := rawArgs["ownerToken"]; !ok {
+		var zeroVal *string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ownerToken"))
+	if tmp, ok := rawArgs["ownerToken"]; ok {
+		return ec.unmarshalOString2ᚖstring(ctx, tmp)
+	}
+
+	var zeroVal *string
 	return zeroVal, nil
 }
 
@@ -60907,6 +61124,8 @@ func (ec *executionContext) fieldContext_Motor_Admin_pauseSession(ctx context.Co
 				return ec.fieldContext_Motor_Session_bestSteps(ctx, field)
 			case "lastEvent":
 				return ec.fieldContext_Motor_Session_lastEvent(ctx, field)
+			case "mine":
+				return ec.fieldContext_Motor_Session_mine(ctx, field)
 			case "ownerToken":
 				return ec.fieldContext_Motor_Session_ownerToken(ctx, field)
 			}
@@ -63348,6 +63567,8 @@ func (ec *executionContext) fieldContext_Motor_Mutation_createSession(ctx contex
 				return ec.fieldContext_Motor_Session_bestSteps(ctx, field)
 			case "lastEvent":
 				return ec.fieldContext_Motor_Session_lastEvent(ctx, field)
+			case "mine":
+				return ec.fieldContext_Motor_Session_mine(ctx, field)
 			case "ownerToken":
 				return ec.fieldContext_Motor_Session_ownerToken(ctx, field)
 			}
@@ -63488,6 +63709,8 @@ func (ec *executionContext) fieldContext_Motor_Mutation_setProgram(ctx context.C
 				return ec.fieldContext_Motor_Session_bestSteps(ctx, field)
 			case "lastEvent":
 				return ec.fieldContext_Motor_Session_lastEvent(ctx, field)
+			case "mine":
+				return ec.fieldContext_Motor_Session_mine(ctx, field)
 			case "ownerToken":
 				return ec.fieldContext_Motor_Session_ownerToken(ctx, field)
 			}
@@ -63573,6 +63796,8 @@ func (ec *executionContext) fieldContext_Motor_Mutation_run(ctx context.Context,
 				return ec.fieldContext_Motor_Session_bestSteps(ctx, field)
 			case "lastEvent":
 				return ec.fieldContext_Motor_Session_lastEvent(ctx, field)
+			case "mine":
+				return ec.fieldContext_Motor_Session_mine(ctx, field)
 			case "ownerToken":
 				return ec.fieldContext_Motor_Session_ownerToken(ctx, field)
 			}
@@ -63658,6 +63883,8 @@ func (ec *executionContext) fieldContext_Motor_Mutation_pause(ctx context.Contex
 				return ec.fieldContext_Motor_Session_bestSteps(ctx, field)
 			case "lastEvent":
 				return ec.fieldContext_Motor_Session_lastEvent(ctx, field)
+			case "mine":
+				return ec.fieldContext_Motor_Session_mine(ctx, field)
 			case "ownerToken":
 				return ec.fieldContext_Motor_Session_ownerToken(ctx, field)
 			}
@@ -63743,6 +63970,8 @@ func (ec *executionContext) fieldContext_Motor_Mutation_step(ctx context.Context
 				return ec.fieldContext_Motor_Session_bestSteps(ctx, field)
 			case "lastEvent":
 				return ec.fieldContext_Motor_Session_lastEvent(ctx, field)
+			case "mine":
+				return ec.fieldContext_Motor_Session_mine(ctx, field)
 			case "ownerToken":
 				return ec.fieldContext_Motor_Session_ownerToken(ctx, field)
 			}
@@ -63828,6 +64057,8 @@ func (ec *executionContext) fieldContext_Motor_Mutation_reset(ctx context.Contex
 				return ec.fieldContext_Motor_Session_bestSteps(ctx, field)
 			case "lastEvent":
 				return ec.fieldContext_Motor_Session_lastEvent(ctx, field)
+			case "mine":
+				return ec.fieldContext_Motor_Session_mine(ctx, field)
 			case "ownerToken":
 				return ec.fieldContext_Motor_Session_ownerToken(ctx, field)
 			}
@@ -65081,6 +65312,8 @@ func (ec *executionContext) fieldContext_Motor_Query_session(ctx context.Context
 				return ec.fieldContext_Motor_Session_bestSteps(ctx, field)
 			case "lastEvent":
 				return ec.fieldContext_Motor_Session_lastEvent(ctx, field)
+			case "mine":
+				return ec.fieldContext_Motor_Session_mine(ctx, field)
 			case "ownerToken":
 				return ec.fieldContext_Motor_Session_ownerToken(ctx, field)
 			}
@@ -65221,6 +65454,8 @@ func (ec *executionContext) fieldContext_Motor_Query_sessions(ctx context.Contex
 				return ec.fieldContext_Motor_Session_bestSteps(ctx, field)
 			case "lastEvent":
 				return ec.fieldContext_Motor_Session_lastEvent(ctx, field)
+			case "mine":
+				return ec.fieldContext_Motor_Session_mine(ctx, field)
 			case "ownerToken":
 				return ec.fieldContext_Motor_Session_ownerToken(ctx, field)
 			}
@@ -66110,6 +66345,50 @@ func (ec *executionContext) fieldContext_Motor_Session_lastEvent(_ context.Conte
 	return fc, nil
 }
 
+func (ec *executionContext) _Motor_Session_mine(ctx context.Context, field graphql.CollectedField, obj *model3.Session) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Motor_Session_mine(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Mine, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(bool)
+	fc.Result = res
+	return ec.marshalNBoolean2bool(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Motor_Session_mine(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Motor_Session",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Motor_Session_ownerToken(ctx context.Context, field graphql.CollectedField, obj *model3.Session) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Motor_Session_ownerToken(ctx, field)
 	if err != nil {
@@ -66348,6 +66627,8 @@ func (ec *executionContext) fieldContext_Motor_SessionUpdate_session(_ context.C
 				return ec.fieldContext_Motor_Session_bestSteps(ctx, field)
 			case "lastEvent":
 				return ec.fieldContext_Motor_Session_lastEvent(ctx, field)
+			case "mine":
+				return ec.fieldContext_Motor_Session_mine(ctx, field)
 			case "ownerToken":
 				return ec.fieldContext_Motor_Session_ownerToken(ctx, field)
 			}
@@ -77425,6 +77706,8 @@ func (ec *executionContext) fieldContext_Query_tesla(_ context.Context, field gr
 			switch field.Name {
 			case "session":
 				return ec.fieldContext_Tesla_Query_session(ctx, field)
+			case "canPlaySession":
+				return ec.fieldContext_Tesla_Query_canPlaySession(ctx, field)
 			case "sessions":
 				return ec.fieldContext_Tesla_Query_sessions(ctx, field)
 			case "unifiedSessions":
@@ -83472,6 +83755,8 @@ func (ec *executionContext) fieldContext_Tesla_Mutation_createSession(ctx contex
 				return ec.fieldContext_Tesla_Session_gameMap(ctx, field)
 			case "generatedGridPassword":
 				return ec.fieldContext_Tesla_Session_generatedGridPassword(ctx, field)
+			case "ownerToken":
+				return ec.fieldContext_Tesla_Session_ownerToken(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Tesla_Session", field.Name)
 		},
@@ -83504,7 +83789,7 @@ func (ec *executionContext) _Tesla_Mutation_deleteSession(ctx context.Context, f
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Tesla_Mutation().DeleteSession(rctx, obj, fc.Args["id"].(string))
+		return ec.resolvers.Tesla_Mutation().DeleteSession(rctx, obj, fc.Args["id"].(string), fc.Args["ownerToken"].(*string))
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -83563,7 +83848,7 @@ func (ec *executionContext) _Tesla_Mutation_updateSession(ctx context.Context, f
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Tesla_Mutation().UpdateSession(rctx, obj, fc.Args["id"].(string), fc.Args["displayName"].(string))
+		return ec.resolvers.Tesla_Mutation().UpdateSession(rctx, obj, fc.Args["id"].(string), fc.Args["displayName"].(string), fc.Args["ownerToken"].(*string))
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -83604,6 +83889,8 @@ func (ec *executionContext) fieldContext_Tesla_Mutation_updateSession(ctx contex
 				return ec.fieldContext_Tesla_Session_gameMap(ctx, field)
 			case "generatedGridPassword":
 				return ec.fieldContext_Tesla_Session_generatedGridPassword(ctx, field)
+			case "ownerToken":
+				return ec.fieldContext_Tesla_Session_ownerToken(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Tesla_Session", field.Name)
 		},
@@ -83636,7 +83923,7 @@ func (ec *executionContext) _Tesla_Mutation_move(ctx context.Context, field grap
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Tesla_Mutation().Move(rctx, obj, fc.Args["sessionID"].(string), fc.Args["direction"].(model5.Direction), fc.Args["reset"].(*bool))
+		return ec.resolvers.Tesla_Mutation().Move(rctx, obj, fc.Args["sessionID"].(string), fc.Args["direction"].(model5.Direction), fc.Args["reset"].(*bool), fc.Args["ownerToken"].(*string))
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -83705,7 +83992,7 @@ func (ec *executionContext) _Tesla_Mutation_bulkMove(ctx context.Context, field 
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Tesla_Mutation().BulkMove(rctx, obj, fc.Args["sessionID"].(string), fc.Args["moves"].([]model5.Direction), fc.Args["reset"].(*bool))
+		return ec.resolvers.Tesla_Mutation().BulkMove(rctx, obj, fc.Args["sessionID"].(string), fc.Args["moves"].([]model5.Direction), fc.Args["reset"].(*bool), fc.Args["ownerToken"].(*string))
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -83808,7 +84095,7 @@ func (ec *executionContext) _Tesla_Mutation_reset(ctx context.Context, field gra
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Tesla_Mutation().Reset(rctx, obj, fc.Args["sessionID"].(string))
+		return ec.resolvers.Tesla_Mutation().Reset(rctx, obj, fc.Args["sessionID"].(string), fc.Args["ownerToken"].(*string))
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -84666,6 +84953,8 @@ func (ec *executionContext) fieldContext_Tesla_Query_session(ctx context.Context
 				return ec.fieldContext_Tesla_Session_gameMap(ctx, field)
 			case "generatedGridPassword":
 				return ec.fieldContext_Tesla_Session_generatedGridPassword(ctx, field)
+			case "ownerToken":
+				return ec.fieldContext_Tesla_Session_ownerToken(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Tesla_Session", field.Name)
 		},
@@ -84678,6 +84967,61 @@ func (ec *executionContext) fieldContext_Tesla_Query_session(ctx context.Context
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Tesla_Query_session_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Tesla_Query_canPlaySession(ctx context.Context, field graphql.CollectedField, obj *graph5.Resolver) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Tesla_Query_canPlaySession(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Tesla_Query().CanPlaySession(rctx, obj, fc.Args["id"].(string), fc.Args["ownerToken"].(*string))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(bool)
+	fc.Result = res
+	return ec.marshalNBoolean2bool(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Tesla_Query_canPlaySession(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Tesla_Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Tesla_Query_canPlaySession_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -85606,6 +85950,47 @@ func (ec *executionContext) fieldContext_Tesla_Session_generatedGridPassword(_ c
 	return fc, nil
 }
 
+func (ec *executionContext) _Tesla_Session_ownerToken(ctx context.Context, field graphql.CollectedField, obj *model5.Session) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Tesla_Session_ownerToken(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.OwnerToken, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*string)
+	fc.Result = res
+	return ec.marshalOString2ᚖstring(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Tesla_Session_ownerToken(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Tesla_Session",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Tesla_SessionList_count(ctx context.Context, field graphql.CollectedField, obj *model5.SessionList) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Tesla_SessionList_count(ctx, field)
 	if err != nil {
@@ -85749,6 +86134,8 @@ func (ec *executionContext) fieldContext_Tesla_SessionList_sessions(_ context.Co
 				return ec.fieldContext_Tesla_Session_gameMap(ctx, field)
 			case "generatedGridPassword":
 				return ec.fieldContext_Tesla_Session_generatedGridPassword(ctx, field)
+			case "ownerToken":
+				return ec.fieldContext_Tesla_Session_ownerToken(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Tesla_Session", field.Name)
 		},
@@ -99709,6 +100096,11 @@ func (ec *executionContext) _Motor_Session(ctx context.Context, sel ast.Selectio
 			out.Values[i] = ec._Motor_Session_bestSteps(ctx, field, obj)
 		case "lastEvent":
 			out.Values[i] = ec._Motor_Session_lastEvent(ctx, field, obj)
+		case "mine":
+			out.Values[i] = ec._Motor_Session_mine(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "ownerToken":
 			out.Values[i] = ec._Motor_Session_ownerToken(ctx, field, obj)
 		default:
@@ -103218,6 +103610,42 @@ func (ec *executionContext) _Tesla_Query(ctx context.Context, sel ast.SelectionS
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "canPlaySession":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Tesla_Query_canPlaySession(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "sessions":
 			field := field
 
@@ -103538,6 +103966,8 @@ func (ec *executionContext) _Tesla_Session(ctx context.Context, sel ast.Selectio
 			}
 		case "generatedGridPassword":
 			out.Values[i] = ec._Tesla_Session_generatedGridPassword(ctx, field, obj)
+		case "ownerToken":
+			out.Values[i] = ec._Tesla_Session_ownerToken(ctx, field, obj)
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}

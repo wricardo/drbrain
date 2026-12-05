@@ -1,7 +1,7 @@
 export const UPDATE_SESSION_MUTATION = `
-  mutation UpdateSession($id: ID!, $displayName: String!) {
+  mutation UpdateSession($id: ID!, $displayName: String!, $ownerToken: String) {
     tesla {
-      updateSession(id: $id, displayName: $displayName) {
+      updateSession(id: $id, displayName: $displayName, ownerToken: $ownerToken) {
         id
         displayName
         mapName
@@ -149,6 +149,7 @@ export const CREATE_SESSION_MUTATION = `
       createSession(mapID: $mapID, fogEnabled: $fogEnabled, fogRadius: $fogRadius, gridPassword: $gridPassword, moveDelayMs: $moveDelayMs) {
         id
         mapName
+        ownerToken
         generatedGridPassword
       }
     }
@@ -156,9 +157,9 @@ export const CREATE_SESSION_MUTATION = `
 `;
 
 export const MOVE_MUTATION = `
-  mutation Move($sessionID: ID!, $direction: Tesla_Direction!) {
+  mutation Move($sessionID: ID!, $direction: Tesla_Direction!, $ownerToken: String) {
     tesla {
-      move(sessionID: $sessionID, direction: $direction) {
+      move(sessionID: $sessionID, direction: $direction, ownerToken: $ownerToken) {
         success
         message
         attemptedTo { x y tileChar tileType passable }
@@ -185,9 +186,9 @@ export const MOVE_MUTATION = `
 `;
 
 export const RESET_MUTATION = `
-  mutation Reset($sessionID: ID!) {
+  mutation Reset($sessionID: ID!, $ownerToken: String) {
     tesla {
-      reset(sessionID: $sessionID) {
+      reset(sessionID: $sessionID, ownerToken: $ownerToken) {
         battery
         maxBattery
         score
@@ -255,6 +256,14 @@ export const ANALYTICS_SESSIONS_QUERY = `
           }
         }
       }
+    }
+  }
+`;
+
+export const CAN_PLAY_QUERY = `
+  query CanPlaySession($id: ID!, $ownerToken: String) {
+    tesla {
+      canPlaySession(id: $id, ownerToken: $ownerToken)
     }
   }
 `;

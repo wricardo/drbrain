@@ -124,9 +124,13 @@ export const MAX_OWN_SESSIONS = 200;
  * Remembers the session this browser created most recently (for the home
  * "Continue" card) and adds it to the list of sessions this browser owns (so
  * the leaderboard can highlight its entries and "My runs" can find them).
+ * `accountOwned` marks a session the server created for the signed-in account:
+ * its token is still kept (an AI agent can use it), but it is never offered as
+ * a guest run to claim.
  */
-export function rememberSession(id: string, ownerToken?: string | null): void {
+export function rememberSession(id: string, ownerToken?: string | null, accountOwned = false): void {
 	if (ownerToken) rememberOwnerToken(id, ownerToken);
+	if (accountOwned) markAccountOwned(id);
 	try {
 		localStorage.setItem(LAST_SESSION_KEY, id);
 	} catch {
@@ -142,6 +146,29 @@ export function rememberSession(id: string, ownerToken?: string | null): void {
 }
 
 const OWNER_TOKENS_KEY = 'drbrain-motor-programming.ownerTokens';
+const ACCOUNT_OWNED_KEY = 'drbrain-motor-programming.accountOwned';
+
+/** Session ids this browser created while signed in (oldest first); [] when none. */
+export function accountOwnedIds(): string[] {
+	try {
+		const raw = localStorage.getItem(ACCOUNT_OWNED_KEY);
+		const parsed: unknown = raw ? JSON.parse(raw) : [];
+		return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+	} catch {
+		return [];
+	}
+}
+
+/** Records that a session already belongs to the signed-in account, so it is not offered for claiming. */
+export function markAccountOwned(id: string): void {
+	try {
+		const ids = accountOwnedIds().filter((x) => x !== id);
+		ids.push(id);
+		localStorage.setItem(ACCOUNT_OWNED_KEY, JSON.stringify(ids.slice(-MAX_OWN_SESSIONS)));
+	} catch {
+		// storage unavailable: the banner may still offer the run once
+	}
+}
 
 /**
  * Remembers the secret owner token the server returned when this browser created
@@ -195,9 +222,11 @@ export function ownsSession(id: string): boolean {
 	return ownerTokenFor(id) !== null;
 }
 
-/** What to send to claimSessions: this browser's sessions that have an owner token (at most max). */
+/** What to send to claimSessions: this browser's guest sessions that have an owner token (at most max). */
 export function claimableSessions(max = 100): { sessionID: string; ownerToken: string }[] {
+	const owned = new Set(accountOwnedIds());
 	return Object.entries(ownerTokens())
+		.filter(([sessionID]) => !owned.has(sessionID))
 		.slice(-max)
 		.map(([sessionID, ownerToken]) => ({ sessionID, ownerToken }));
 }
@@ -208,6 +237,8 @@ export function forgetOwnerTokens(ids: string[]): void {
 		const all = ownerTokens();
 		for (const id of ids) delete all[id];
 		localStorage.setItem(OWNER_TOKENS_KEY, JSON.stringify(all));
+		const owned = accountOwnedIds().filter((id) => !ids.includes(id));
+		localStorage.setItem(ACCOUNT_OWNED_KEY, JSON.stringify(owned));
 	} catch {
 		// ignore
 	}
@@ -217,6 +248,7 @@ export function forgetOwnerTokens(ids: string[]): void {
 export function forgetAllOwnerTokens(): void {
 	try {
 		localStorage.removeItem(OWNER_TOKENS_KEY);
+		localStorage.removeItem(ACCOUNT_OWNED_KEY);
 	} catch {
 		// ignore
 	}

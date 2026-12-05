@@ -117,6 +117,7 @@ mutation {
   tesla {
     createSession(mapID: "easy") {
       id
+      ownerToken
       mapName
       gameState { playerPos { x y } battery score message fogRadius nearbyGrid { x y type allowedDirections } }
     }
@@ -127,9 +128,9 @@ mutation {
 Move:
 
 ```graphql
-mutation Move($sessionID: ID!) {
+mutation Move($sessionID: ID!, $ownerToken: String!) {
   tesla {
-    move(sessionID: $sessionID, direction: RIGHT) {
+    move(sessionID: $sessionID, ownerToken: $ownerToken, direction: RIGHT) {
       success
       message
       gameState { playerPos { x y } battery score victory gameOver }

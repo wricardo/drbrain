@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '@drbrain/ui/components/PageHeader.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { api, ApiError, type CityInfo } from '$lib/delivery/api';
@@ -57,20 +58,17 @@
 </svelte:head>
 
 <div class="db-container py-8">
-	<header class="mb-6 flex flex-wrap items-end justify-between gap-4">
-		<div>
-			<p class="db-kicker">Delivery</p>
-			<h1 class="text-3xl font-bold tracking-tight">Cities</h1>
-			<p class="mt-1 max-w-2xl text-sm text-muted">
-				Pick a published city or one of your drafts. Published cities are open to everyone.
-			</p>
-		</div>
-		{#if signedIn}
-			<Button href="/delivery/editor">New city <span aria-hidden="true">→</span></Button>
-		{:else if $account.loaded}
-			<Button href={editorHref} variant="secondary">Sign in to author</Button>
-		{/if}
-	</header>
+	<div class="mb-6">
+	<PageHeader title="Cities" description="Pick a published city or one of your drafts. Published cities are open to everyone.">
+		{#snippet actions()}
+			{#if signedIn}
+				<Button href="/delivery/editor" variant="secondary">New city</Button>
+			{:else if $account.loaded}
+				<Button href={editorHref} variant="secondary">Sign in to author</Button>
+			{/if}
+		{/snippet}
+	</PageHeader>
+	</div>
 
 	{#if !signedIn && $account.loaded}
 		<div class="db-panel mb-6 flex flex-wrap items-center justify-between gap-3 p-4">

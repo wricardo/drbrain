@@ -203,17 +203,17 @@ type ComplexityRoot struct {
 	}
 
 	Mutation struct {
-		BulkMove      func(childComplexity int, sessionID string, moves []model.Direction, reset *bool) int
+		BulkMove      func(childComplexity int, sessionID string, moves []model.Direction, reset *bool, ownerToken *string) int
 		ClaimMap      func(childComplexity int, name string, editKey string) int
 		CreateMap     func(childComplexity int, name string, mapArg model.GameMapInput) int
 		CreateSession func(childComplexity int, mapID *string, mapName *string, fogEnabled *bool, fogRadius *int, gridPassword *string, moveDelayMs *int) int
 		DeleteMap     func(childComplexity int, name string, editKey *string) int
-		DeleteSession func(childComplexity int, id string) int
-		Move          func(childComplexity int, sessionID string, direction model.Direction, reset *bool) int
+		DeleteSession func(childComplexity int, id string, ownerToken *string) int
+		Move          func(childComplexity int, sessionID string, direction model.Direction, reset *bool, ownerToken *string) int
 		PublishMap    func(childComplexity int, name string) int
-		Reset         func(childComplexity int, sessionID string) int
+		Reset         func(childComplexity int, sessionID string, ownerToken *string) int
 		UpdateMap     func(childComplexity int, name string, patch model.GameMapPatchInput, editKey *string) int
-		UpdateSession func(childComplexity int, id string, displayName string) int
+		UpdateSession func(childComplexity int, id string, displayName string, ownerToken *string) int
 		ValidateMap   func(childComplexity int, mapArg model.GameMapInput) int
 	}
 
@@ -233,6 +233,7 @@ type ComplexityRoot struct {
 	}
 
 	Query struct {
+		CanPlaySession  func(childComplexity int, id string, ownerToken *string) int
 		GameState       func(childComplexity int, sessionID string) int
 		History         func(childComplexity int, sessionID string, page *int, limit *int, order *model.SortOrder) int
 		Map             func(childComplexity int, name string, password *string) int
@@ -252,6 +253,7 @@ type ComplexityRoot struct {
 		ID                    func(childComplexity int) int
 		LastActionAt          func(childComplexity int) int
 		MapName               func(childComplexity int) int
+		OwnerToken            func(childComplexity int) int
 	}
 
 	SessionList struct {
@@ -310,11 +312,11 @@ type GameStateResolver interface {
 }
 type MutationResolver interface {
 	CreateSession(ctx context.Context, mapID *string, mapName *string, fogEnabled *bool, fogRadius *int, gridPassword *string, moveDelayMs *int) (*model.Session, error)
-	DeleteSession(ctx context.Context, id string) (*model.DeleteSessionResult, error)
-	UpdateSession(ctx context.Context, id string, displayName string) (*model.Session, error)
-	Move(ctx context.Context, sessionID string, direction model.Direction, reset *bool) (*model.MoveResult, error)
-	BulkMove(ctx context.Context, sessionID string, moves []model.Direction, reset *bool) (*model.BulkMoveResult, error)
-	Reset(ctx context.Context, sessionID string) (*model.GameState, error)
+	DeleteSession(ctx context.Context, id string, ownerToken *string) (*model.DeleteSessionResult, error)
+	UpdateSession(ctx context.Context, id string, displayName string, ownerToken *string) (*model.Session, error)
+	Move(ctx context.Context, sessionID string, direction model.Direction, reset *bool, ownerToken *string) (*model.MoveResult, error)
+	BulkMove(ctx context.Context, sessionID string, moves []model.Direction, reset *bool, ownerToken *string) (*model.BulkMoveResult, error)
+	Reset(ctx context.Context, sessionID string, ownerToken *string) (*model.GameState, error)
 	CreateMap(ctx context.Context, name string, mapArg model.GameMapInput) (*model.GameMap, error)
 	UpdateMap(ctx context.Context, name string, patch model.GameMapPatchInput, editKey *string) (*model.GameMap, error)
 	PublishMap(ctx context.Context, name string) (*model.GameMap, error)
@@ -324,6 +326,7 @@ type MutationResolver interface {
 }
 type QueryResolver interface {
 	Session(ctx context.Context, id string) (*model.Session, error)
+	CanPlaySession(ctx context.Context, id string, ownerToken *string) (bool, error)
 	Sessions(ctx context.Context, sort *model.SessionSort, order *model.SortOrder, limit *int) (*model.SessionList, error)
 	UnifiedSessions(ctx context.Context, mapName *string) (*model.UnifiedSessions, error)
 	GameState(ctx context.Context, sessionID string) (*model.GameState, error)
@@ -1146,7 +1149,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.complexity.Mutation.BulkMove(childComplexity, args["sessionID"].(string), args["moves"].([]model.Direction), args["reset"].(*bool)), true
+		return e.complexity.Mutation.BulkMove(childComplexity, args["sessionID"].(string), args["moves"].([]model.Direction), args["reset"].(*bool), args["ownerToken"].(*string)), true
 
 	case "Mutation.claimMap":
 		if e.complexity.Mutation.ClaimMap == nil {
@@ -1206,7 +1209,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.complexity.Mutation.DeleteSession(childComplexity, args["id"].(string)), true
+		return e.complexity.Mutation.DeleteSession(childComplexity, args["id"].(string), args["ownerToken"].(*string)), true
 
 	case "Mutation.move":
 		if e.complexity.Mutation.Move == nil {
@@ -1218,7 +1221,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.complexity.Mutation.Move(childComplexity, args["sessionID"].(string), args["direction"].(model.Direction), args["reset"].(*bool)), true
+		return e.complexity.Mutation.Move(childComplexity, args["sessionID"].(string), args["direction"].(model.Direction), args["reset"].(*bool), args["ownerToken"].(*string)), true
 
 	case "Mutation.publishMap":
 		if e.complexity.Mutation.PublishMap == nil {
@@ -1242,7 +1245,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.complexity.Mutation.Reset(childComplexity, args["sessionID"].(string)), true
+		return e.complexity.Mutation.Reset(childComplexity, args["sessionID"].(string), args["ownerToken"].(*string)), true
 
 	case "Mutation.updateMap":
 		if e.complexity.Mutation.UpdateMap == nil {
@@ -1266,7 +1269,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.complexity.Mutation.UpdateSession(childComplexity, args["id"].(string), args["displayName"].(string)), true
+		return e.complexity.Mutation.UpdateSession(childComplexity, args["id"].(string), args["displayName"].(string), args["ownerToken"].(*string)), true
 
 	case "Mutation.validateMap":
 		if e.complexity.Mutation.ValidateMap == nil {
@@ -1321,6 +1324,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.ProgressSeries.SessionID(childComplexity), true
+
+	case "Query.canPlaySession":
+		if e.complexity.Query.CanPlaySession == nil {
+			break
+		}
+
+		args, err := ec.field_Query_canPlaySession_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Query.CanPlaySession(childComplexity, args["id"].(string), args["ownerToken"].(*string)), true
 
 	case "Query.gameState":
 		if e.complexity.Query.GameState == nil {
@@ -1468,6 +1483,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Session.MapName(childComplexity), true
+
+	case "Session.ownerToken":
+		if e.complexity.Session.OwnerToken == nil {
+			break
+		}
+
+		return e.complexity.Session.OwnerToken(childComplexity), true
 
 	case "SessionList.count":
 		if e.complexity.SessionList.Count == nil {
@@ -2031,6 +2053,13 @@ type Session {
 	returned again, so store it. Always null on every other query/mutation.
 	"""
 	generatedGridPassword: String
+	"""
+	Only set in the createSession response: the secret that proves this caller
+	created the session. Every write (move, bulkMove, reset, updateSession,
+	deleteSession) needs it, or a sign-in to the owning account. It is never
+	returned again, so store it.
+	"""
+	ownerToken: String
 }
 """
 Everything a client needs to render and reason about one session.
@@ -2722,6 +2751,12 @@ type Query {
 	"""
 	session(id: ID!): Session!
 	"""
+	Whether this caller may drive the session: true for its creator's ownerToken
+	or owning account, false otherwise. Watching needs no credential, so this is
+	how a UI decides whether to show drive controls.
+	"""
+	canPlaySession(id: ID!, ownerToken: String): Boolean!
+	"""
 	Saved sessions, paged by ` + "`" + `limit` + "`" + `; ` + "`" + `sort` + "`" + `/` + "`" + `order` + "`" + ` control the ranking.
 	"""
 	sessions(sort: SessionSort = ACTION, order: SortOrder = DESC, limit: Int): SessionList!
@@ -2763,29 +2798,32 @@ ownership or the admin key.
 type Mutation {
 	"""
 	Start a session on a map. ` + "`" + `mapID` + "`" + ` (or the legacy ` + "`" + `mapName` + "`" + `) selects the map;
-	fog and its radius are opt-in. Move speed is per session.
+	fog and its radius are opt-in. Move speed is per session. The response carries
+	the secret ownerToken needed to change the session later, so keep it.
 	"""
-	createSession(mapID: String, mapName: String, fogEnabled: Boolean = false, fogRadius: Int = 1, gridPassword: String, moveDelayMs: Int): Session!
+	createSession(mapID: String, mapName: String, fogEnabled: Boolean = true, fogRadius: Int = 1, gridPassword: String, moveDelayMs: Int): Session!
 	"""
-	Delete a session.
+	Delete a session. Creator-only: pass the ownerToken from createSession or be
+	signed in to the owning account (FORBIDDEN otherwise).
 	"""
-	deleteSession(id: ID!): DeleteSessionResult!
+	deleteSession(id: ID!, ownerToken: String): DeleteSessionResult!
 	"""
-	Rename the save.
+	Rename the save. Creator-only, as deleteSession.
 	"""
-	updateSession(id: ID!, displayName: String!): Session!
+	updateSession(id: ID!, displayName: String!, ownerToken: String): Session!
 	"""
-	One step. ` + "`" + `reset` + "`" + ` restarts the run before moving.
+	One step. ` + "`" + `reset` + "`" + ` restarts the run before moving. Creator-only, as deleteSession.
 	"""
-	move(sessionID: ID!, direction: Direction!, reset: Boolean = false): MoveResult!
+	move(sessionID: ID!, direction: Direction!, reset: Boolean = false, ownerToken: String): MoveResult!
 	"""
 	Several steps in order (at most 50 per call), stopping early on game over.
+	Creator-only, as deleteSession.
 	"""
-	bulkMove(sessionID: ID!, moves: [Direction!]!, reset: Boolean = false): BulkMoveResult!
+	bulkMove(sessionID: ID!, moves: [Direction!]!, reset: Boolean = false, ownerToken: String): BulkMoveResult!
 	"""
-	Restart the run.
+	Restart the run. Creator-only, as deleteSession.
 	"""
-	reset(sessionID: ID!): GameState!
+	reset(sessionID: ID!, ownerToken: String): GameState!
 	"""
 	Creates a DRAFT map owned by the signed-in player (UNAUTHENTICATED otherwise). Update it
 	until it wins, then publishMap.
@@ -2910,6 +2948,11 @@ func (ec *executionContext) field_Mutation_bulkMove_args(ctx context.Context, ra
 		return nil, err
 	}
 	args["reset"] = arg2
+	arg3, err := ec.field_Mutation_bulkMove_argsOwnerToken(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["ownerToken"] = arg3
 	return args, nil
 }
 func (ec *executionContext) field_Mutation_bulkMove_argsSessionID(
@@ -2963,6 +3006,24 @@ func (ec *executionContext) field_Mutation_bulkMove_argsReset(
 	}
 
 	var zeroVal *bool
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_bulkMove_argsOwnerToken(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*string, error) {
+	if _, ok := rawArgs["ownerToken"]; !ok {
+		var zeroVal *string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ownerToken"))
+	if tmp, ok := rawArgs["ownerToken"]; ok {
+		return ec.unmarshalOString2ᚖstring(ctx, tmp)
+	}
+
+	var zeroVal *string
 	return zeroVal, nil
 }
 
@@ -3270,6 +3331,11 @@ func (ec *executionContext) field_Mutation_deleteSession_args(ctx context.Contex
 		return nil, err
 	}
 	args["id"] = arg0
+	arg1, err := ec.field_Mutation_deleteSession_argsOwnerToken(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["ownerToken"] = arg1
 	return args, nil
 }
 func (ec *executionContext) field_Mutation_deleteSession_argsID(
@@ -3287,6 +3353,24 @@ func (ec *executionContext) field_Mutation_deleteSession_argsID(
 	}
 
 	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_deleteSession_argsOwnerToken(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*string, error) {
+	if _, ok := rawArgs["ownerToken"]; !ok {
+		var zeroVal *string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ownerToken"))
+	if tmp, ok := rawArgs["ownerToken"]; ok {
+		return ec.unmarshalOString2ᚖstring(ctx, tmp)
+	}
+
+	var zeroVal *string
 	return zeroVal, nil
 }
 
@@ -3308,6 +3392,11 @@ func (ec *executionContext) field_Mutation_move_args(ctx context.Context, rawArg
 		return nil, err
 	}
 	args["reset"] = arg2
+	arg3, err := ec.field_Mutation_move_argsOwnerToken(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["ownerToken"] = arg3
 	return args, nil
 }
 func (ec *executionContext) field_Mutation_move_argsSessionID(
@@ -3364,6 +3453,24 @@ func (ec *executionContext) field_Mutation_move_argsReset(
 	return zeroVal, nil
 }
 
+func (ec *executionContext) field_Mutation_move_argsOwnerToken(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*string, error) {
+	if _, ok := rawArgs["ownerToken"]; !ok {
+		var zeroVal *string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ownerToken"))
+	if tmp, ok := rawArgs["ownerToken"]; ok {
+		return ec.unmarshalOString2ᚖstring(ctx, tmp)
+	}
+
+	var zeroVal *string
+	return zeroVal, nil
+}
+
 func (ec *executionContext) field_Mutation_publishMap_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -3400,6 +3507,11 @@ func (ec *executionContext) field_Mutation_reset_args(ctx context.Context, rawAr
 		return nil, err
 	}
 	args["sessionID"] = arg0
+	arg1, err := ec.field_Mutation_reset_argsOwnerToken(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["ownerToken"] = arg1
 	return args, nil
 }
 func (ec *executionContext) field_Mutation_reset_argsSessionID(
@@ -3417,6 +3529,24 @@ func (ec *executionContext) field_Mutation_reset_argsSessionID(
 	}
 
 	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_reset_argsOwnerToken(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*string, error) {
+	if _, ok := rawArgs["ownerToken"]; !ok {
+		var zeroVal *string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ownerToken"))
+	if tmp, ok := rawArgs["ownerToken"]; ok {
+		return ec.unmarshalOString2ᚖstring(ctx, tmp)
+	}
+
+	var zeroVal *string
 	return zeroVal, nil
 }
 
@@ -3507,6 +3637,11 @@ func (ec *executionContext) field_Mutation_updateSession_args(ctx context.Contex
 		return nil, err
 	}
 	args["displayName"] = arg1
+	arg2, err := ec.field_Mutation_updateSession_argsOwnerToken(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["ownerToken"] = arg2
 	return args, nil
 }
 func (ec *executionContext) field_Mutation_updateSession_argsID(
@@ -3542,6 +3677,24 @@ func (ec *executionContext) field_Mutation_updateSession_argsDisplayName(
 	}
 
 	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_updateSession_argsOwnerToken(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*string, error) {
+	if _, ok := rawArgs["ownerToken"]; !ok {
+		var zeroVal *string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ownerToken"))
+	if tmp, ok := rawArgs["ownerToken"]; ok {
+		return ec.unmarshalOString2ᚖstring(ctx, tmp)
+	}
+
+	var zeroVal *string
 	return zeroVal, nil
 }
 
@@ -3598,6 +3751,57 @@ func (ec *executionContext) field_Query___type_argsName(
 	}
 
 	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Query_canPlaySession_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := ec.field_Query_canPlaySession_argsID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := ec.field_Query_canPlaySession_argsOwnerToken(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["ownerToken"] = arg1
+	return args, nil
+}
+func (ec *executionContext) field_Query_canPlaySession_argsID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["id"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
+	if tmp, ok := rawArgs["id"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Query_canPlaySession_argsOwnerToken(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*string, error) {
+	if _, ok := rawArgs["ownerToken"]; !ok {
+		var zeroVal *string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ownerToken"))
+	if tmp, ok := rawArgs["ownerToken"]; ok {
+		return ec.unmarshalOString2ᚖstring(ctx, tmp)
+	}
+
+	var zeroVal *string
 	return zeroVal, nil
 }
 
@@ -9393,6 +9597,8 @@ func (ec *executionContext) fieldContext_Mutation_createSession(ctx context.Cont
 				return ec.fieldContext_Session_gameMap(ctx, field)
 			case "generatedGridPassword":
 				return ec.fieldContext_Session_generatedGridPassword(ctx, field)
+			case "ownerToken":
+				return ec.fieldContext_Session_ownerToken(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Session", field.Name)
 		},
@@ -9425,7 +9631,7 @@ func (ec *executionContext) _Mutation_deleteSession(ctx context.Context, field g
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Mutation().DeleteSession(rctx, fc.Args["id"].(string))
+		return ec.resolvers.Mutation().DeleteSession(rctx, fc.Args["id"].(string), fc.Args["ownerToken"].(*string))
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -9484,7 +9690,7 @@ func (ec *executionContext) _Mutation_updateSession(ctx context.Context, field g
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Mutation().UpdateSession(rctx, fc.Args["id"].(string), fc.Args["displayName"].(string))
+		return ec.resolvers.Mutation().UpdateSession(rctx, fc.Args["id"].(string), fc.Args["displayName"].(string), fc.Args["ownerToken"].(*string))
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -9525,6 +9731,8 @@ func (ec *executionContext) fieldContext_Mutation_updateSession(ctx context.Cont
 				return ec.fieldContext_Session_gameMap(ctx, field)
 			case "generatedGridPassword":
 				return ec.fieldContext_Session_generatedGridPassword(ctx, field)
+			case "ownerToken":
+				return ec.fieldContext_Session_ownerToken(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Session", field.Name)
 		},
@@ -9557,7 +9765,7 @@ func (ec *executionContext) _Mutation_move(ctx context.Context, field graphql.Co
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Mutation().Move(rctx, fc.Args["sessionID"].(string), fc.Args["direction"].(model.Direction), fc.Args["reset"].(*bool))
+		return ec.resolvers.Mutation().Move(rctx, fc.Args["sessionID"].(string), fc.Args["direction"].(model.Direction), fc.Args["reset"].(*bool), fc.Args["ownerToken"].(*string))
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -9626,7 +9834,7 @@ func (ec *executionContext) _Mutation_bulkMove(ctx context.Context, field graphq
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Mutation().BulkMove(rctx, fc.Args["sessionID"].(string), fc.Args["moves"].([]model.Direction), fc.Args["reset"].(*bool))
+		return ec.resolvers.Mutation().BulkMove(rctx, fc.Args["sessionID"].(string), fc.Args["moves"].([]model.Direction), fc.Args["reset"].(*bool), fc.Args["ownerToken"].(*string))
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -9729,7 +9937,7 @@ func (ec *executionContext) _Mutation_reset(ctx context.Context, field graphql.C
 	}()
 	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
 		ctx = rctx // use context from middleware stack in children
-		return ec.resolvers.Mutation().Reset(rctx, fc.Args["sessionID"].(string))
+		return ec.resolvers.Mutation().Reset(rctx, fc.Args["sessionID"].(string), fc.Args["ownerToken"].(*string))
 	})
 	if err != nil {
 		ec.Error(ctx, err)
@@ -10587,6 +10795,8 @@ func (ec *executionContext) fieldContext_Query_session(ctx context.Context, fiel
 				return ec.fieldContext_Session_gameMap(ctx, field)
 			case "generatedGridPassword":
 				return ec.fieldContext_Session_generatedGridPassword(ctx, field)
+			case "ownerToken":
+				return ec.fieldContext_Session_ownerToken(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Session", field.Name)
 		},
@@ -10599,6 +10809,61 @@ func (ec *executionContext) fieldContext_Query_session(ctx context.Context, fiel
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Query_session_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_canPlaySession(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Query_canPlaySession(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Query().CanPlaySession(rctx, fc.Args["id"].(string), fc.Args["ownerToken"].(*string))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(bool)
+	fc.Result = res
+	return ec.marshalNBoolean2bool(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Query_canPlaySession(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_canPlaySession_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -11658,6 +11923,47 @@ func (ec *executionContext) fieldContext_Session_generatedGridPassword(_ context
 	return fc, nil
 }
 
+func (ec *executionContext) _Session_ownerToken(ctx context.Context, field graphql.CollectedField, obj *model.Session) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Session_ownerToken(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.OwnerToken, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*string)
+	fc.Result = res
+	return ec.marshalOString2ᚖstring(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Session_ownerToken(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Session",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _SessionList_count(ctx context.Context, field graphql.CollectedField, obj *model.SessionList) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_SessionList_count(ctx, field)
 	if err != nil {
@@ -11801,6 +12107,8 @@ func (ec *executionContext) fieldContext_SessionList_sessions(_ context.Context,
 				return ec.fieldContext_Session_gameMap(ctx, field)
 			case "generatedGridPassword":
 				return ec.fieldContext_Session_generatedGridPassword(ctx, field)
+			case "ownerToken":
+				return ec.fieldContext_Session_ownerToken(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Session", field.Name)
 		},
@@ -16735,6 +17043,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "canPlaySession":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_canPlaySession(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "sessions":
 			field := field
 
@@ -16965,6 +17295,8 @@ func (ec *executionContext) _Session(ctx context.Context, sel ast.SelectionSet, 
 			}
 		case "generatedGridPassword":
 			out.Values[i] = ec._Session_generatedGridPassword(ctx, field, obj)
+		case "ownerToken":
+			out.Values[i] = ec._Session_ownerToken(ctx, field, obj)
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}

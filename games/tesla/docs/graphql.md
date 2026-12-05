@@ -52,7 +52,7 @@ curl -s http://127.0.0.1:8181/graphql \
 
 | Mutation | Description |
 | --- | --- |
-| `createSession(mapID: String, mapName: String, fogEnabled: Boolean = false, fogRadius: Int = 1, gridPassword: String, moveDelayMs: Int): Session!` | Create a new game session. `mapID` and `mapName` are aliases; pass one of them (prefer `mapID`). If neither is passed, the service default map is used. With `fogEnabled: true`, `grid` requires `gridPassword`; if you omit it, the server generates one and returns it once in `generatedGridPassword`. |
+| `createSession(mapID: String, mapName: String, fogEnabled: Boolean = true, fogRadius: Int = 1, gridPassword: String, moveDelayMs: Int): Session!` | Create a new game session. `mapID` and `mapName` are aliases; pass one of them (prefer `mapID`). If neither is passed, the service default map is used. With `fogEnabled: true`, `grid` requires `gridPassword`; if you omit it, the server generates one and returns it once in `generatedGridPassword`. |
 | `deleteSession(id: ID!): DeleteSessionResult!` | Delete a saved session. |
 | `updateSession(id: ID!, displayName: String!): Session!` | Set a session's display name. |
 | `move(sessionID: ID!, direction: Direction!, reset: Boolean = false): MoveResult!` | Execute one move. Optional `reset: true` resets the session before moving. Broadcasts a session update. |

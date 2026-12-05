@@ -80,6 +80,14 @@ func (m *mockGameService) ClaimMap(context.Context, string, string, string) (*se
 func (m *mockGameService) UpdateSessionDisplayName(ctx context.Context, sessionID, displayName string) (*service.SessionInfo, error) {
 	return &service.SessionInfo{}, nil
 }
+func (m *mockGameService) AuthorizeSessionEdit(context.Context, string, service.SessionActor) error {
+	return nil
+}
+
+func (m *mockGameService) AuthorizeSessionChange(context.Context, string, service.SessionActor) error {
+	return nil
+}
+
 func (m *mockGameService) Move(ctx context.Context, sessionID, direction string, reset bool) (*service.MoveResult, error) {
 	if m.moveFunc != nil {
 		return m.moveFunc(ctx, sessionID, direction, reset)

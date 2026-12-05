@@ -423,7 +423,7 @@ func TestSessionConversionDerivesTreatsRemaining(t *testing.T) {
 	m := mustMap(t, "m")
 	vm := engine.NewVMState(m)
 	s := &service.Session{ID: "s", MapID: "m", Map: m, VM: vm, Seq: 3, BestSteps: 0}
-	got := toSession(s, true)
+	got := toSession(s, true, "")
 	if len(got.VM.TreatsRemaining) != 1 || got.VM.TreatsRemaining[0].X != 2 || got.VM.TreatsRemaining[0].Y != 1 {
 		t.Fatalf("treatsRemaining = %+v", got.VM.TreatsRemaining)
 	}
@@ -435,6 +435,21 @@ func TestSessionConversionDerivesTreatsRemaining(t *testing.T) {
 	}
 	if got.Seq != 3 || got.VM.Facing != model.FacingRight {
 		t.Fatalf("seq/facing = %d/%s", got.Seq, got.VM.Facing)
+	}
+}
+
+func TestSessionConversionMineFollowsViewerAccount(t *testing.T) {
+	m := mustMap(t, "m")
+	s := &service.Session{ID: "s", Map: m, VM: engine.NewVMState(m), AccountID: "acct-1"}
+	if !toSession(s, false, "acct-1").Mine {
+		t.Fatal("owning account must see mine=true")
+	}
+	if toSession(s, false, "acct-2").Mine || toSession(s, false, "").Mine {
+		t.Fatal("another account or a guest must see mine=false")
+	}
+	guest := &service.Session{ID: "g", Map: m, VM: engine.NewVMState(m)}
+	if toSession(guest, false, "acct-1").Mine {
+		t.Fatal("a guest session is never mine")
 	}
 }
 

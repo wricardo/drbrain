@@ -4582,6 +4582,11 @@ type Motor_Session {
 	"""
 	lastEvent: Motor_StepEvent
 	"""
+	True when the session belongs to the signed-in viewer's account. False for a guest
+	session and for another account's session; always false for an anonymous request.
+	"""
+	mine: Boolean!
+	"""
 	Secret that proves the caller created this session; keep it private. Returned only by the
 	createSession response that made the session and null everywhere else (queries, lists,
 	subscriptions). It is the credential for playing the session (pass it to setProgram, run, step,
@@ -5187,6 +5192,13 @@ type Tesla_Session {
 	returned again, so store it. Always null on every other query/mutation.
 	"""
 	generatedGridPassword: String
+	"""
+	Only set in the createSession response: the secret that proves this caller
+	created the session. Every write (move, bulkMove, reset, updateSession,
+	deleteSession) needs it, or a sign-in to the owning account. It is never
+	returned again, so store it.
+	"""
+	ownerToken: String
 }
 """
 Everything a client needs to render and reason about one session.
@@ -5878,6 +5890,12 @@ type Tesla_Query {
 	"""
 	session(id: ID!): Tesla_Session!
 	"""
+	Whether this caller may drive the session: true for its creator's ownerToken
+	or owning account, false otherwise. Watching needs no credential, so this is
+	how a UI decides whether to show drive controls.
+	"""
+	canPlaySession(id: ID!, ownerToken: String): Boolean!
+	"""
 	Saved sessions, paged by `limit`; `sort`/`order` control the ranking.
 	"""
 	sessions(sort: Tesla_SessionSort = ACTION, order: Tesla_SortOrder = DESC, limit: Int): Tesla_SessionList!
@@ -5919,29 +5937,32 @@ ownership or the admin key.
 type Tesla_Mutation {
 	"""
 	Start a session on a map. `mapID` (or the legacy `mapName`) selects the map;
-	fog and its radius are opt-in. Move speed is per session.
+	fog and its radius are opt-in. Move speed is per session. The response carries
+	the secret ownerToken needed to change the session later, so keep it.
 	"""
-	createSession(mapID: String, mapName: String, fogEnabled: Boolean = false, fogRadius: Int = 1, gridPassword: String, moveDelayMs: Int): Tesla_Session!
+	createSession(mapID: String, mapName: String, fogEnabled: Boolean = true, fogRadius: Int = 1, gridPassword: String, moveDelayMs: Int): Tesla_Session!
 	"""
-	Delete a session.
+	Delete a session. Creator-only: pass the ownerToken from createSession or be
+	signed in to the owning account (FORBIDDEN otherwise).
 	"""
-	deleteSession(id: ID!): Tesla_DeleteSessionResult!
+	deleteSession(id: ID!, ownerToken: String): Tesla_DeleteSessionResult!
 	"""
-	Rename the save.
+	Rename the save. Creator-only, as deleteSession.
 	"""
-	updateSession(id: ID!, displayName: String!): Tesla_Session!
+	updateSession(id: ID!, displayName: String!, ownerToken: String): Tesla_Session!
 	"""
-	One step. `reset` restarts the run before moving.
+	One step. `reset` restarts the run before moving. Creator-only, as deleteSession.
 	"""
-	move(sessionID: ID!, direction: Tesla_Direction!, reset: Boolean = false): Tesla_MoveResult!
+	move(sessionID: ID!, direction: Tesla_Direction!, reset: Boolean = false, ownerToken: String): Tesla_MoveResult!
 	"""
 	Several steps in order (at most 50 per call), stopping early on game over.
+	Creator-only, as deleteSession.
 	"""
-	bulkMove(sessionID: ID!, moves: [Tesla_Direction!]!, reset: Boolean = false): Tesla_BulkMoveResult!
+	bulkMove(sessionID: ID!, moves: [Tesla_Direction!]!, reset: Boolean = false, ownerToken: String): Tesla_BulkMoveResult!
 	"""
-	Restart the run.
+	Restart the run. Creator-only, as deleteSession.
 	"""
-	reset(sessionID: ID!): Tesla_GameState!
+	reset(sessionID: ID!, ownerToken: String): Tesla_GameState!
 	"""
 	Creates a DRAFT map owned by the signed-in player (UNAUTHENTICATED otherwise). Update it
 	until it wins, then publishMap.

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '@drbrain/ui/components/PageHeader.svelte';
 	import { pageTitle } from '$lib/motor/brand';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -81,7 +82,7 @@
 			const data = await unwrap<{ createSession: Session }>(
 				client.mutation(CREATE_SESSION_MUTATION, { mapID: map.id })
 			);
-			rememberSession(data.createSession.id, data.createSession.ownerToken);
+			rememberSession(data.createSession.id, data.createSession.ownerToken, data.createSession.mine);
 			await goto(`/motor/play/${data.createSession.id}`);
 		} catch (e) {
 			error = describeError(e);
@@ -99,13 +100,8 @@
 
 <svelte:head><title>{pageTitle('My runs')}</title></svelte:head>
 
-<div class="mx-auto max-w-6xl px-4 sm:px-6 py-8 space-y-5">
-	<header class="flex flex-wrap items-end justify-between gap-3">
-		<div>
-			<h1 class="text-2xl font-semibold text-indigo-950" data-testid="runs-title">My runs</h1>
-			<p class="mt-1 text-sm text-slate-700">Your best run on every map you have won, and how it ranks.</p>
-		</div>
-	</header>
+<div class="db-container py-8 space-y-5">
+	<PageHeader title="My runs" description="Your best run on every map you have won, and how it ranks." testid="runs-title" />
 
 	{#if error}
 		<p role="alert" class="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-900">

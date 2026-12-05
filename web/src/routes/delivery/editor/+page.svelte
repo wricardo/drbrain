@@ -26,6 +26,7 @@
 	import { account } from '$lib/account/stores/account';
 	import Button from '@drbrain/ui/components/Button.svelte';
 	import Input from '@drbrain/ui/components/Input.svelte';
+	import PageHeader from '@drbrain/ui/components/PageHeader.svelte';
 	import Skeleton from '@drbrain/ui/components/Skeleton.svelte';
 
 	const ID_PATTERN = /^[a-z0-9_-]{1,64}$/;
@@ -230,24 +231,22 @@
 	<title>{pageTitle(existing ? 'Edit city' : 'New city')}</title>
 </svelte:head>
 
-<div class="db-container py-8">
-	<header class="mb-6 flex flex-wrap items-end justify-between gap-4">
-		<div>
-			<p class="db-kicker">Delivery</p>
-			<h1 class="text-3xl font-bold tracking-tight">{existing ? 'Edit city' : 'New city'}</h1>
-			<p class="mt-1 max-w-2xl text-sm text-muted">
-				Author the city as JSON. Validate before publishing; drafts may still be unplayable while you work on them.
-			</p>
-		</div>
-		<div class="flex flex-wrap items-center gap-2">
+<div class="db-container pt-8 sm:pt-10">
+	<PageHeader
+		title={existing ? 'Edit city' : 'New city'}
+		description="Author the city as JSON. Validate before publishing; drafts may still be unplayable while you work on them."
+	>
+		{#snippet actions()}
 			{#if existing}
 				<span class="rounded border border-edge-strong px-2 py-1 text-xs font-semibold text-muted">{statusLabel(access.status)}</span>
 			{/if}
 			<Button variant="secondary" onclick={beginNew}>New city</Button>
 			<Button variant="quiet" href="/delivery/cities">Back to cities</Button>
-		</div>
-	</header>
+		{/snippet}
+	</PageHeader>
+</div>
 
+<div class="db-container py-6">
 	{#if !$account.loaded}
 		<Skeleton label="Checking sign-in…" />
 	{:else if !signedIn}

@@ -77,6 +77,7 @@ export const SESSION_FIELDS = `
   attempts
   bestSteps
   lastEvent { ${STEP_EVENT_FIELDS} }
+  mine
 `;
 
 export const MAPS_QUERY = `

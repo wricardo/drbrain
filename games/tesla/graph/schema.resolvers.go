@@ -69,7 +69,10 @@ func (r *mutationResolver) CreateSession(ctx context.Context, mapID *string, map
 }
 
 // DeleteSession is the resolver for the deleteSession field.
-func (r *mutationResolver) DeleteSession(ctx context.Context, id string) (*model.DeleteSessionResult, error) {
+func (r *mutationResolver) DeleteSession(ctx context.Context, id string, ownerToken *string) (*model.DeleteSessionResult, error) {
+	if err := r.Service.AuthorizeSessionChange(ctx, id, sessionActor(ctx, ownerToken)); err != nil {
+		return nil, mapServiceError(err)
+	}
 	if err := r.Service.DeleteSession(ctx, id); err != nil {
 		return nil, err
 	}
@@ -77,9 +80,12 @@ func (r *mutationResolver) DeleteSession(ctx context.Context, id string) (*model
 }
 
 // UpdateSession is the resolver for the updateSession field.
-func (r *mutationResolver) UpdateSession(ctx context.Context, id string, displayName string) (*model.Session, error) {
+func (r *mutationResolver) UpdateSession(ctx context.Context, id string, displayName string, ownerToken *string) (*model.Session, error) {
 	if _, err := r.visibleSession(ctx, id); err != nil {
 		return nil, err
+	}
+	if err := r.Service.AuthorizeSessionChange(ctx, id, sessionActor(ctx, ownerToken)); err != nil {
+		return nil, mapServiceError(err)
 	}
 	s, err := r.Service.UpdateSessionDisplayName(ctx, id, displayName)
 	if err != nil {
@@ -89,13 +95,16 @@ func (r *mutationResolver) UpdateSession(ctx context.Context, id string, display
 }
 
 // Move is the resolver for the move field.
-func (r *mutationResolver) Move(ctx context.Context, sessionID string, direction model.Direction, reset *bool) (*model.MoveResult, error) {
+func (r *mutationResolver) Move(ctx context.Context, sessionID string, direction model.Direction, reset *bool, ownerToken *string) (*model.MoveResult, error) {
 	resetValue := false
 	if reset != nil {
 		resetValue = *reset
 	}
 	if _, err := r.visibleSession(ctx, sessionID); err != nil {
 		return nil, err
+	}
+	if err := r.Service.AuthorizeSessionEdit(ctx, sessionID, sessionActor(ctx, ownerToken)); err != nil {
+		return nil, mapServiceError(err)
 	}
 	result, err := r.Service.Move(ctx, sessionID, directionString(direction), resetValue)
 	if err != nil {
@@ -108,7 +117,7 @@ func (r *mutationResolver) Move(ctx context.Context, sessionID string, direction
 }
 
 // BulkMove is the resolver for the bulkMove field.
-func (r *mutationResolver) BulkMove(ctx context.Context, sessionID string, moves []model.Direction, reset *bool) (*model.BulkMoveResult, error) {
+func (r *mutationResolver) BulkMove(ctx context.Context, sessionID string, moves []model.Direction, reset *bool, ownerToken *string) (*model.BulkMoveResult, error) {
 	resetValue := false
 	if reset != nil {
 		resetValue = *reset
@@ -119,6 +128,9 @@ func (r *mutationResolver) BulkMove(ctx context.Context, sessionID string, moves
 	}
 	if _, err := r.visibleSession(ctx, sessionID); err != nil {
 		return nil, err
+	}
+	if err := r.Service.AuthorizeSessionEdit(ctx, sessionID, sessionActor(ctx, ownerToken)); err != nil {
+		return nil, mapServiceError(err)
 	}
 	state, err := r.Service.GetGameState(ctx, sessionID)
 	if err != nil {
@@ -144,9 +156,12 @@ func (r *mutationResolver) BulkMove(ctx context.Context, sessionID string, moves
 }
 
 // Reset is the resolver for the reset field.
-func (r *mutationResolver) Reset(ctx context.Context, sessionID string) (*model.GameState, error) {
+func (r *mutationResolver) Reset(ctx context.Context, sessionID string, ownerToken *string) (*model.GameState, error) {
 	if _, err := r.visibleSession(ctx, sessionID); err != nil {
 		return nil, err
+	}
+	if err := r.Service.AuthorizeSessionEdit(ctx, sessionID, sessionActor(ctx, ownerToken)); err != nil {
+		return nil, mapServiceError(err)
 	}
 	state, err := r.Service.Reset(ctx, sessionID)
 	if err != nil {
@@ -306,6 +321,11 @@ func (r *queryResolver) Session(ctx context.Context, id string) (*model.Session,
 		return nil, err
 	}
 	return r.annotateSessionMap(ctx, toSession(s), s), nil
+}
+
+// CanPlaySession is the resolver for the canPlaySession field.
+func (r *queryResolver) CanPlaySession(ctx context.Context, id string, ownerToken *string) (bool, error) {
+	return r.Service.AuthorizeSessionEdit(ctx, id, sessionActor(ctx, ownerToken)) == nil, nil
 }
 
 // Sessions is the resolver for the sessions field.

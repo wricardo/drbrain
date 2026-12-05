@@ -873,7 +873,7 @@
 				</form>
 			{:else}
 				<div class="flex min-w-0 items-center">
-					<h1 class="text-lg" data-testid="open-city-name">{openName}</h1>
+					<h1 class="text-xl font-semibold tracking-tight" data-testid="open-city-name">{openName}</h1>
 					{#if canPlay}
 						<button type="button" class="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-faint hover:bg-surface-muted hover:text-body" aria-label="Edit session name" title="Edit session name" onclick={() => { nameDraft = snap?.displayName ?? ''; editingName = true; }}>
 							<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z" /></svg>

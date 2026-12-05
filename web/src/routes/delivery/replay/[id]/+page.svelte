@@ -289,8 +289,8 @@
 				class="text-xs text-faint hover:text-body"
 				href={`/delivery?city=${encodeURIComponent(id)}`}>← Back to city</a
 			>
-			<h1 class="truncate text-lg" data-testid="replay-title">{title}</h1>
-			<p class="text-xs text-muted">
+			<h1 class="truncate text-xl font-semibold tracking-tight" data-testid="replay-title">{title}</h1>
+			<p class="text-sm text-[var(--db-muted)]">
 				Rewatch · tick <span class="tabular-nums text-body">{playhead}</span>
 				{#if lastTick}
 					of <span class="tabular-nums">{lastTick}</span>

@@ -80,6 +80,19 @@ charger is reachable. Plan battery against an actual path.
 
 ---
 
+## Ownership: only the creator drives
+
+`createSession` returns a secret `ownerToken`. Every write -- `move`, `bulkMove`, `reset`,
+`updateSession`, `deleteSession` -- requires it (or a sign-in to the account that created the
+session), and an unauthorized call fails with `FORBIDDEN`. Watching is public: `sessions`,
+`session`, `gameState`, `moveHistory` and the `sessionUpdated` subscription need no token, so a
+session link can be shared with spectators or other agents to watch but not drive.
+
+Store the token next to the session id (MCP: `owner_token` in the create_session result). It is
+never returned again. Sessions created before owner tokens (no stored hash) stay open.
+
+---
+
 ## Fog mode
 
 A session created with `fogEnabled: true` hides the map:
@@ -131,6 +144,7 @@ mutation {
   tesla {
   createSession(mapID: "easy") {
       id
+      ownerToken
       mapName
       gameState {
         battery
@@ -147,12 +161,13 @@ mutation {
 
 All arguments are optional: `mapID` (a `mapId` such as `"classic"` or a display name such as
 `"Classic Layout"`, case-insensitive; default map if omitted; `mapName` is an alias that accepts
-the same values), `fogEnabled` (default false), `fogRadius` (default 1), `gridPassword`
+the same values), `fogEnabled` (default true; pass `fogEnabled: false` to disable), `fogRadius` (default 1), `gridPassword`
 (optional with fog; generated and returned once as `generatedGridPassword` when omitted).
 `fogRadius` > 1 or `gridPassword` without `fogEnabled: true` is an error,
 not a silent non-fog session. Check `gameState { fogEnabled fogRadius }` if unsure.
-Also `moveDelayMs`: pause after each step so spectators can follow the car live. It also slows
-the API response (a 5-move bulkMove takes ~1.2 s at the default 300 ms). Agents should pass
+The response also carries the secret `ownerToken`; keep it, every write needs it (see
+Ownership). Also `moveDelayMs`: pause after each step so spectators can follow the car live. It also slows
+the API response (a 5-move bulkMove takes ~1.2 s at the default 50 ms). Agents should pass
 `moveDelayMs: 0` unless someone is watching.
 
 ### 3. Read the game state
@@ -187,7 +202,7 @@ password is an error that nulls the whole `gameState` response, not just `grid`.
 ```graphql
 mutation {
   tesla {
-  move(sessionID: "SESSION_ID", direction: RIGHT) {
+  move(sessionID: "SESSION_ID", ownerToken: "OWNER_TOKEN", direction: RIGHT) {
       success
       message
       gameState { playerPos { x y } battery score victory gameOver fogRadius nearbyGrid { x y type visited id allowedDirections } }
@@ -206,7 +221,7 @@ Directions: `UP` `DOWN` `LEFT` `RIGHT`. Optional `reset: true` resets the sessio
 ```graphql
 mutation {
   tesla {
-  bulkMove(sessionID: "SESSION_ID", moves: [UP, UP, RIGHT, RIGHT, DOWN]) {
+  bulkMove(sessionID: "SESSION_ID", ownerToken: "OWNER_TOKEN", moves: [UP, UP, RIGHT, RIGHT, DOWN]) {
       success
       movesExecuted
       requestedMoves
@@ -446,10 +461,10 @@ URL: `{{.GraphQLWSURL}}`.
 
 ```bash
 curl -s {{.GraphQLURL}} -H 'Content-Type: application/json' \
-  --data '{"query":"mutation { tesla { createSession(mapID: \"easy\") { id } } }"}'
+  --data '{"query":"mutation { tesla { createSession(mapID: \"easy\") { id ownerToken } } }"}'
 
 curl -s {{.GraphQLURL}} -H 'Content-Type: application/json' \
-  --data '{"query":"mutation($id: ID!) { tesla { move(sessionID: $id, direction: RIGHT) { success message gameState { battery playerPos { x y } } } } }","variables":{"id":"SESSION_ID"}}'
+  --data '{"query":"mutation($id: ID!, $tok: String!) { tesla { move(sessionID: $id, ownerToken: $tok, direction: RIGHT) { success message gameState { battery playerPos { x y } } } } }","variables":{"id":"SESSION_ID","tok":"OWNER_TOKEN"}}'
 ```
 
 ---
@@ -470,17 +485,18 @@ Most tool results are text in TOON format (compact YAML-like) with snake_case fi
 |------------------|---------------------------------------------------------------------------------|
 | list_maps        | —                                                                               |
 | create_session   | map_id or map_name (map_id wins), fog_enabled, fog_radius, grid_password,       |
-|                  | move_delay_ms                                                                   |
+|                  | move_delay_ms — result carries the owner_token needed to drive                  |
 | game_state       | session_id*, grid (true = include full grid; never for fog sessions)            |
-| move             | session_id*, direction* (up/down/left/right), reset, intent                     |
-| bulk_move        | session_id*, moves* (array of up/down/left/right; >50 truncated), reset, intent |
-| reset_game       | session_id*                                                                     |
+| move             | session_id*, direction* (up/down/left/right), owner_token*, reset, intent       |
+| bulk_move        | session_id*, moves* (array of up/down/left/right; >50 truncated), owner_token*,  |
+|                  | reset, intent                                                                   |
+| reset_game       | session_id*, owner_token*                                                       |
 | move_history     | session_id*, page, limit, order (asc/desc)                                      |
 | get_session      | session_id*                                                                     |
 | list_sessions    | sort (created/action), order, limit                                             |
 | unified_sessions | map_name                                                                        |
-| update_session   | id*, display_name*                                                              |
-| delete_session   | id*                                                                             |
+| update_session   | id*, display_name*, owner_token*                                                |
+| delete_session   | id*, owner_token*                                                               |
 | validate_map     | map* (create_map fields; `description` also required here)                      |
 | get_map          | name*, password (UI password; restricted)                                       |
 | create_map       | name*, grid_size*, max_battery*, starting_battery*, layout*, legend*,           |
@@ -507,7 +523,7 @@ In fog mode this 3×3 view is the only map view MCP gives; use GraphQL `nearbyGr
 
 ## Tips
 
-1. `maps` → pick a `mapId` → `createSession` → read `grid` (or `nearbyGrid` + `fogRadius` in
+1. `maps` → pick a `mapId` → `createSession` (keep its `ownerToken`) → read `grid` (or `nearbyGrid` + `fogRadius` in
    fog).
 2. Plan the whole route on the grid before moving; count battery between chargers.
 3. Prefer `bulkMove` over many `move` calls; check `success`, `gameOver`, `gameState.victory`,

@@ -143,20 +143,23 @@ func TestGraphQL_NearbyGridCellsCarryCoordinates(t *testing.T) {
 	ts := newTestGraphQLServer(t)
 	defer ts.Close()
 
-	create := gqlPost(t, ts.URL, `mutation { createSession(mapID:"easy", fogEnabled:true, fogRadius:2, moveDelayMs:0) { id } }`, nil)
+	create := gqlPost(t, ts.URL, `mutation { createSession(mapID:"easy", fogEnabled:true, fogRadius:2, moveDelayMs:0) { id ownerToken } }`, nil)
 	if len(create.Errors) > 0 {
 		t.Fatalf("createSession errors: %+v", create.Errors)
 	}
 	var created struct {
-		CreateSession struct{ ID string } `json:"createSession"`
+		CreateSession struct {
+			ID         string `json:"id"`
+			OwnerToken string `json:"ownerToken"`
+		} `json:"createSession"`
 	}
 	if err := json.Unmarshal(create.Data, &created); err != nil {
 		t.Fatal(err)
 	}
 
 	moved := gqlPost(t, ts.URL,
-		`mutation($sid: ID!) { bulkMove(sessionID:$sid, moves:[UP]) { gameState { playerPos { x y } nearbyGrid { x y } } } }`,
-		map[string]any{"sid": created.CreateSession.ID},
+		`mutation($sid: ID!, $tok: String!) { bulkMove(sessionID:$sid, ownerToken:$tok, moves:[UP]) { gameState { playerPos { x y } nearbyGrid { x y } } } }`,
+		map[string]any{"sid": created.CreateSession.ID, "tok": created.CreateSession.OwnerToken},
 	)
 	if len(moved.Errors) > 0 {
 		t.Fatalf("bulkMove errors: %+v", moved.Errors)
@@ -432,7 +435,7 @@ func TestGraphQL_GridRevealedAfterVictory(t *testing.T) {
 	url := newTinyMapServer(t)
 
 	create := gqlPost(t, url,
-		`mutation { createSession(mapID:"tiny", fogEnabled:true, gridPassword:"letmein", moveDelayMs:0) { id } }`,
+		`mutation { createSession(mapID:"tiny", fogEnabled:true, gridPassword:"letmein", moveDelayMs:0) { id ownerToken } }`,
 		nil,
 	)
 	if len(create.Errors) > 0 {
@@ -440,11 +443,13 @@ func TestGraphQL_GridRevealedAfterVictory(t *testing.T) {
 	}
 	var created struct {
 		CreateSession struct {
-			ID string `json:"id"`
+			ID         string `json:"id"`
+			OwnerToken string `json:"ownerToken"`
 		} `json:"createSession"`
 	}
 	decodeData(t, create.Data, &created)
 	sid := created.CreateSession.ID
+	tok := created.CreateSession.OwnerToken
 	if sid == "" {
 		t.Fatal("expected a session id")
 	}
@@ -458,8 +463,8 @@ func TestGraphQL_GridRevealedAfterVictory(t *testing.T) {
 	}
 
 	moved := gqlPost(t, url,
-		`mutation($sid: ID!) { move(sessionID:$sid, direction:RIGHT) { success gameState { victory } } }`,
-		map[string]any{"sid": sid},
+		`mutation($sid: ID!, $tok: String!) { move(sessionID:$sid, ownerToken:$tok, direction:RIGHT) { success gameState { victory } } }`,
+		map[string]any{"sid": sid, "tok": tok},
 	)
 	if len(moved.Errors) > 0 {
 		t.Fatalf("move errors: %+v", moved.Errors)
@@ -509,8 +514,8 @@ func TestGraphQL_GridRevealedAfterVictory(t *testing.T) {
 	}
 
 	reset := gqlPost(t, url,
-		`mutation($sid: ID!) { reset(sessionID:$sid) { victory } }`,
-		map[string]any{"sid": sid},
+		`mutation($sid: ID!, $tok: String!) { reset(sessionID:$sid, ownerToken:$tok) { victory } }`,
+		map[string]any{"sid": sid, "tok": tok},
 	)
 	if len(reset.Errors) > 0 {
 		t.Fatalf("reset errors: %+v", reset.Errors)

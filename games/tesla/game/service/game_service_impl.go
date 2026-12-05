@@ -141,8 +141,15 @@ func (s *gameServiceImpl) CreateSession(ctx context.Context, mapName string, opt
 	if err != nil {
 		return nil, fmt.Errorf("failed to create session: %w", err)
 	}
+	// Every new session gets an owner token: the id is public (spectator
+	// links), so the token is the only proof of who may drive it.
+	ownerToken, ownerHash, err := newOwnerToken()
+	if err != nil {
+		return nil, err
+	}
 	// Attach fog settings and ownership to session metadata.
 	session.OwnerAccountID = createOpts.ViewerID
+	session.OwnerHash = ownerHash
 	session.FogEnabled = createOpts.FogEnabled
 	session.FogRadius = createOpts.FogRadius
 	session.GridPassword = createOpts.GridPassword
@@ -174,6 +181,7 @@ func (s *gameServiceImpl) CreateSession(ctx context.Context, mapName string, opt
 		GameState:             sessionSnapshot(session),
 		GameMap:               session.Config,
 		GeneratedGridPassword: generatedPassword,
+		OwnerToken:            ownerToken,
 	}, nil
 }
 

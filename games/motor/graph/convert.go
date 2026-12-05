@@ -252,7 +252,7 @@ func toStepEvent(e *engine.StepEvent) *model.StepEvent {
 // toSession converts an immutable session snapshot (a Clone). The program is
 // included only for a caller who may play the session: everyone else gets null,
 // so a shared watch link is not an answer key.
-func toSession(s *service.Session, withProgram bool) *model.Session {
+func toSession(s *service.Session, withProgram bool, viewer string) *model.Session {
 	if s == nil {
 		return nil
 	}
@@ -264,6 +264,7 @@ func toSession(s *service.Session, withProgram bool) *model.Session {
 		Seq:       int(s.Seq),
 		CreatedAt: s.CreatedAt, LastActionAt: s.LastActionAt,
 		Attempts:  s.Attempts,
+		Mine:      viewer != "" && s.AccountID == viewer,
 		LastEvent: toStepEvent(s.LastEvent),
 	}
 	if withProgram {
@@ -306,6 +307,6 @@ func toLeaderboard(lb *service.Leaderboard) *model.Leaderboard {
 	return out
 }
 
-func toSessionUpdate(s *service.Session, withProgram bool) *model.SessionUpdate {
-	return &model.SessionUpdate{Seq: int(s.Seq), Session: toSession(s, withProgram), Event: toStepEvent(s.LastEvent)}
+func toSessionUpdate(s *service.Session, withProgram bool, viewer string) *model.SessionUpdate {
+	return &model.SessionUpdate{Seq: int(s.Seq), Session: toSession(s, withProgram, viewer), Event: toStepEvent(s.LastEvent)}
 }

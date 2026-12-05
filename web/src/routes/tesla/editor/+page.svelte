@@ -622,40 +622,39 @@
 </script>
 
 <svelte:head>
-	<title>Map Editor — Tesla Road Trip</title>
+	<title>Editor · Tesla Road Trip · drbrain</title>
 </svelte:head>
 
-<div class="bg-white border-b border-[#e8e8e8]">
-	<div class="max-w-7xl mx-auto px-6 py-4">
+<div class="bg-[var(--db-surface)] border-b border-[var(--db-line)]">
+	<div class="db-container py-4">
 		<div class="flex items-center justify-between gap-4">
 			<div>
 				<div class="flex flex-wrap items-center gap-2 mb-1">
-					<p class="text-xs font-bold uppercase tracking-widest text-red-600">🗺️ Map editor</p>
 					{#if statusLabel}
 						<span
 							class={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-								statusLabel === 'Draft' ? 'bg-amber-100 text-amber-900' : 'bg-emerald-50 text-emerald-800'
+								statusLabel === 'Draft' ? 'bg-amber-100 text-amber-900' : 'bg-[var(--db-tint)] text-[var(--db-success)]'
 							}`}
 							data-testid="editor-status"
 						>{statusLabel}</span>
 					{/if}
 				</div>
-				<h1 class="text-xl font-light text-[#171a20] tracking-tight">
-					{isEditMode ? `Edit ${mapName || originalMapId}` : isDuplicateMode ? `Duplicate ${duplicateSourceId}` : 'Design a road trip map'}
+				<h1 class="text-2xl font-semibold text-[var(--db-ink)] tracking-tight">
+					{isEditMode ? `Edit ${mapName || originalMapId}` : isDuplicateMode ? `Duplicate ${duplicateSourceId}` : 'Map editor'}
 				</h1>
 			</div>
 			<div class="flex flex-wrap gap-3">
-				<button type="button" onclick={resetEditor} class="border border-gray-200 bg-white text-[#393c41] text-sm px-4 py-2 rounded-full hover:border-gray-400 transition-colors">New map</button>
-				<a href="/tesla/maps" class="bg-[#393c41] text-white text-sm px-4 py-2 rounded-full hover:bg-black transition-colors">View maps</a>
+				<Button variant="secondary" onclick={resetEditor}>New map</Button>
+				<Button href="/tesla/maps" variant="secondary">View maps</Button>
 			</div>
 		</div>
 	</div>
 </div>
 
 {#if $account.loaded && !signedIn}
-	<div class="max-w-7xl mx-auto px-6 pt-6" data-testid="editor-signin-hint">
-		<div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e8e8e8] bg-white px-5 py-4 shadow-sm">
-			<p class="text-sm text-[#393c41]">
+	<div class="db-container pt-6" data-testid="editor-signin-hint">
+		<div class="flex flex-wrap items-center justify-between gap-3 rounded-[var(--db-radius)] border border-[var(--db-line)] bg-[var(--db-surface)] px-5 py-4 shadow-sm">
+			<p class="text-sm text-[var(--db-ink)]">
 				You are not signed in. Sign in to create, edit and publish maps. You can still validate a layout and play published maps.
 			</p>
 			<Button href={`/signin?next=${encodeURIComponent(signInNext)}`} variant="secondary">Sign in</Button>
@@ -663,35 +662,35 @@
 	</div>
 {/if}
 
-<div class="max-w-7xl mx-auto px-6 py-10">
+<div class="db-container py-10">
 	<div class="grid grid-cols-1 lg:grid-cols-[1fr_400px] gap-6 items-start">
-		<section class="bg-white rounded-2xl border border-[#e8e8e8] shadow-sm p-6">
+		<section class="bg-[var(--db-surface)] rounded-[var(--db-radius)] border border-[var(--db-line)] shadow-sm p-6">
 			<div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-6">
 				<div>
-					<h2 class="text-xl font-light text-[#393c41]">Grid layout</h2>
-					<p class="text-sm text-gray-400 mt-0.5">{isLoadingMap ? 'Loading selected map…' : 'Click or press Enter on cells to paint with the selected terrain.'}</p>
+					<h2 class="text-lg font-semibold text-[var(--db-ink)]">Grid layout</h2>
+					<p class="text-sm text-[var(--db-muted)] mt-0.5">{isLoadingMap ? 'Loading selected map…' : 'Click or press Enter on cells to paint with the selected terrain.'}</p>
 				</div>
 				<div class="flex flex-wrap gap-2">
 					{#if isEditMode}
-						<span class="shrink-0 text-[11px] text-gray-500 bg-[#f7f7f7] rounded-full px-2 py-1">Editing {originalMapId}</span>
+						<span class="shrink-0 text-[11px] text-[var(--db-muted)] bg-[var(--db-tint)] rounded-full px-2 py-1">Editing {originalMapId}</span>
 					{:else if isDuplicateMode}
-						<span class="shrink-0 text-[11px] text-gray-500 bg-[#f7f7f7] rounded-full px-2 py-1">Duplicating {duplicateSourceId}</span>
+						<span class="shrink-0 text-[11px] text-[var(--db-muted)] bg-[var(--db-tint)] rounded-full px-2 py-1">Duplicating {duplicateSourceId}</span>
 					{/if}
-					<span class="shrink-0 text-[11px] text-gray-400 bg-[#f7f7f7] rounded-full px-2 py-1">{gridSize}×{gridSize}</span>
+					<span class="shrink-0 text-[11px] text-[var(--db-muted)] bg-[var(--db-tint)] rounded-full px-2 py-1">{gridSize}×{gridSize}</span>
 				</div>
 			</div>
 
 			{#if isLoadingMap}
-				<div class="rounded-2xl bg-[#f7f7f7] border border-gray-100 p-8 mb-6 text-center text-sm text-gray-400">Loading map…</div>
+				<div class="rounded-[var(--db-radius)] bg-[var(--db-page)] border border-[var(--db-line)] p-8 mb-6 text-center text-sm text-[var(--db-muted)]">Loading map…</div>
 			{:else}
-			<div class="overflow-x-auto rounded-2xl bg-[#f7f7f7] p-3 border border-gray-100 mb-6">
+			<div class="overflow-x-auto rounded-[var(--db-radius)] bg-[var(--db-page)] p-3 border border-[var(--db-line)] mb-6">
 				<div class="grid gap-px min-w-fit w-fit mx-auto bg-gray-300 border border-gray-300" style={`grid-template-columns: repeat(${gridSize}, 2rem);`} role="group" aria-label="Editable map grid">
 					{#each gridData as row, rowIdx}
 						{#each row as cell, colIdx}
 							<button
 								type="button"
 								onclick={() => paintCell(rowIdx, colIdx)}
-								class={`w-8 h-8 text-sm cursor-pointer hover:ring-2 hover:ring-inset hover:ring-gray-500 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#393c41] transition-all flex items-center justify-center ${displayClass(cell)}`}
+								class={`w-8 h-8 text-sm cursor-pointer hover:ring-2 hover:ring-inset hover:ring-[var(--db-muted)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--db-ink)] transition-all flex items-center justify-center ${displayClass(cell)}`}
 								aria-label={`${displayLabel(cell)} at row ${rowIdx + 1}, column ${colIdx + 1}`}
 								title={displayLabel(cell)}
 							>
@@ -704,14 +703,14 @@
 			</div>
 			{/if}
 
-			<div class="flex items-center gap-4 pt-4 border-t border-gray-100">
+			<div class="flex items-center gap-4 pt-4 border-t border-[var(--db-line)]">
 				<div class="w-40">
-					<label for="gridSize" class="text-xs font-semibold text-[#393c41] mb-1.5 block">Grid size</label>
+					<label for="gridSize" class="text-xs font-semibold text-[var(--db-ink)] mb-1.5 block">Grid size</label>
 					<select
 						id="gridSize"
 						value={gridSize}
 						onchange={resizeGrid}
-						class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-gray-400"
+						class="w-full border border-[var(--db-control)] rounded-lg px-3 py-2.5 text-sm bg-[var(--db-surface)] focus:outline-none focus:border-[var(--db-ink)]"
 					>
 						{#if ![5, 8, 10, 15, 20, 25, 30, 40, 50, 75, 100].includes(gridSize)}
 							<option value={gridSize}>{gridSize}×{gridSize}</option>
@@ -730,33 +729,33 @@
 					</select>
 				</div>
 				<div class="flex-1 flex justify-end">
-					<button type="button" onclick={clearGrid} class="border border-red-300 bg-red-50 text-red-700 text-sm px-4 py-2.5 rounded-full hover:bg-red-100 transition-colors">Clear all</button>
+					<button type="button" onclick={clearGrid} class="border border-[var(--db-danger)] bg-[var(--db-surface)] text-[var(--db-danger)] text-sm px-4 py-2.5 rounded-lg hover:bg-[var(--db-tint)] transition-colors">Clear all</button>
 				</div>
 			</div>
 
-			<div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-4 border-t border-gray-100">
-				<div class="p-3 bg-[#f7f7f7] rounded-xl"><div class="text-xs text-gray-400 mb-1">Parks</div><div class="text-2xl font-light text-[#393c41]">{parkCount}</div></div>
-				<div class="p-3 bg-[#f7f7f7] rounded-xl"><div class="text-xs text-gray-400 mb-1">Homes</div><div class="text-2xl font-light text-[#393c41]">{homeCount}</div></div>
-				<div class="p-3 bg-[#f7f7f7] rounded-xl"><div class="text-xs text-gray-400 mb-1">Chargers</div><div class="text-2xl font-light text-[#393c41]">{superchargerCount}</div></div>
-				<div class="p-3 bg-[#f7f7f7] rounded-xl"><div class="text-xs text-gray-400 mb-1">Obstacles</div><div class="text-2xl font-light text-[#393c41]">{obstacleCount}</div></div>
+			<div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4 pt-4 border-t border-[var(--db-line)]">
+				<div class="p-3 bg-[var(--db-tint)] rounded-xl"><div class="text-xs text-[var(--db-muted)] mb-1">Parks</div><div class="text-2xl font-semibold text-[var(--db-ink)]">{parkCount}</div></div>
+				<div class="p-3 bg-[var(--db-tint)] rounded-xl"><div class="text-xs text-[var(--db-muted)] mb-1">Homes</div><div class="text-2xl font-semibold text-[var(--db-ink)]">{homeCount}</div></div>
+				<div class="p-3 bg-[var(--db-tint)] rounded-xl"><div class="text-xs text-[var(--db-muted)] mb-1">Chargers</div><div class="text-2xl font-semibold text-[var(--db-ink)]">{superchargerCount}</div></div>
+				<div class="p-3 bg-[var(--db-tint)] rounded-xl"><div class="text-xs text-[var(--db-muted)] mb-1">Obstacles</div><div class="text-2xl font-semibold text-[var(--db-ink)]">{obstacleCount}</div></div>
 			</div>
 
 			{#if validationMessage}
 				<div
 					role={validationType === 'error' ? 'alert' : 'status'}
-					class={`mt-4 px-5 py-4 rounded-2xl text-sm whitespace-pre-line ${
+					class={`mt-4 px-5 py-4 rounded-[var(--db-radius)] text-sm whitespace-pre-line ${
 						validationType === 'error'
-							? 'bg-red-50 border border-red-100 text-red-600'
+							? 'bg-[var(--db-tint)] border border-[var(--db-danger)] text-[var(--db-danger)]'
 							: validationType === 'warning'
 							  ? 'bg-yellow-50 border border-yellow-100 text-yellow-700'
-							  : 'bg-emerald-50 border border-emerald-100 text-emerald-700'
+							  : 'bg-[var(--db-tint)] border border-[var(--db-success)] text-[var(--db-success)]'
 					}`}
 				>
 					{validationMessage}
 					{#if hasSavedMap && validationType === 'success'}
 						<div class="mt-3 flex flex-wrap gap-2 whitespace-normal">
-							<a href={`/tesla/maps`} class="border border-emerald-200 bg-white/70 text-emerald-700 text-xs px-3 py-1.5 rounded-full hover:bg-white transition-colors">View maps</a>
-							<a href={`/tesla/maps/${encodeURIComponent(lastSavedMapId)}`} class="border border-emerald-200 bg-white/70 text-emerald-700 text-xs px-3 py-1.5 rounded-full hover:bg-white transition-colors">Open map</a>
+							<a href={`/tesla/maps`} class="border border-[var(--db-success)] bg-[var(--db-surface)] text-[var(--db-success)] text-xs px-3 py-1.5 rounded-full hover:bg-[var(--db-tint)] transition-colors">View maps</a>
+							<a href={`/tesla/maps/${encodeURIComponent(lastSavedMapId)}`} class="border border-[var(--db-success)] bg-[var(--db-surface)] text-[var(--db-success)] text-xs px-3 py-1.5 rounded-full hover:bg-[var(--db-tint)] transition-colors">Open map</a>
 						</div>
 					{/if}
 				</div>
@@ -764,15 +763,15 @@
 		</section>
 
 		<aside class="space-y-6">
-			<section class="bg-white rounded-2xl border border-[#e8e8e8] shadow-sm p-6">
-				<h2 class="text-xl font-light text-[#393c41] mb-1">Cell palette</h2>
-				<p class="text-sm text-gray-400 mb-4">Selected: <span class="font-medium text-[#393c41]">{cellLabels[currentTool]}</span></p>
+			<section class="bg-[var(--db-surface)] rounded-[var(--db-radius)] border border-[var(--db-line)] shadow-sm p-6">
+				<h2 class="text-lg font-semibold text-[var(--db-ink)] mb-1">Cell palette</h2>
+				<p class="text-sm text-[var(--db-muted)] mb-4">Selected: <span class="font-medium text-[var(--db-ink)]">{cellLabels[currentTool]}</span></p>
 				<div class="grid grid-cols-2 gap-2">
 					{#each terrainPaletteKeys as type}
 						{@render paletteButton(type)}
 					{/each}
 				</div>
-				<h3 class="text-xs font-semibold uppercase tracking-widest text-gray-500 mt-5 mb-2">Directional roads</h3>
+				<h3 class="text-xs font-semibold uppercase tracking-widest text-[var(--db-muted)] mt-5 mb-2">Directional roads</h3>
 				<div class="grid grid-cols-2 gap-2">
 					{#each directionalPaletteKeys as type}
 						{@render paletteButton(type)}
@@ -780,9 +779,9 @@
 				</div>
 			</section>
 
-			<section class="bg-white rounded-2xl border border-[#e8e8e8] shadow-sm p-6">
-				<h2 class="text-xl font-light text-[#393c41] mb-1">{isEditMode ? 'Edit configuration' : 'Configuration'}</h2>
-				<p class="text-sm text-gray-400 mb-5">
+			<section class="bg-[var(--db-surface)] rounded-[var(--db-radius)] border border-[var(--db-line)] shadow-sm p-6">
+				<h2 class="text-lg font-semibold text-[var(--db-ink)] mb-1">{isEditMode ? 'Edit configuration' : 'Configuration'}</h2>
+				<p class="text-sm text-[var(--db-muted)] mb-5">
 					{#if isEditMode}
 						Saving changes keeps {originalMapId} as a draft. Change the name and use Save as new to duplicate.
 					{:else if isDuplicateMode}
@@ -792,7 +791,7 @@
 					{/if}
 				</p>
 				{#if !signedIn}
-					<div class="mb-4 rounded-xl border border-[#e8e8e8] bg-[#f7f7f7] px-4 py-3 text-xs text-[#393c41]" data-testid="editor-save-gate">
+					<div class="mb-4 rounded-xl border border-[var(--db-line)] bg-[var(--db-page)] px-4 py-3 text-xs text-[var(--db-ink)]" data-testid="editor-save-gate">
 						<span class="font-semibold">Sign in to save.</span>
 						Map authoring belongs to an account so only you can edit and publish your maps.
 					</div>
@@ -821,7 +820,7 @@
 						it. Use <span class="font-semibold">Save as new</span> to make your own copy.
 					</div>
 				{:else if ownsLoadedMap}
-					<div class="mb-4 rounded-xl border border-[#e8e8e8] bg-[#f7f7f7] px-4 py-3 text-xs text-[#393c41]" data-testid="editor-owned">
+					<div class="mb-4 rounded-xl border border-[var(--db-line)] bg-[var(--db-page)] px-4 py-3 text-xs text-[var(--db-ink)]" data-testid="editor-owned">
 						<span class="font-semibold">Your map.</span>
 						{#if isDraft({ status: loadedStatus })}
 							Only you can see this draft. Publish it when the layout is ready for everyone.
@@ -832,31 +831,31 @@
 				{/if}
 				<div class="space-y-4">
 					<div>
-						<label for="mapName" class="block text-xs font-semibold text-[#393c41] mb-1.5">Map name *</label>
-						<input id="mapName" bind:value={mapName} type="text" placeholder="e.g., custom_maze" class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-gray-400" />
-						<p class="text-xs text-gray-400 mt-1">Use a stable lowercase identifier with underscores.</p>
+						<label for="mapName" class="block text-xs font-semibold text-[var(--db-ink)] mb-1.5">Map name *</label>
+						<input id="mapName" bind:value={mapName} type="text" placeholder="e.g., custom_maze" class="w-full border border-[var(--db-control)] rounded-lg px-3 py-2.5 text-sm bg-[var(--db-surface)] focus:outline-none focus:border-[var(--db-ink)]" />
+						<p class="text-xs text-[var(--db-muted)] mt-1">Use a stable lowercase identifier with underscores.</p>
 					</div>
 
 					<div>
-						<label for="description" class="block text-xs font-semibold text-[#393c41] mb-1.5">Description</label>
-						<input id="description" bind:value={description} type="text" placeholder="e.g., A challenging maze layout" class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-gray-400" />
+						<label for="description" class="block text-xs font-semibold text-[var(--db-ink)] mb-1.5">Description</label>
+						<input id="description" bind:value={description} type="text" placeholder="e.g., A challenging maze layout" class="w-full border border-[var(--db-control)] rounded-lg px-3 py-2.5 text-sm bg-[var(--db-surface)] focus:outline-none focus:border-[var(--db-ink)]" />
 					</div>
 
 					<div class="grid grid-cols-2 gap-3">
 						<div>
-							<label for="maxBattery" class="block text-xs font-semibold text-[#393c41] mb-1.5">Max battery</label>
-							<input id="maxBattery" bind:value={maxBattery} type="number" min="10" max="100" class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-gray-400" />
+							<label for="maxBattery" class="block text-xs font-semibold text-[var(--db-ink)] mb-1.5">Max battery</label>
+							<input id="maxBattery" bind:value={maxBattery} type="number" min="10" max="100" class="w-full border border-[var(--db-control)] rounded-lg px-3 py-2.5 text-sm bg-[var(--db-surface)] focus:outline-none focus:border-[var(--db-ink)]" />
 						</div>
 
 						<div>
-							<label for="startingBattery" class="block text-xs font-semibold text-[#393c41] mb-1.5">Starting battery</label>
-							<input id="startingBattery" bind:value={startingBattery} type="number" min="10" max="100" class="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-gray-400" />
+							<label for="startingBattery" class="block text-xs font-semibold text-[var(--db-ink)] mb-1.5">Starting battery</label>
+							<input id="startingBattery" bind:value={startingBattery} type="number" min="10" max="100" class="w-full border border-[var(--db-control)] rounded-lg px-3 py-2.5 text-sm bg-[var(--db-surface)] focus:outline-none focus:border-[var(--db-ink)]" />
 						</div>
 					</div>
 
-					<button onclick={saveConfiguration} disabled={isSaving || isPublishing || isLoadingMap || isValidating || !canSaveEdits} class="w-full bg-[#393c41] text-white text-sm px-4 py-3 rounded-full hover:bg-black transition-colors disabled:opacity-50 mt-2" data-testid="save-map">
+					<Button onclick={saveConfiguration} disabled={isSaving || isPublishing || isLoadingMap || isValidating || !canSaveEdits} class="w-full mt-2" data-testid="save-map">
 						{isSaving ? 'Saving…' : isEditMode ? 'Save draft' : 'Create draft'}
-					</button>
+					</Button>
 					{#if canPublishMap}
 						<Button
 							class="w-full"
@@ -865,13 +864,13 @@
 							data-testid="publish-map"
 						>{isPublishing ? 'Publishing…' : 'Publish'}</Button>
 					{/if}
-					<button type="button" onclick={validateWithSolver} disabled={isSaving || isPublishing || isLoadingMap || isValidating} class="w-full border border-gray-200 bg-white text-[#393c41] text-sm px-4 py-3 rounded-full hover:border-gray-400 transition-colors disabled:opacity-50">
+					<Button variant="secondary" onclick={validateWithSolver} disabled={isSaving || isPublishing || isLoadingMap || isValidating} class="w-full">
 						{isValidating ? 'Validating…' : 'Validate solvable'}
-					</button>
+					</Button>
 					{#if isEditMode}
-						<button type="button" onclick={saveAsNew} disabled={isSaving || isPublishing || isLoadingMap || isValidating || !signedIn} class="w-full border border-gray-200 bg-white text-[#393c41] text-sm px-4 py-3 rounded-full hover:border-gray-400 transition-colors disabled:opacity-50">
+						<Button variant="secondary" onclick={saveAsNew} disabled={isSaving || isPublishing || isLoadingMap || isValidating || !signedIn} class="w-full">
 							Save as new
-						</button>
+						</Button>
 					{/if}
 				</div>
 			</section>
@@ -884,13 +883,13 @@
 		type="button"
 		onclick={() => selectCellType(type as CellType)}
 		aria-pressed={currentTool === type}
-		class={`p-3 rounded-2xl text-sm font-medium transition-all border ${
+		class={`p-3 rounded-lg text-sm font-medium transition-all border ${
 			currentTool === type
-				? 'border-[#393c41] bg-[#f7f7f7] text-[#171a20] shadow-sm'
-				: 'border-gray-200 bg-white text-gray-600 hover:border-gray-400 hover:text-[#393c41]'
+				? 'border-[var(--db-ink)] bg-[var(--db-tint)] text-[var(--db-ink)] shadow-sm'
+				: 'border-[var(--db-line)] bg-[var(--db-surface)] text-[var(--db-muted)] hover:border-[var(--db-ink)] hover:text-[var(--db-ink)]'
 		}`}
 	>
-		<span class={`flex items-center justify-center h-7 w-7 rounded-md mx-auto mb-2 border border-gray-200 ${displayClass(type as CellType)}`}>{displayGlyph(type as CellType)}</span>
+		<span class={`flex items-center justify-center h-7 w-7 rounded-md mx-auto mb-2 border border-[var(--db-line)] ${displayClass(type as CellType)}`}>{displayGlyph(type as CellType)}</span>
 		<span class="text-xs">{cellLabels[type]}</span>
 	</button>
 {/snippet}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '@drbrain/ui/components/PageHeader.svelte';
 	import { onDestroy, onMount } from 'svelte';
 	import { api, ApiError, type SessionSort, type SessionSummary } from '$lib/delivery/api';
 	import { pageTitle } from '$lib/delivery/brand';
@@ -95,19 +96,14 @@
 </svelte:head>
 
 <div class="db-container py-8">
-	<header class="mb-6 flex flex-wrap items-end justify-between gap-4">
-		<div>
-			<p class="db-kicker">Delivery</p>
-			<h1 class="text-3xl font-bold tracking-tight">Sessions</h1>
-			<p class="mt-1 max-w-2xl text-sm text-muted">
-				Every saved city on this server. Open one to play it if it is yours, or to watch.
-			</p>
-		</div>
-		<div class="flex items-center gap-2">
-			<span class="text-xs text-faint">Auto-refreshes every 10 s</span>
+	<div class="mb-6">
+	<PageHeader title="Sessions" description="Every saved city on this server. Open one to play it if it is yours, or to watch.">
+		{#snippet actions()}
+			<span class="text-xs text-[var(--db-muted)]">Refreshes every 10 s</span>
 			<Button variant="secondary" disabled={loading} onclick={() => load()}>Refresh</Button>
-		</div>
-	</header>
+		{/snippet}
+	</PageHeader>
+	</div>
 
 	<div class="mb-4 flex flex-wrap items-center gap-3">
 		<label class="sr-only" for="f-text">Search sessions</label>

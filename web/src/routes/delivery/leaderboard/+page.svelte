@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '@drbrain/ui/components/PageHeader.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -89,11 +90,10 @@
 </svelte:head>
 
 <div class="db-container space-y-6 py-8">
-	<header class="space-y-2">
-		<p class="db-kicker">Delivery</p>
-		<h1 class="text-3xl font-semibold tracking-tight">Leaderboard</h1>
-		<p class="max-w-2xl text-[var(--db-muted)]">Compare runs in the same city and mode. Choose an exact seed for the same starting world. Finished runs are shown by default.</p>
-	</header>
+	<PageHeader
+		title="Leaderboard"
+		description="Compare runs in the same city and mode. Choose an exact seed for the same starting world. Finished runs are shown by default."
+	/>
 
 	<form class="db-panel space-y-4 p-4" onsubmit={applyFilters} aria-label="Leaderboard filters">
 		<div class="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-4">

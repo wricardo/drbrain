@@ -537,6 +537,11 @@ type Session {
 	"""
 	lastEvent: StepEvent
 	"""
+	True when the session belongs to the signed-in viewer's account. False for a guest
+	session and for another account's session; always false for an anonymous request.
+	"""
+	mine: Boolean!
+	"""
 	Secret that proves the caller created this session; keep it private. Returned only by the
 	createSession response that made the session and null everywhere else (queries, lists,
 	subscriptions). It is the credential for playing the session (pass it to setProgram, run, step,

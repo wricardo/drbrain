@@ -31,7 +31,7 @@ var reservedHandles = map[string]bool{
 	"api": true, "www": true, "auth": true, "login": true, "logout": true, "signin": true, "signup": true,
 	"settings": true, "profile": true, "account": true, "accounts": true, "me": true, "you": true,
 	"null": true, "undefined": true, "anonymous": true, "guest": true, "everyone": true, "nobody": true,
-	"drbrain": true, "drbrain3": true, "wricardo": true, "motorprogramming": true, "motor_programming": true,
+	"drbrain": true, "drbrain3": true, "motorprogramming": true, "motor_programming": true,
 	"play": true, "watch": true, "maps": true, "runs": true, "leaderboard": true, "sessions": true,
 	"editor": true, "learn": true, "graphql": true, "playground": true, "static": true, "llms": true,
 }

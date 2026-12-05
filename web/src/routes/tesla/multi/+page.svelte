@@ -1,4 +1,6 @@
 <script lang="ts">
+	import PageHeader from '@drbrain/ui/components/PageHeader.svelte';
+	import Button from '@drbrain/ui/components/Button.svelte';
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
 	import { getContextClient, queryStore, gql } from '@urql/svelte';
@@ -63,13 +65,27 @@
 	`;
 
 	type Position = { x: number; y: number };
-	type MoveEntry = { fromPosition: Position; toPosition: Position; success: boolean };
-	type Cell = { type: string; visited: boolean; id: string; allowedDirections: string[] };
+	type MoveEntry = {
+		fromPosition: Position;
+		toPosition: Position;
+		success: boolean;
+	};
+	type Cell = {
+		type: string;
+		visited: boolean;
+		id: string;
+		allowedDirections: string[];
+	};
 	type SessionState = {
 		id: string;
-		battery: number; maxBattery: number; score: number;
-		victory: boolean; gameOver: boolean; totalMoves: number;
-		fogEnabled: boolean; fogRadius: number;
+		battery: number;
+		maxBattery: number;
+		score: number;
+		victory: boolean;
+		gameOver: boolean;
+		totalMoves: number;
+		fogEnabled: boolean;
+		fogRadius: number;
 		playerPos: { x: number; y: number };
 		grid?: Cell[][];
 		nearbyGrid?: Cell[][];
@@ -81,35 +97,38 @@
 	const mapsResult = queryStore({ client, query: gql(MAPS_QUERY) });
 
 	let maps = $state<{ mapId: string; name: string; gridSize: number }[]>([]);
-	let allSessions = $state<{
-		id: string;
-		displayName?: string | null;
-		mapName: string;
-		gameState?: {
-			battery: number;
-			maxBattery: number;
-			score: number;
-			victory: boolean;
-			gameOver: boolean;
-			totalMoves: number;
-			fogEnabled?: boolean;
-			fogRadius?: number;
-		};
-	}[]>([]);
+	let allSessions = $state<
+		{
+			id: string;
+			displayName?: string | null;
+			mapName: string;
+			gameState?: {
+				battery: number;
+				maxBattery: number;
+				score: number;
+				victory: boolean;
+				gameOver: boolean;
+				totalMoves: number;
+				fogEnabled?: boolean;
+				fogRadius?: number;
+			};
+		}[]
+	>([]);
 
 	// selected map from URL ?map=
 	const selectedMap = $derived($page.url.searchParams.get('map') ?? '');
 
 	function parseSessionIds(raw: string): string[] {
-		return raw.split(',').map((id) => id.trim()).filter(Boolean);
+		return raw
+			.split(',')
+			.map((id) => id.trim())
+			.filter(Boolean);
 	}
 
 	// Sessions arrive newest-first (sessions(sort: ACTION, order: DESC)), so a plain
 	// slice is "latest N" in action order.
 	const availableIds = $derived<string[]>(
-		selectedMap
-			? allSessions.filter((s) => s.mapName === selectedMap).map((s) => s.id)
-			: []
+		selectedMap ? allSessions.filter((s) => s.mapName === selectedMap).map((s) => s.id) : [],
 	);
 
 	// Latest 5 by default; "Load more" reveals the next batch.
@@ -135,7 +154,7 @@
 			m.set(s.id, {
 				displayName: s.displayName?.trim() ?? '',
 				fogEnabled: !!s.gameState?.fogEnabled,
-				fogRadius: s.gameState?.fogRadius ?? 1
+				fogRadius: s.gameState?.fogRadius ?? 1,
 			});
 		}
 		return m;
@@ -144,7 +163,7 @@
 	const selectedIds = $derived<string[]>(
 		selectedMap
 			? parseSessionIds($page.url.searchParams.get('sessions') ?? '').filter((id) => availableIds.includes(id))
-			: []
+			: [],
 	);
 
 	let states = $state<Map<string, SessionState>>(new Map());
@@ -350,8 +369,8 @@
 		return m;
 	});
 
-	const carColors = ['🚗','🚕','🚙','🏎️','🚓','🚑','🚒','🛻'];
-	const dotColors = ['#3b82f6','#f59e0b','#10b981','#ef4444','#8b5cf6','#f97316','#06b6d4','#ec4899'];
+	const carColors = ['🚗', '🚕', '🚙', '🏎️', '🚓', '🚑', '🚒', '🛻'];
+	const dotColors = ['#3b82f6', '#f59e0b', '#10b981', '#ef4444', '#8b5cf6', '#f97316', '#06b6d4', '#ec4899'];
 
 	const wsUnsubs = new Map<string, { unsub: () => void; dispose: () => void }>();
 
@@ -363,14 +382,20 @@
 		// initial state via fetch
 		const meta = sessionMetaByID.get(id);
 		const isFogSession = !!meta?.fogEnabled;
-		const graphqlUrl = typeof window !== 'undefined'
-			? `${window.location.origin}/graphql`
-			: (import.meta.env.DEV ? 'http://localhost:8080/graphql' : '');
+		const graphqlUrl =
+			typeof window !== 'undefined'
+				? `${window.location.origin}/graphql`
+				: import.meta.env.DEV
+					? 'http://localhost:8080/graphql'
+					: '';
 		try {
 			const res = await fetch(graphqlUrl, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ query: isFogSession ? FOG_GAME_STATE_QUERY : GAME_STATE_QUERY, variables: { sessionID: id } })
+				body: JSON.stringify({
+					query: isFogSession ? FOG_GAME_STATE_QUERY : GAME_STATE_QUERY,
+					variables: { sessionID: id },
+				}),
 			});
 			const json = await res.json();
 			const gs = json?.data?.tesla?.gameState;
@@ -378,20 +403,26 @@
 		} catch {}
 
 		// live updates via WS
-		const WS_URL = typeof window !== 'undefined'
-			? `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/graphql`
-			: (import.meta.env.DEV ? 'ws://localhost:8080/graphql' : '');
+		const WS_URL =
+			typeof window !== 'undefined'
+				? `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/graphql`
+				: import.meta.env.DEV
+					? 'ws://localhost:8080/graphql'
+					: '';
 		const wsc = createWsClient({ url: WS_URL });
 		const unsub = wsc.subscribe(
-			{ query: isFogSession ? FOG_SESSION_SUBSCRIPTION : SESSION_SUBSCRIPTION, variables: { sessionID: id } },
+			{
+				query: isFogSession ? FOG_SESSION_SUBSCRIPTION : SESSION_SUBSCRIPTION,
+				variables: { sessionID: id },
+			},
 			{
 				next(data: { data?: { teslaSessionUpdated?: Omit<SessionState, 'id'> } }) {
 					const gs = data.data?.teslaSessionUpdated;
 					if (gs) setSessionState(id, { id, ...gs });
 				},
 				error() {},
-				complete() {}
-			}
+				complete() {},
+			},
 		);
 		wsUnsubs.set(id, { unsub, dispose: () => void wsc.dispose() });
 	}
@@ -473,12 +504,18 @@
 
 	function cellColorClass(type: string): string {
 		switch (type) {
-			case 'home': return 'bg-red-500 border-red-200';
-			case 'park': return 'bg-emerald-500 border-emerald-200';
-			case 'supercharger': return 'bg-yellow-400 border-yellow-200';
-			case 'water': return 'bg-blue-400 border-blue-200';
-			case 'building': return 'bg-slate-700 border-slate-600';
-			default: return 'bg-white border-gray-100';
+			case 'home':
+				return 'bg-red-500 border-red-200';
+			case 'park':
+				return 'bg-emerald-500 border-emerald-200';
+			case 'supercharger':
+				return 'bg-yellow-400 border-yellow-200';
+			case 'water':
+				return 'bg-blue-400 border-blue-200';
+			case 'building':
+				return 'bg-slate-700 border-slate-600';
+			default:
+				return 'bg-white border-gray-100';
 		}
 	}
 
@@ -489,10 +526,15 @@
 		maps
 			.map((m) => {
 				const onMap = allSessions.filter((s) => s.mapName === m.mapId);
-				return { ...m, label: prettyMapName(m.name || m.mapId), count: onMap.length, active: onMap.filter(isActiveSession).length };
+				return {
+					...m,
+					label: prettyMapName(m.name || m.mapId),
+					count: onMap.length,
+					active: onMap.filter(isActiveSession).length,
+				};
 			})
 			.filter((m) => m.count > 0)
-			.sort((a, b) => b.active - a.active || b.count - a.count || a.label.localeCompare(b.label))
+			.sort((a, b) => b.active - a.active || b.count - a.count || a.label.localeCompare(b.label)),
 	);
 
 	// Land on something useful instead of an empty board.
@@ -522,19 +564,21 @@
 </script>
 
 <svelte:head>
-	<title>Watch multiple — Tesla Road Trip</title>
+	<title>Watch multiple · Tesla Road Trip · drbrain</title>
 </svelte:head>
 
-<div class="max-w-7xl mx-auto px-4 py-6">
+<div class="db-container py-8">
+	<div class="mb-5">
+		<PageHeader title="Watch multiple" description="Follow several sessions on one map side by side, live." />
+	</div>
 	<div class="flex items-center gap-3 mb-5 flex-wrap">
-		<h1 class="text-xl font-light text-[#393c41] mr-2">Watch multiple</h1>
 		{#if mapChips.length > 8}
-			<label class="flex items-center gap-2 text-sm text-gray-600">
+			<label class="flex items-center gap-2 text-sm text-[var(--db-muted)]">
 				Map
 				<select
 					value={selectedMap}
 					onchange={(e) => selectMap(e.currentTarget.value)}
-					class="border border-gray-300 rounded-full px-3 py-1.5 text-sm bg-white"
+					class="rounded-lg border border-[var(--db-control)] bg-[var(--db-surface)] px-3 py-2 text-sm"
 				>
 					{#each mapChips as m}
 						<option value={m.mapId}>{m.label} ({m.count})</option>
@@ -546,83 +590,130 @@
 				<button
 					onclick={() => selectMap(m.mapId)}
 					aria-pressed={selectedMap === m.mapId}
-					class="text-xs px-3 py-1.5 rounded-full border transition-colors {selectedMap === m.mapId ? 'bg-[#393c41] text-white border-[#393c41]' : 'border-gray-300 text-gray-600 hover:bg-gray-50'}"
-				>{m.label} <span class="opacity-70">{m.count}</span></button>
+					class="text-xs px-3 py-1.5 rounded-lg border transition-colors {selectedMap === m.mapId
+						? 'bg-[var(--db-solid)] text-[var(--db-solid-ink)] border-[var(--db-solid)]'
+						: 'border-[var(--db-line)] text-[var(--db-muted)] hover:bg-[var(--db-page)]'}"
+					>{m.label} <span class="opacity-70">{m.count}</span></button
+				>
 			{/each}
 		{/if}
-		<a href="/tesla/lobby" class="ml-auto text-xs text-gray-600 hover:text-gray-900 transition-colors">← Sessions</a>
+		<a href="/tesla/lobby" class="ml-auto text-xs text-[var(--db-muted)] hover:text-[var(--db-ink)] transition-colors"
+			>← Sessions</a
+		>
 	</div>
 
 	<div class="flex flex-col lg:flex-row gap-6">
 		<!-- shared grid -->
 		<div class="flex-1 min-w-0">
-			<div class="bg-white rounded-2xl border border-[#e8e8e8] p-4 shadow-sm overflow-auto">
+			<div
+				class="bg-[var(--db-surface)] rounded-[var(--db-radius)] border border-[var(--db-line)] p-4 shadow-sm overflow-auto"
+			>
 				{#if baseGrid && selectedIds.length > 0}
 					<table class="border-collapse">
 						<tbody>
-						{#each baseGrid as row, y}
-							<tr>
-								{#each row as cell, x}
-									{@const players = playerMap.get(`${x},${y}`) ?? []}
-									{@const hasPlayer = players.length > 0}
-									{@const trailIdxs = !hasPlayer ? (trailMap.get(`${x},${y}`) ?? []) : []}
-									{@const isTrail = trailIdxs.length > 0}
-									<td class="w-9 h-9 text-center text-base border transition-colors
+							{#each baseGrid as row, y}
+								<tr>
+									{#each row as cell, x}
+										{@const players = playerMap.get(`${x},${y}`) ?? []}
+										{@const hasPlayer = players.length > 0}
+										{@const trailIdxs = !hasPlayer ? (trailMap.get(`${x},${y}`) ?? []) : []}
+										{@const isTrail = trailIdxs.length > 0}
+										<td
+											class="w-9 h-9 text-center text-base border transition-colors
 										{cell ? cellColorClass(cell.type) : 'bg-slate-100 border-slate-200'}
 										{isTrail && !hasPlayer ? 'ring-2 ring-inset ring-sky-300' : ''}
-										{cell?.visited && !hasPlayer && !isTrail ? 'opacity-40' : ''}">
-										{#if hasPlayer}
-											{#if players.length === 1}
-												{!states.get(sessionOrder[players[0]])?.victory && states.get(sessionOrder[players[0]])?.gameOver ? '💥' : carColors[players[0] % carColors.length]}
-											{:else}
-												<span class="flex flex-wrap items-center justify-center gap-0 leading-none text-[10px]">
-													{#each players as pidx}
-														<span>{!states.get(sessionOrder[pidx])?.victory && states.get(sessionOrder[pidx])?.gameOver ? '💥' : carColors[pidx % carColors.length]}</span>
+										{cell?.visited && !hasPlayer && !isTrail ? 'opacity-40' : ''}"
+										>
+											{#if hasPlayer}
+												{#if players.length === 1}
+													{!states.get(sessionOrder[players[0]])?.victory &&
+													states.get(sessionOrder[players[0]])?.gameOver
+														? '💥'
+														: carColors[players[0] % carColors.length]}
+												{:else}
+													<span class="flex flex-wrap items-center justify-center gap-0 leading-none text-[10px]">
+														{#each players as pidx}
+															<span
+																>{!states.get(sessionOrder[pidx])?.victory && states.get(sessionOrder[pidx])?.gameOver
+																	? '💥'
+																	: carColors[pidx % carColors.length]}</span
+															>
+														{/each}
+													</span>
+												{/if}
+											{:else if isTrail}
+												<span class="flex items-center justify-center gap-px w-full h-full">
+													{#each trailIdxs as idx}
+														<span
+															class="inline-block rounded-full w-1 h-1 shrink-0"
+															style="background:{dotColors[idx % dotColors.length]}"
+														></span>
 													{/each}
 												</span>
+											{:else if cell && terrainGlyph(cell.type)}
+												<span
+													class="leading-none text-sm {cell.type === 'home' || cell.type === 'water'
+														? 'text-white font-bold'
+														: ''}">{terrainGlyph(cell.type)}</span
+												>
+											{:else if cell && hasDirections(cell)}
+												<span class="text-orange-500 font-bold leading-none"
+													>{directionGlyph(cell.allowedDirections)}</span
+												>
 											{/if}
-										{:else if isTrail}
-											<span class="flex items-center justify-center gap-px w-full h-full">
-												{#each trailIdxs as idx}
-													<span class="inline-block rounded-full w-1 h-1 shrink-0" style="background:{dotColors[idx % dotColors.length]}"></span>
-												{/each}
-											</span>
-										{:else if cell && terrainGlyph(cell.type)}
-											<span class="leading-none text-sm {cell.type === 'home' || cell.type === 'water' ? 'text-white font-bold' : ''}">{terrainGlyph(cell.type)}</span>
-										{:else if cell && hasDirections(cell)}
-											<span class="text-orange-500 font-bold leading-none">{directionGlyph(cell.allowedDirections)}</span>
-										{/if}
-									</td>
-								{/each}
-							</tr>
-						{/each}
+										</td>
+									{/each}
+								</tr>
+							{/each}
 						</tbody>
 					</table>
-					<div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
-						<span class="inline-flex items-center gap-1"><span class="inline-flex h-4 w-4 items-center justify-center rounded-sm bg-red-500 text-white text-[10px] font-bold leading-none">⌂</span>Home</span>
-						<span class="inline-flex items-center gap-1"><span class="inline-flex h-4 w-4 items-center justify-center rounded-sm bg-emerald-500 text-[9px] leading-none">🌳</span>Park</span>
-						<span class="inline-flex items-center gap-1"><span class="inline-flex h-4 w-4 items-center justify-center rounded-sm bg-yellow-400 text-[9px] leading-none">⚡</span>Charger</span>
-						<span class="inline-flex items-center gap-1"><span class="inline-flex h-4 w-4 items-center justify-center rounded-sm bg-blue-400 text-white text-[10px] font-bold leading-none">≈</span>Water</span>
-						<span class="inline-flex items-center gap-1"><span class="h-4 w-4 rounded-sm bg-slate-700"></span>Blocked</span>
+					<div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--db-muted)]">
+						<span class="inline-flex items-center gap-1"
+							><span
+								class="inline-flex h-4 w-4 items-center justify-center rounded-sm bg-red-500 text-white text-[10px] font-bold leading-none"
+								>⌂</span
+							>Home</span
+						>
+						<span class="inline-flex items-center gap-1"
+							><span
+								class="inline-flex h-4 w-4 items-center justify-center rounded-sm bg-emerald-500 text-[9px] leading-none"
+								>🌳</span
+							>Park</span
+						>
+						<span class="inline-flex items-center gap-1"
+							><span
+								class="inline-flex h-4 w-4 items-center justify-center rounded-sm bg-yellow-400 text-[9px] leading-none"
+								>⚡</span
+							>Charger</span
+						>
+						<span class="inline-flex items-center gap-1"
+							><span
+								class="inline-flex h-4 w-4 items-center justify-center rounded-sm bg-blue-400 text-white text-[10px] font-bold leading-none"
+								>≈</span
+							>Water</span
+						>
+						<span class="inline-flex items-center gap-1"
+							><span class="h-4 w-4 rounded-sm bg-slate-700"></span>Blocked</span
+						>
 					</div>
 				{:else if !selectedMap}
-					<div class="flex flex-col items-center justify-center h-64 text-gray-500 gap-3">
+					<div class="flex flex-col items-center justify-center h-64 text-[var(--db-muted)] gap-3">
 						<span class="text-4xl">🗺️</span>
 						<p class="text-sm">No sessions to watch yet.</p>
-						<a href="/tesla" class="bg-[#393c41] text-white text-sm px-5 py-2.5 rounded-full hover:bg-black transition-colors">+ New session</a>
+						<Button href="/tesla">+ New session</Button>
 					</div>
 				{:else if availableIds.length === 0}
-					<div class="flex flex-col items-center justify-center h-64 text-gray-500 gap-3">
+					<div class="flex flex-col items-center justify-center h-64 text-[var(--db-muted)] gap-3">
 						<p class="text-sm">No sessions on this map.</p>
-						<a href="/tesla" class="bg-[#393c41] text-white text-sm px-5 py-2.5 rounded-full hover:bg-black transition-colors">+ New session</a>
+						<Button href="/tesla">+ New session</Button>
 					</div>
 				{:else if selectedIds.length === 0}
-					<div class="flex flex-col items-center justify-center h-64 text-gray-500 gap-3">
+					<div class="flex flex-col items-center justify-center h-64 text-[var(--db-muted)] gap-3">
 						<span class="text-4xl">☑️</span>
 						<p class="text-sm">Pick sessions on the right to watch them</p>
 					</div>
 				{:else}
-					<div class="flex items-center justify-center h-64 text-gray-400">
+					<div class="flex items-center justify-center h-64 text-[var(--db-muted)]">
 						<span class="text-4xl">🚗</span>
 					</div>
 				{/if}
@@ -632,13 +723,23 @@
 		<!-- session list -->
 		<div class="w-full lg:w-72 shrink-0 flex flex-col gap-2">
 			<div class="flex items-center justify-between gap-2 px-1 pb-1">
-				<span class="text-xs uppercase tracking-widest text-gray-600">Sessions to watch</span>
-				<span class="text-xs text-gray-600">{selectedIds.length} / {availableIds.length}</span>
+				<span class="text-xs uppercase tracking-widest text-[var(--db-muted)]">Sessions to watch</span>
+				<span class="text-xs text-[var(--db-muted)]">{selectedIds.length} / {availableIds.length}</span>
 			</div>
 			{#if availableIds.length > 1}
 				<div class="flex gap-3 px-1 pb-1 text-xs">
-					<button type="button" onclick={() => setSelectedSessions(visibleIds)} class="text-gray-700 underline hover:text-gray-900">Select all</button>
-					<button type="button" onclick={() => setSelectedSessions([])} disabled={selectedIds.length === 0} class="text-gray-700 underline hover:text-gray-900 disabled:opacity-40 disabled:no-underline">Clear</button>
+					<button
+						type="button"
+						onclick={() => setSelectedSessions(visibleIds)}
+						class="text-[var(--db-muted)] underline hover:text-[var(--db-ink)]">Select all</button
+					>
+					<button
+						type="button"
+						onclick={() => setSelectedSessions([])}
+						disabled={selectedIds.length === 0}
+						class="text-[var(--db-muted)] underline hover:text-[var(--db-ink)] disabled:opacity-40 disabled:no-underline"
+						>Clear</button
+					>
 				</div>
 			{/if}
 			{#each visibleIds as id, i}
@@ -648,10 +749,12 @@
 				<!-- Keep the glyph identical to the one the shared grid draws for this session. -->
 				{@const orderIdx = sessionOrder.indexOf(id)}
 				{@const paletteIdx = orderIdx >= 0 ? orderIdx : i}
-				<label class="bg-white rounded-xl border border-[#e8e8e8] px-3 py-2.5 shadow-sm hover:shadow-md transition-shadow flex items-start gap-2 cursor-pointer">
+				<label
+					class="bg-[var(--db-surface)] rounded-[var(--db-radius)] border border-[var(--db-line)] px-3 py-2.5 shadow-sm hover:shadow-md transition-shadow flex items-start gap-2 cursor-pointer"
+				>
 					<input
 						type="checkbox"
-						class="mt-1 accent-[#393c41]"
+						class="mt-1 accent-[var(--db-ink)]"
 						checked={selectedIds.includes(id)}
 						onchange={() => toggleSession(id)}
 					/>
@@ -659,23 +762,47 @@
 					<div class="flex-1 min-w-0">
 						<div class="flex items-center justify-between gap-1">
 							<div class="min-w-0">
-								<div class="text-sm font-medium text-[#393c41] truncate">{meta?.displayName || 'Unnamed session'}</div>
-								<div class="font-mono text-[11px] text-gray-400 truncate">{id} · <a href="/tesla/watch/{id}" class="font-sans underline hover:text-gray-700">open</a></div>
-								<div class="text-[11px] text-gray-400">{s ? `${s.score} parks · ${s.totalMoves} moves` : 'Loading…'}</div>
+								<div class="text-sm font-medium text-[var(--db-ink)] truncate">
+									{meta?.displayName || 'Unnamed session'}
+								</div>
+								<div class="font-mono text-[11px] text-[var(--db-muted)] truncate">
+									{id} ·
+									<a href="/tesla/watch/{id}" class="font-sans underline hover:text-[var(--db-ink)]">open</a>
+								</div>
+								<div class="text-[11px] text-[var(--db-muted)]">
+									{s ? `${s.score} parks · ${s.totalMoves} moves` : 'Loading…'}
+								</div>
 								{#if meta?.fogEnabled}
-									<div class="mt-1 inline-flex items-center rounded-full bg-blue-100 text-blue-700 px-2 py-0.5 text-[10px]">🌫 Fog r{meta.fogRadius}</div>
+									<div
+										class="mt-1 inline-flex items-center rounded-full bg-[var(--db-accent-wash)] text-[var(--db-accent)] px-2 py-0.5 text-[10px]"
+									>
+										🌫 Fog r{meta.fogRadius}
+									</div>
 								{/if}
 							</div>
 							{#if s}
-								<span class="text-xs shrink-0 {s.victory ? 'text-green-700' : s.gameOver ? 'text-red-700' : 'text-gray-600'}" title={s.victory ? 'Won' : s.gameOver ? 'Crashed' : 'Active'}>
+								<span
+									class="text-xs shrink-0 {s.victory
+										? 'text-[var(--db-success)]'
+										: s.gameOver
+											? 'text-[var(--db-danger)]'
+											: 'text-[var(--db-muted)]'}"
+									title={s.victory ? 'Won' : s.gameOver ? 'Crashed' : 'Active'}
+								>
 									{s.victory ? '🏆' : s.gameOver ? '💥' : '🟢'}
 								</span>
 							{/if}
 						</div>
 						{#if s}
-							<div class="h-1 bg-gray-100 rounded-full overflow-hidden mt-1">
-								<div class="h-full rounded-full {s.battery / s.maxBattery > 0.5 ? 'bg-green-400' : s.battery / s.maxBattery > 0.25 ? 'bg-orange-400' : 'bg-red-400'}"
-									style="width:{Math.max(0, s.battery / s.maxBattery * 100)}%"></div>
+							<div class="h-1 bg-[var(--db-tint)] rounded-full overflow-hidden mt-1">
+								<div
+									class="h-full rounded-full {s.battery / s.maxBattery > 0.5
+										? 'bg-[var(--db-success)]'
+										: s.battery / s.maxBattery > 0.25
+											? 'bg-[var(--db-accent)]'
+											: 'bg-[var(--db-danger)]'}"
+									style="width:{Math.max(0, (s.battery / s.maxBattery) * 100)}%"
+								></div>
 							</div>
 						{/if}
 					</div>
@@ -685,11 +812,12 @@
 				<button
 					type="button"
 					onclick={loadMore}
-					class="mt-1 w-full rounded-xl border border-dashed border-gray-300 px-3 py-2 text-xs text-gray-600 hover:bg-gray-50 transition-colors"
-				>Load more ({availableIds.length - visibleIds.length} older)</button>
+					class="mt-1 w-full rounded-[var(--db-radius)] border border-dashed border-[var(--db-control)] px-3 py-2 text-xs text-[var(--db-muted)] hover:bg-[var(--db-page)] transition-colors"
+					>Load more ({availableIds.length - visibleIds.length} older)</button
+				>
 			{/if}
 			{#if availableIds.length === 0}
-				<p class="text-xs text-gray-400 text-center py-4">No sessions on this map</p>
+				<p class="text-xs text-[var(--db-muted)] text-center py-4">No sessions on this map</p>
 			{/if}
 		</div>
 	</div>

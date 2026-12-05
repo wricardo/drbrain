@@ -6,24 +6,27 @@
 	import { getContextClient, queryStore, gql } from '@urql/svelte';
 	import { goto } from '$app/navigation';
 	import { MAPS_QUERY, SESSIONS_QUERY } from '$lib/tesla/queries';
-	import { mapLabel, prettyMapName, sortMaps, type MapLayout, type MapSummary } from '$lib/tesla/maps';
+	import { isDraft, mapLabel, sortMaps, type MapLayout, type MapSummary } from '$lib/tesla/maps';
 	import { fetchMapLayout } from '$lib/tesla/mapData';
 	import { createGameSession } from '$lib/tesla/createSession';
 	import { recentSessions, sessionStatus, type SessionSummary } from '$lib/tesla/sessions';
 	import { absoluteTime, relativeTime } from '$lib/tesla/time';
-	import type { StartSettings } from '$lib/tesla/startSettings';
 	import MapCard from '$lib/tesla/components/MapCard.svelte';
-	import StartSessionModal from '$lib/tesla/components/StartSessionModal.svelte';
 
 	const PICK_COUNT = 6;
 
 	const client = getContextClient();
 	const mapsResult = queryStore({ client, query: gql(MAPS_QUERY) });
-	const sessionsResult = queryStore({ client, query: gql(SESSIONS_QUERY), requestPolicy: 'network-only' });
+	const sessionsResult = queryStore({
+		client,
+		query: gql(SESSIONS_QUERY),
+		requestPolicy: 'network-only',
+	});
 
 	const maps = $derived<MapSummary[]>(sortMaps($mapsResult?.data?.maps ?? []));
 	const pickMaps = $derived(maps.slice(0, PICK_COUNT));
-	const firstMap = $derived(maps[0] ?? null);
+	// The smallest published map: the one-click Play target.
+	const starter = $derived(maps.find((m) => !isDraft(m)) ?? null);
 
 	// undefined = loading, null = failed.
 	let previews = $state<Record<string, MapLayout | null>>({});
@@ -40,7 +43,13 @@
 	const recent = $derived<RecentRow[]>(
 		recentSessions(
 			($sessionsResult?.data?.sessions?.sessions ?? []).map(
-				(s: { id: string; displayName: string | null; mapName: string; lastActionAt: string; gameState: RecentRow }) => ({
+				(s: {
+					id: string;
+					displayName: string | null;
+					mapName: string;
+					lastActionAt: string;
+					gameState: RecentRow;
+				}) => ({
 					id: s.id,
 					displayName: s.displayName ?? null,
 					mapName: s.mapName,
@@ -50,56 +59,42 @@
 					victory: s.gameState.victory,
 					gameOver: s.gameState.gameOver,
 					battery: s.gameState.battery,
-					maxBattery: s.gameState.maxBattery
-				})
-			)
-		)
+					maxBattery: s.gameState.maxBattery,
+				}),
+			),
+		),
 	);
 
 	let sessionName = $state('');
 	let createError = $state('');
 
-	// Play opens the settings modal; the session is only created once the player
-	// confirms fog/move-delay settings there.
-	let pendingMap = $state<MapSummary | null>(null);
 	let starting = $state(false);
+	let startingId = $state('');
 
-	function play(map: MapSummary) {
+	async function play(map: MapSummary) {
 		if (starting) return;
-		createError = '';
-		pendingMap = map;
-	}
-
-	function closeModal() {
-		if (starting) return;
-		pendingMap = null;
-		createError = '';
-	}
-
-	async function startSession(settings: StartSettings) {
-		const map = pendingMap;
-		if (!map || starting) return;
 		starting = true;
+		startingId = map.mapId;
 		createError = '';
 		try {
 			const id = await createGameSession(client, {
 				mapID: map.mapId,
 				name: sessionName,
-				fogEnabled: settings.fogEnabled,
-				fogRadius: settings.fogRadius,
-				gridPassword: settings.gridPassword,
-				moveDelayMs: settings.moveDelayMs
 			});
 			goto(`/tesla/watch/${id}`);
 		} catch (err) {
-			// Keep the modal open so the settings can be adjusted and retried.
 			createError = err instanceof Error ? err.message : 'Could not create the session';
 		} finally {
 			starting = false;
+			startingId = '';
 		}
 	}
 
-	const statusText = { playing: 'Playing', won: '🏆 Won', lost: '💥 Lost' } as const;
+	const statusText = {
+		playing: 'Playing',
+		won: '🏆 Won',
+		lost: '💥 Lost',
+	} as const;
 </script>
 
 <svelte:head>
@@ -115,8 +110,17 @@
 		image="/art/tesla.webp"
 		wideArt
 	>
-		<Button href="#pick-a-map">Choose a map <span aria-hidden="true">↓</span></Button>
-		<Button href="/tesla/learn" variant="secondary">How it works</Button>
+		<Button disabled={!starter || starting} onclick={() => starter && play(starter)} data-testid="play-easiest">
+			{starting
+				? 'Starting…'
+				: starter
+					? `Play ${mapLabel(starter.mapId, maps)}`
+					: $mapsResult.fetching
+						? 'Loading maps…'
+						: 'Play unavailable'}
+			<span aria-hidden="true">→</span>
+		</Button>
+		<Button href="/tesla/maps" variant="secondary">Browse maps</Button>
 	</Hero>
 </div>
 
@@ -124,11 +128,15 @@
 <section id="pick-a-map" class="db-container py-8 sm:py-10 scroll-mt-6">
 	<div class="flex flex-wrap items-end justify-between gap-4 mb-4">
 		<div>
-			<h2 class="text-2xl font-bold tracking-tight">Pick a map</h2>
-			<p class="text-sm text-gray-500 mt-0.5">Your drafts first, then smallest maps. Press Play to choose fog and move-delay settings.</p>
+			<h2 class="text-lg font-semibold tracking-tight">Pick a map</h2>
+			<p class="text-sm text-[var(--db-muted)] mt-0.5">
+				Your drafts first, then smallest to largest. Play starts a session on the map.
+			</p>
 		</div>
 		<div class="w-full sm:w-72">
-			<label for="session-name" class="block text-xs font-semibold text-[#393c41] mb-1.5">Name <span class="font-normal text-gray-400">(optional)</span></label>
+			<label for="session-name" class="block text-xs font-semibold text-[var(--db-ink)] mb-1.5"
+				>Name <span class="font-normal text-[var(--db-muted)]">(optional)</span></label
+			>
 			<input
 				id="session-name"
 				type="text"
@@ -139,11 +147,15 @@
 		</div>
 	</div>
 
-
 	{#if $mapsResult.fetching && maps.length === 0}
 		<Skeleton label="Loading maps…" height="12rem" />
 	{:else if $mapsResult.error}
-		<p role="alert" class="rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-700">Could not load maps. {$mapsResult.error.message}</p>
+		<p
+			role="alert"
+			class="rounded-lg border border-[var(--db-danger)]/40 bg-[var(--db-danger)]/10 px-5 py-4 text-sm text-[var(--db-danger)]"
+		>
+			Could not load maps. {$mapsResult.error.message}
+		</p>
 	{:else if maps.length === 0}
 		<EmptyState title="No routes available" description="Create a map to plan your own road trip.">
 			<Button variant="secondary" href="/tesla/editor">Open the map editor</Button>
@@ -155,44 +167,67 @@
 					{map}
 					preview={previews[map.mapId] ?? undefined}
 					previewError={previews[map.mapId] === null}
-					busy={starting && pendingMap?.mapId === map.mapId}
+					busy={startingId === map.mapId}
 					onplay={play}
 				/>
 			{/each}
 		</div>
 		<div class="mt-6 text-center">
-			<a href="/tesla/maps" class="text-sm font-medium text-[#393c41] hover:underline">Browse all {maps.length} maps →</a>
+			<a href="/tesla/maps" class="text-sm font-medium text-[var(--db-ink)] hover:underline"
+				>Browse all {maps.length} maps →</a
+			>
 		</div>
+	{/if}
+	{#if createError}
+		<p class="mt-4 text-sm text-[var(--db-danger)]" role="alert">
+			{createError}
+		</p>
 	{/if}
 </section>
 
 <!-- Recent sessions -->
 <section class="db-container pb-12">
 	<div class="flex items-end justify-between gap-4 mb-4">
-		<h2 class="text-2xl font-bold tracking-tight">Recent sessions</h2>
-		<a href="/tesla/lobby" class="text-sm text-gray-600 hover:text-gray-900">All sessions →</a>
+		<h2 class="text-lg font-semibold tracking-tight">Recent sessions</h2>
+		<a href="/tesla/lobby" class="text-sm text-[var(--db-muted)] hover:text-[var(--db-ink)]">All sessions →</a>
 	</div>
 	{#if recent.length === 0}
-		<div class="rounded-2xl border border-[#e8e8e8] bg-white px-5 py-8 text-center text-sm text-gray-500">
-			No one is driving yet. <button type="button" onclick={() => firstMap && play(firstMap)} class="font-medium text-[#393c41] underline">Start a session</button>
+		<div
+			class="rounded-[var(--db-radius)] border border-[var(--db-line)] bg-[var(--db-surface)] px-5 py-8 text-center text-sm text-[var(--db-muted)]"
+		>
+			No one is driving yet. <button
+				type="button"
+				onclick={() => starter && play(starter)}
+				class="font-medium text-[var(--db-ink)] underline">Start a session</button
+			>
 		</div>
 	{:else}
-		<ul class="db-panel divide-y divide-gray-100">
+		<ul class="db-panel divide-y divide-[var(--db-line)]">
 			{#each recent as s (s.id)}
 				{@const st = sessionStatus(s)}
 				<li>
-					<a href="/tesla/watch/{s.id}" class="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 hover:bg-gray-50 transition-colors">
-						<span class="min-w-0 flex-1 truncate text-sm text-[#393c41]">{s.displayName ?? 'Unnamed session'} <span class="text-gray-400">· {mapLabel(s.mapName, maps)}</span></span>
-						<span class="text-xs text-gray-500 tabular-nums">🌳 {s.score} parks · {s.totalMoves} moves</span>
-						<span class="text-xs w-20 {st === 'won' ? 'text-green-700' : st === 'lost' ? 'text-red-700' : 'text-gray-600'}">{statusText[st]}</span>
-						<span class="text-xs text-gray-500 w-16 text-right" title={absoluteTime(s.lastActionAt)}>{relativeTime(s.lastActionAt)}</span>
+					<a
+						href="/tesla/watch/{s.id}"
+						class="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 hover:bg-[var(--db-page)] transition-colors"
+					>
+						<span class="min-w-0 flex-1 truncate text-sm text-[var(--db-ink)]"
+							>{s.displayName ?? 'Unnamed session'}
+							<span class="text-[var(--db-muted)]">· {mapLabel(s.mapName, maps)}</span></span
+						>
+						<span class="text-xs text-[var(--db-muted)] tabular-nums">🌳 {s.score} parks · {s.totalMoves} moves</span>
+						<span
+							class="text-xs w-20 {st === 'won'
+								? 'text-[var(--db-success)]'
+								: st === 'lost'
+									? 'text-[var(--db-danger)]'
+									: 'text-[var(--db-muted)]'}">{statusText[st]}</span
+						>
+						<span class="text-xs text-[var(--db-muted)] w-16 text-right" title={absoluteTime(s.lastActionAt)}
+							>{relativeTime(s.lastActionAt)}</span
+						>
 					</a>
 				</li>
 			{/each}
 		</ul>
 	{/if}
 </section>
-
-{#if pendingMap}
-	<StartSessionModal map={pendingMap} {starting} error={createError} onstart={startSession} onclose={closeModal} />
-{/if}

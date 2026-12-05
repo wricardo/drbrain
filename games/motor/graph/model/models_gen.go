@@ -263,6 +263,9 @@ type Session struct {
 	BestSteps *int `json:"bestSteps,omitempty"`
 	// The most recent executed step, or null before the first step.
 	LastEvent *StepEvent `json:"lastEvent,omitempty"`
+	// True when the session belongs to the signed-in viewer's account. False for a guest
+	// session and for another account's session; always false for an anonymous request.
+	Mine bool `json:"mine"`
 	// Secret that proves the caller created this session; keep it private. Returned only by the
 	// createSession response that made the session and null everywhere else (queries, lists,
 	// subscriptions). It is the credential for playing the session (pass it to setProgram, run, step,

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import PageHeader from '@drbrain/ui/components/PageHeader.svelte';
+	import Button from '@drbrain/ui/components/Button.svelte';
 	import { pageTitle } from '$lib/motor/brand';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
@@ -76,7 +78,7 @@
 			const data = await unwrap<{ createSession: Session }>(
 				client.mutation(CREATE_SESSION_MUTATION, { mapID: m.id })
 			);
-			rememberSession(data.createSession.id, data.createSession.ownerToken);
+			rememberSession(data.createSession.id, data.createSession.ownerToken, data.createSession.mine);
 			await goto(`/motor/play/${data.createSession.id}`);
 		} catch (e) {
 			error = describeError(e);
@@ -88,7 +90,7 @@
 
 <svelte:head><title>{pageTitle(map ? map.name : 'Map')}</title></svelte:head>
 
-<div class="mx-auto max-w-6xl px-4 sm:px-6 py-6">
+<div class="db-container py-6">
 	{#if loading}
 		<p role="status" class="text-sm text-slate-600">Loading map…</p>
 	{:else if !map}
@@ -97,17 +99,42 @@
 			{error?.message ?? 'No map with this id.'}
 			<a href="/motor/maps" class="ml-2 underline">Back to maps</a>
 		</div>
-	{:else}
-		<div class="flex flex-wrap items-center justify-between gap-2">
-			<div>
-				<h1 class="text-2xl font-semibold text-indigo-950">{map.name}</h1>
-				<p class="text-sm text-slate-600">
-					{map.difficulty} · {map.builtin ? 'official map' : 'player-made map'} · {map.status.toLowerCase()} · {map.width}×{map.height} ·
-					<a class="underline" href="/motor/maps">all maps</a>
-				</p>
-			</div>
-		</div>
+	{/if}
+</div>
 
+{#if map}
+	<div class="db-container pt-8 sm:pt-10">
+		<PageHeader title={map.name} description={map.description || undefined}>
+			{#snippet actions()}
+				<Button disabled={busy} onclick={() => map && play(map)} data-testid="play-map">{busy ? 'Creating…' : 'Play'}</Button>
+				<Button
+					variant="secondary"
+					href="/motor/leaderboard?map={encodeURIComponent(map?.id ?? '')}">Leaderboard</Button
+				>
+				{#if map && canEditMap(map)}
+					<Button variant="secondary" href="/motor/editor?map={encodeURIComponent(map?.id ?? '')}">Edit</Button>
+				{/if}
+				<Button
+					variant="secondary"
+					href="/motor/editor?map={encodeURIComponent(map?.id ?? '')}&duplicate=1">Duplicate</Button
+				>
+				{#if map?.status === 'DRAFT' && map.ownedByMe}
+					<Button
+						variant="secondary"
+						disabled={busy}
+						onclick={() => map && publish(map)}
+						data-testid="publish-map">Publish</Button
+					>
+				{/if}
+			{/snippet}
+		</PageHeader>
+		<p class="mt-3 text-sm text-[var(--db-muted)]">
+			{map.difficulty} · {map.builtin ? 'official map' : 'player-made map'} · {map.status.toLowerCase()} · {map.width}×{map.height} ·
+			<a class="underline" href="/motor/maps">all maps</a>
+		</p>
+	</div>
+
+	<div class="db-container py-6">
 		{#if error}
 			<p role="alert" class="mt-3 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-900" data-testid="action-error">
 				<strong>{error.title}</strong>{#if error.code}<span class="ml-1 font-mono text-xs">[{error.code}]</span>{/if}
@@ -128,41 +155,7 @@
 					{/if}
 				</div>
 
-				<div class="rounded-xl border border-indigo-200 bg-white p-3 space-y-3" data-testid="start-controls">
-					<button
-						type="button"
-						class="w-full rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-						disabled={busy}
-						onclick={() => map && play(map)}
-						data-testid="play-map">{busy ? 'Creating…' : 'Play'}</button
-					>
-					<div class="flex flex-wrap gap-2">
-						<a
-							href="/motor/leaderboard?map={encodeURIComponent(map.id)}"
-							class="flex-1 rounded-lg border border-indigo-300 px-3 py-1.5 text-center text-sm text-indigo-800 hover:bg-indigo-50">Leaderboard</a
-						>
-						{#if canEditMap(map)}
-							<a
-								href="/motor/editor?map={encodeURIComponent(map.id)}"
-								class="flex-1 rounded-lg border border-indigo-300 px-3 py-1.5 text-center text-sm text-indigo-800 hover:bg-indigo-50">Edit</a
-							>
-						{/if}
-						<a
-							href="/motor/editor?map={encodeURIComponent(map.id)}&duplicate=1"
-							class="flex-1 rounded-lg border border-indigo-300 px-3 py-1.5 text-center text-sm text-indigo-800 hover:bg-indigo-50">Duplicate</a
-						>
-						{#if map.status === 'DRAFT' && map.ownedByMe}
-							<button
-								type="button"
-								class="flex-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-center text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-								disabled={busy}
-								onclick={() => map && publish(map)}
-								data-testid="publish-map">Publish</button
-							>
-						{/if}
-					</div>
-					<p class="text-xs text-slate-600">Play starts a fresh session on this map. The program itself is yours alone.</p>
-				</div>
+				<p class="text-xs text-[var(--db-muted)]">Play starts a fresh session on this map. The program itself is yours alone.</p>
 
 				<div class="rounded-xl border border-indigo-200 bg-white p-4" data-testid="map-help">
 					<h2 class="text-xs font-semibold uppercase tracking-widest text-indigo-900">This map</h2>
@@ -195,5 +188,5 @@
 				<div class="lg:hidden"><TileLegend {map} /></div>
 			</section>
 		</div>
-	{/if}
-</div>
+	</div>
+{/if}

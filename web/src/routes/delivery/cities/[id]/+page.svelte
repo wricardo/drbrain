@@ -21,6 +21,7 @@
 	import { pageTitle } from '$lib/delivery/brand';
 	import Button from '@drbrain/ui/components/Button.svelte';
 	import EmptyState from '@drbrain/ui/components/EmptyState.svelte';
+	import PageHeader from '@drbrain/ui/components/PageHeader.svelte';
 	import Skeleton from '@drbrain/ui/components/Skeleton.svelte';
 
 	const id = $derived(page.params.id ?? '');
@@ -129,9 +130,27 @@
 	</div>
 {/snippet}
 
-<div class="db-container py-8">
+<div class="db-container pt-8 sm:pt-10">
 	<p class="mb-4 text-sm"><a class="db-text-link" href="/delivery/cities">← All cities</a></p>
 
+	{#if city}
+		<PageHeader
+			title={city.name}
+			description={city ? `${statusLabel(city.status)} · ${city.width} × ${city.height} tiles · ${city.ownedByMe ? 'Your city' : city.builtin ? 'Built in' : city.id}` : undefined}
+		>
+			{#snippet actions()}
+				<Button disabled={opening || !city || !canPlayCity(city)} onclick={play}>{opening ? 'Opening…' : 'Play this city'}</Button>
+				{#if city && canEditCity(city)}
+					<Button href={`/delivery/editor?id=${encodeURIComponent(city?.id ?? '')}`} variant="quiet">
+						{city && requiresAdminKey(city) ? 'Admin edit' : 'Edit'}
+					</Button>
+				{/if}
+			{/snippet}
+		</PageHeader>
+	{/if}
+</div>
+
+<div class="db-container py-6">
 	{#if error}
 		<p class="mb-4 rounded-lg border border-[var(--db-danger)]/40 bg-[var(--db-danger)]/10 px-4 py-3 text-sm text-[var(--db-danger)]" role="alert">
 			{error}
@@ -154,36 +173,6 @@
 			</EmptyState>
 		{/if}
 	{:else}
-		<header class="mb-6 flex flex-wrap items-end justify-between gap-4">
-			<div class="min-w-0">
-				<p class="db-kicker">Delivery city</p>
-				<div class="flex flex-wrap items-center gap-2">
-					<h1 class="text-3xl font-bold tracking-tight">{city.name}</h1>
-					<span
-						class="rounded border px-2 py-0.5 text-[11px] font-semibold {city.status === 'PUBLISHED'
-							? 'border-[var(--db-success)] text-[var(--db-success)]'
-							: 'border-edge-strong text-muted'}"
-					>
-						{statusLabel(city.status)}
-					</span>
-					{#if city.ownedByMe}
-						<span class="rounded bg-[var(--db-accent)]/15 px-1.5 py-0.5 text-[11px] font-semibold text-[var(--db-accent)]">Your city</span>
-					{:else if city.builtin}
-						<span class="rounded border border-edge-strong px-2 py-0.5 text-[11px] font-semibold text-muted">Built in</span>
-					{/if}
-				</div>
-				<p class="mt-1 font-mono text-xs text-faint">{city.id}</p>
-			</div>
-			<div class="flex flex-wrap items-center gap-2">
-				<Button disabled={opening || !canPlayCity(city)} onclick={play}>{opening ? 'Opening…' : 'Play this city'}</Button>
-				{#if canEditCity(city)}
-					<Button href={`/delivery/editor?id=${encodeURIComponent(city.id)}`} variant="quiet">
-						{requiresAdminKey(city) ? 'Admin edit' : 'Edit'}
-					</Button>
-				{/if}
-			</div>
-		</header>
-
 		<section class="db-panel mb-6 p-4" aria-labelledby="overview">
 			<h2 id="overview" class="mb-3 text-lg font-bold tracking-tight">Overview</h2>
 			<dl class="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3 lg:grid-cols-4">

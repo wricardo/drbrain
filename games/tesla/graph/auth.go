@@ -41,6 +41,16 @@ func (r *Resolver) mapActor(ctx context.Context, accountID string) service.MapAc
 	return service.MapActor{AccountID: accountID, Admin: r.adminAuthorized(ctx)}
 }
 
+// sessionActor is who asks to change a session: the signed-in account of the
+// request (if any) and the owner token they passed (if any).
+func sessionActor(ctx context.Context, ownerToken *string) service.SessionActor {
+	a := service.SessionActor{AccountID: viewerID(ctx)}
+	if ownerToken != nil {
+		a.OwnerToken = *ownerToken
+	}
+	return a
+}
+
 // codedGraphQLError builds a gqlerror carrying extensions.code.
 func codedGraphQLError(code, msg string) *gqlerror.Error {
 	return &gqlerror.Error{Message: msg, Extensions: map[string]any{"code": code}}
@@ -58,6 +68,8 @@ func mapServiceError(err error) error {
 	}
 	code := ""
 	switch {
+	case errors.Is(err, service.ErrSessionForbidden):
+		code = "FORBIDDEN"
 	case errors.Is(err, service.ErrMapNotFound):
 		code = "NOT_FOUND"
 	case errors.Is(err, service.ErrMapForbidden),

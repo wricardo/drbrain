@@ -72,16 +72,16 @@
 
 	<section aria-label="What you will do" class="grid gap-4 sm:grid-cols-3">
 		<div class="db-panel p-5">
-			<h2 class="mt-2 font-medium text-indigo-950">One tile at a time</h2>
-			<p class="mt-1 text-sm leading-relaxed text-slate-600">Move with the arrow keys, WASD, the d-pad or by clicking a neighbouring tile. Bumping into the void is free.</p>
+			<h2 class="font-semibold text-indigo-950">One tile at a time</h2>
+			<p class="mt-1 text-sm leading-relaxed text-[var(--db-muted)]">Move with the arrow keys, WASD, the d-pad or by clicking a neighbouring tile. Bumping into the void is free.</p>
 		</div>
 		<div class="db-panel p-5">
-			<h2 class="mt-2 font-medium text-indigo-950">Stairs and portals</h2>
-			<p class="mt-1 text-sm leading-relaxed text-slate-600">Stairs change level, portal pairs jump across the tower. Only your own floor is visible; the tower map shows which floor you are on and where FINISH is — always on top.</p>
+			<h2 class="font-semibold text-indigo-950">Stairs and portals</h2>
+			<p class="mt-1 text-sm leading-relaxed text-[var(--db-muted)]">Stairs change level, portal pairs jump across the tower. Only your own floor is visible; the tower map shows which floor you are on and where FINISH is — always on top.</p>
 		</div>
 		<div class="db-panel p-5">
-			<h2 class="mt-2 font-medium text-indigo-950">Try it with an AI</h2>
-			<p class="mt-1 text-sm leading-relaxed text-slate-600">Every session has a “Play with an AI” prompt you can paste into a chat to have an agent steer the miner. <a href="/mazes/learn#ai" class="underline text-indigo-700">How agents play</a></p>
+			<h2 class="font-semibold text-indigo-950">Try it with an AI</h2>
+			<p class="mt-1 text-sm leading-relaxed text-[var(--db-muted)]">Every session has a “Play with an AI” prompt you can paste into a chat to have an agent steer the miner. <a href="/mazes/learn#ai" class="underline text-indigo-700">How agents play</a></p>
 		</div>
 	</section>
 

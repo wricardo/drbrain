@@ -2464,6 +2464,8 @@ export interface Motor_Session {
 	bestSteps: number | null;
 	/** The most recent executed step, or null before the first step. */
 	lastEvent: Motor_StepEvent | null;
+	/** True when the session belongs to the signed-in viewer's account. False for a guest session and for another account's session; always false for an anonymous request. */
+	mine: boolean;
 	/** Secret that proves the caller created this session; keep it private. Returned only by the createSession response that made the session and null everywhere else (queries, lists, subscriptions). It is the credential for playing the session (pass it to setProgram, run, step, pause and reset) and for changing or attaching it (deleteSession, claimSessions). Sharing it is how a session is handed to a second person or an AI agent. Optional: clients that never select it are unaffected. */
 	ownerToken: string | null;
 }
@@ -3018,17 +3020,17 @@ export interface Tesla_MoveResult {
  * ownership or the admin key.
  */
 export interface Tesla_Mutation {
-	/** Start a session on a map. `mapID` (or the legacy `mapName`) selects the map; fog and its radius are opt-in. Move speed is per session. */
+	/** Start a session on a map. `mapID` (or the legacy `mapName`) selects the map; fog and its radius are opt-in. Move speed is per session. The response carries the secret ownerToken needed to change the session later, so keep it. */
 	createSession: Tesla_Session;
-	/** Delete a session. */
+	/** Delete a session. Creator-only: pass the ownerToken from createSession or be signed in to the owning account (FORBIDDEN otherwise). */
 	deleteSession: Tesla_DeleteSessionResult;
-	/** Rename the save. */
+	/** Rename the save. Creator-only, as deleteSession. */
 	updateSession: Tesla_Session;
-	/** One step. `reset` restarts the run before moving. */
+	/** One step. `reset` restarts the run before moving. Creator-only, as deleteSession. */
 	move: Tesla_MoveResult;
-	/** Several steps in order (at most 50 per call), stopping early on game over. */
+	/** Several steps in order (at most 50 per call), stopping early on game over. Creator-only, as deleteSession. */
 	bulkMove: Tesla_BulkMoveResult;
-	/** Restart the run. */
+	/** Restart the run. Creator-only, as deleteSession. */
 	reset: Tesla_GameState;
 	/** Creates a DRAFT map owned by the signed-in player (UNAUTHENTICATED otherwise). Update it until it wins, then publishMap. */
 	createMap: Tesla_GameMap;
@@ -3080,6 +3082,8 @@ export interface Tesla_ProgressSeries {
 export interface Tesla_Query {
 	/** One session, or an error when the id is unknown. */
 	session: Tesla_Session;
+	/** Whether this caller may drive the session: true for its creator's ownerToken or owning account, false otherwise. Watching needs no credential, so this is how a UI decides whether to show drive controls. */
+	canPlaySession: boolean;
 	/** Saved sessions, paged by `limit`; `sort`/`order` control the ranking. */
 	sessions: Tesla_SessionList;
 	/** Sessions of one map (`mapName`; empty means every map) with full state. */
@@ -3116,6 +3120,8 @@ export interface Tesla_Session {
 	gameMap: Tesla_GameMap;
 	/** Only set in the createSession response, when fog is enabled and no gridPassword was supplied: the server-generated password for grid(password: ...). It is never returned again, so store it. Always null on every other query/mutation. */
 	generatedGridPassword: string | null;
+	/** Only set in the createSession response: the secret that proves this caller created the session. Every write (move, bulkMove, reset, updateSession, deleteSession) needs it, or a sign-in to the owning account. It is never returned again, so store it. */
+	ownerToken: string | null;
 }
 
 /**

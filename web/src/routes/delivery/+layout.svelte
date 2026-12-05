@@ -11,7 +11,7 @@
 		{ href: '/delivery/analytics', label: 'Analytics' },
 		{ href: '/delivery/cities', label: 'Cities' },
 		{ href: '/delivery/editor', label: 'Editor' },
-		{ href: '/delivery/how-to-play', label: 'How to play' }
+		{ href: '/delivery/how-to-play', label: 'How it works' }
 	];
 
 	function isActive(href: string, pathname: string): boolean {

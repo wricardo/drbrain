@@ -37,7 +37,11 @@ func toSession(s *service.SessionInfo) *model.Session {
 	if s.GeneratedGridPassword != "" {
 		generated = &s.GeneratedGridPassword
 	}
-	return &model.Session{ID: s.ID, DisplayName: dn, MapName: s.MapName, CreatedAt: timeString(s.CreatedAt), LastActionAt: timeString(s.LastActionAt), GameState: gs, GameMap: gm, GeneratedGridPassword: generated}
+	var ownerToken *string
+	if s.OwnerToken != "" {
+		ownerToken = &s.OwnerToken
+	}
+	return &model.Session{ID: s.ID, DisplayName: dn, MapName: s.MapName, CreatedAt: timeString(s.CreatedAt), LastActionAt: timeString(s.LastActionAt), GameState: gs, GameMap: gm, GeneratedGridPassword: generated, OwnerToken: ownerToken}
 }
 
 func toUnifiedSession(s *service.SessionInfo) *model.UnifiedSession {
