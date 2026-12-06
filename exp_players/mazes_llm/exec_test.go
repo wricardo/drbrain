@@ -272,3 +272,14 @@ func TestEscapeDeadEndStepsOffAndBack(t *testing.T) {
 		t.Fatalf("pos = %v, want level 0 (1,0)", next.State.Pos)
 	}
 }
+
+func TestAppendRecentReportsCollectedKey(t *testing.T) {
+	key := "a"
+	s := sessionWith([]string{"So"}, at(0, 1, 0), []Position{at(0, 0, 0), at(0, 1, 0)})
+	s.LastEvent = &MoveEvent{Via: "WALK", CollectedKey: &key}
+	var recent []string
+	appendRecent(&recent, s, at(0, 0, 0), "right")
+	if len(recent) != 1 || !strings.Contains(recent[0], "collected key a") {
+		t.Fatalf("recent = %v, want the key pickup", recent)
+	}
+}

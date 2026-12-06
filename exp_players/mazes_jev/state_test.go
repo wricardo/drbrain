@@ -49,6 +49,79 @@ func TestStairUnderfootIsNotATarget(t *testing.T) {
 	}
 }
 
+func TestPassableDoors(t *testing.T) {
+	if passable(nil, 'A') {
+		t.Fatal("a shut door must be a wall")
+	}
+	if !passable([]string{"a"}, 'A') {
+		t.Fatal("key a must open door A")
+	}
+	if passable([]string{"b"}, 'A') {
+		t.Fatal("key b must not open door A")
+	}
+	if !passable(nil, 'a') || !passable([]string{"a"}, 'a') {
+		t.Fatal("a key tile is floor whether or not it is held")
+	}
+}
+
+func TestKeyOnThisLevelOpensItsDoor(t *testing.T) {
+	// F(3,0) sits behind door A(2,0) and the key lies down a side branch, so the
+	// only route walks to the key, comes back and passes, as the engine allows.
+	rows := []string{"SoAF.", "o...o", "oa..o"}
+	s := sessionWith(rows, at(0, 0, 0), []Position{at(0, 0, 0)})
+	ts := visibleTargets(s, NewMemory())
+	var key, finish *Target
+	for i := range ts {
+		switch ts[i].Glyph {
+		case 'a':
+			key = &ts[i]
+		case 'F':
+			finish = &ts[i]
+		}
+	}
+	if key == nil || key.Steps != 3 || key.Name() != "key a(1,2)" {
+		t.Fatalf("loose key not offered as 3 steps away: %+v", ts)
+	}
+	if finish == nil || finish.Steps != 9 {
+		t.Fatalf("F must be offered through the key in 9 steps: %+v", ts)
+	}
+	if route := routeTo(s, &Target{Glyph: 'F', Pos: at(0, 3, 0)}); len(route) != 9 {
+		t.Fatalf("route = %v, want 9 steps via the key", route)
+	}
+	state := BuildState(s, NewMemory(), ts, nil, nil)
+	if !strings.Contains(state, "on this level: keys a(1,2); doors A(2,0) shut") {
+		t.Fatalf("state does not name the shut door:\n%s", state)
+	}
+
+	s.State.KeysHeld = []string{"a"}
+	ts = visibleTargets(s, NewMemory())
+	for _, tg := range ts {
+		if tg.Glyph == 'a' {
+			t.Fatalf("a held key is still offered: %+v", tg)
+		}
+	}
+	if route := routeTo(s, &Target{Glyph: 'F', Pos: at(0, 3, 0)}); len(route) != 3 {
+		t.Fatalf("route with the key = %v, want 3 steps", route)
+	}
+	state = BuildState(s, NewMemory(), ts, nil, nil)
+	if !strings.Contains(state, "keys held: a") || !strings.Contains(state, "doors A(2,0) open") {
+		t.Fatalf("state does not report the opened door:\n%s", state)
+	}
+}
+
+func TestDoorWhoseKeyIsElsewhereIsAWall(t *testing.T) {
+	rows := []string{"SoAF.", "o...o", "o...o"}
+	s := sessionWith(rows, at(0, 0, 0), []Position{at(0, 0, 0)})
+	for _, tg := range visibleTargets(s, NewMemory()) {
+		if tg.Glyph == 'F' {
+			t.Fatalf("F behind a door whose key is elsewhere was offered: %+v", tg)
+		}
+	}
+	if route := routeTo(s, &Target{Glyph: 'F', Pos: at(0, 3, 0)}); route != nil {
+		t.Fatalf("route through a shut door: %v", route)
+	}
+}
+
 func TestRouteToTargetWalksOnlyInsideTheLevel(t *testing.T) {
 	s := sessionWith([]string{"Sooo", "oooo", "oooF"}, at(0, 0, 0), []Position{at(0, 0, 0)})
 	route := routeTo(s, &Target{Glyph: 'F', Pos: at(0, 3, 2), Steps: 5})

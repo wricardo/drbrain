@@ -21,6 +21,9 @@ Pick the target that best advances the goal:
    every listed U says it was already taken, it did not move you past this
    level; prefer a portal or a D that opens a way to an untried U elsewhere.
 3. Prefer fewer steps, and prefer an untried target over a tried one.
+   A door (A, B, C) is a wall until you hold its key (a, b, c); a loose key is
+   listed as a target. Collect it when a door you need is shut, and remember
+   that a key opens every door with its letter, on any level, for good.
 4. A D takes you away from the top; take one only to reach a lower level that
    still has an untried target (the option says how many are reachable there).
    When every U on this level is taken or strands you, pick the D whose
@@ -78,6 +81,9 @@ func targetCriteria(t Target) string {
 	}
 	if t.Glyph >= '1' && t.Glyph <= '9' {
 		parts = append(parts, "portal hole: stepping on it teleports you to its twin on this level")
+	}
+	if t.Glyph >= 'a' && t.Glyph <= 'c' {
+		parts = append(parts, fmt.Sprintf("key %c: collected on arrival, opens every door %c on any level for the rest of the run", t.Glyph, t.Glyph-'a'+'A'))
 	}
 	if t.Tried > 0 {
 		parts = append(parts, fmt.Sprintf("already taken %d time(s); it has not moved you past this level", t.Tried))

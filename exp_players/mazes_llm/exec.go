@@ -257,6 +257,9 @@ func executePlan(ctx context.Context, client *Client, s *Session, mem *Memory, p
 			mem.Observe(s.View)
 			appendRecent(recent, s, before, a.Dir)
 			detail := fmt.Sprintf("moved %v -> %v (level %d)", before.local(), s.State.Pos.local(), s.State.Pos.Level)
+			if s.LastEvent != nil && s.LastEvent.CollectedKey != nil {
+				detail += ", collected key " + *s.LastEvent.CollectedKey
+			}
 			results = append(results, ActionResult{Index: i + 1, Action: a, OK: true, Detail: detail})
 			if s.State.terminal() || s.State.Pos.Level != before.Level {
 				stop = true
@@ -294,7 +297,11 @@ func executePlan(ctx context.Context, client *Client, s *Session, mem *Memory, p
 			if stop {
 				continue
 			}
-			results = append(results, ActionResult{Index: i + 1, Action: a, OK: true, Detail: fmt.Sprintf("walked %d step(s) to %v (level %d)", len(route), s.State.Pos.local(), s.State.Pos.Level)})
+			detail := fmt.Sprintf("walked %d step(s) to %v (level %d)", len(route), s.State.Pos.local(), s.State.Pos.Level)
+			if s.LastEvent != nil && s.LastEvent.CollectedKey != nil {
+				detail += ", collected key " + *s.LastEvent.CollectedKey
+			}
+			results = append(results, ActionResult{Index: i + 1, Action: a, OK: true, Detail: detail})
 			if s.State.terminal() || s.State.Pos.Level != from.Level {
 				stop = true
 			}
@@ -313,10 +320,14 @@ func appendRecent(recent *[]string, s *Session, from Position, dir string) {
 		return
 	}
 	via := ""
+	key := ""
 	if s.LastEvent != nil {
 		via = strings.ToLower(s.LastEvent.Via)
+		if s.LastEvent.CollectedKey != nil {
+			key = ", collected key " + *s.LastEvent.CollectedKey
+		}
 	}
-	*recent = append(*recent, fmt.Sprintf("%-5s %v -> %v via %s", strings.ToLower(dir), from.local(), s.State.Pos.local(), via))
+	*recent = append(*recent, fmt.Sprintf("%-5s %v -> %v via %s%s", strings.ToLower(dir), from.local(), s.State.Pos.local(), via, key))
 	if len(*recent) > 10 {
 		*recent = (*recent)[len(*recent)-10:]
 	}

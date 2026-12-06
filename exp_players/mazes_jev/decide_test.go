@@ -123,3 +123,13 @@ func TestDecideAgain(t *testing.T) {
 		})
 	}
 }
+
+func TestTargetCriteriaNamesKeys(t *testing.T) {
+	got := targetCriteria(Target{Glyph: 'a', Pos: at(0, 1, 2), Steps: 3})
+	if !strings.Contains(got, "key a") || !strings.Contains(got, "opens every door A") {
+		t.Fatalf("key criteria = %q", got)
+	}
+	if !strings.Contains(targetInstructions, "A door (A, B, C) is a wall") {
+		t.Fatal("the target instructions do not explain doors")
+	}
+}

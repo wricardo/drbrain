@@ -143,7 +143,11 @@ func play(ctx context.Context, client *Client, jev *JevClient, cfg config) error
 			s = next
 			mem.Observe(s.View)
 			if ev := s.LastEvent; ev != nil {
-				recent = append(recent, fmt.Sprintf("move %-3d %-5s %v -> %v via %s", ev.Move, dir.Name, before.local(), s.State.Pos.local(), strings.ToLower(ev.Via)))
+				key := ""
+				if ev.CollectedKey != nil {
+					key = ", collected key " + *ev.CollectedKey
+				}
+				recent = append(recent, fmt.Sprintf("move %-3d %-5s %v -> %v via %s%s", ev.Move, dir.Name, before.local(), s.State.Pos.local(), strings.ToLower(ev.Via), key))
 				if len(recent) > 10 {
 					recent = recent[len(recent)-10:]
 				}

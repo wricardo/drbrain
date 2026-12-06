@@ -9,7 +9,7 @@ decision; code computes facts and executes. Own Go module
 
 | | decided by |
 |---|---|
-| which target to pursue on this level (F, U, D or a portal) | the model |
+| which target to pursue on this level (F, a loose key, U, D or a portal) | the model |
 | when to leave a level, which stair or portal to take | the model |
 | what to do at a dead end and when to restart | the model |
 | what to remember between turns (its notebook) | the model |
@@ -21,6 +21,12 @@ The harness never chooses a target, adds an action or fixes a plan. `goto`
 walks to the named entity on the current level and stops: a stair or portal is
 a destination, never a through-route, so no effect is ever chained.
 
+Keys and doors are facts the harness handles: it reads `state.keysHeld` and
+`map.keys`/`map.doors`, treats a shut door as a wall and an open one as floor in
+its in-level search, lists a loose key as a target (`key a(1,4)`) until it is
+held, carries the key mask so a route may collect a key and then pass the door it
+opens, and reports `lastEvent.collectedKey` back to the model.
+
 ## Turn loop
 
 1. Read the session. The server sends only the level you stand on; the harness
@@ -28,6 +34,8 @@ a destination, never a through-route, so no effect is ever chained.
 2. Render the turn: goal, rules, current and known levels, every reachable
    target with steps / tried count / landing facts, recent moves, the results
    of the last plan, the model's notebook and its last six turns.
+   The render lists the held keys, the letters the tower uses, every lock on the
+   level with its state, and every loose key as a target.
 3. Ask the model for one strict-JSON plan:
    `read`, up to 8 `actions`, `note`.
    Actions: `{"kind":"goto","target":"U(1,3)"}`, `{"kind":"step","dir":"RIGHT"}`,

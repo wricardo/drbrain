@@ -16,10 +16,10 @@ import (
 // map catalog metadata. Field names match model.go.
 const sessionFields = `
     id attempts bestMoves
-    map { name levelCount maxMoves parMoves forcedDescents }
-    state { pos { level x y } moves status path { level x y } }
+    map { name levelCount maxMoves parMoves forcedDescents keys doors }
+    state { pos { level x y } moves status path { level x y } keysHeld }
     view { level levelCount rows portals { glyph a { level x y } b { level x y } } }
-    lastEvent { move blocked via }
+    lastEvent { move blocked via collectedKey }
 `
 
 // Client is a minimal mazes GraphQL client over the unified /graphql endpoint.

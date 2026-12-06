@@ -94,6 +94,9 @@ func (t Target) Name() string {
 	if t.Glyph >= '1' && t.Glyph <= '9' {
 		return "portal" + string(t.Glyph)
 	}
+	if t.Glyph >= 'a' && t.Glyph <= 'c' {
+		return fmt.Sprintf("key %c(%d,%d)", t.Glyph, t.Pos.X, t.Pos.Y)
+	}
 	return string(t.Glyph) + fmt.Sprintf("(%d,%d)", t.Pos.X, t.Pos.Y)
 }
 
@@ -102,20 +105,22 @@ func (t Target) Name() string {
 // listed: standing on one is not a climb.
 func visibleTargets(s *Session, mem *Memory) []Target {
 	uses := tileUses(s.State.Path, mem)
-	out := targetsAt(s.View, s.State.Pos, mem, uses)
+	held := s.State.KeysHeld
+	out := targetsAt(s.View, s.State.Pos, mem, uses, held)
 	for i := range out {
-		known, total, untried := landingInfo(s.View, out[i], mem, uses)
+		known, total, untried := landingInfo(s.View, out[i], mem, uses, held)
 		out[i].LandingKnown, out[i].LandingTargets, out[i].LandingUntried = known, total, untried
 		out[i].DeadEnd = known && total == 0
 	}
 	return out
 }
 
-// targetsAt lists every reachable F, U, D and portal end on v from pos.
-// Stairs under pos are excluded: standing on one is not a climb.
-func targetsAt(v LevelView, pos Position, mem *Memory, uses map[Position]int) []Target {
+// targetsAt lists every reachable F, U, D, portal end and loose key on v from
+// pos. Stairs under pos are excluded: standing on one is not a climb. A key the
+// run already holds is spent, so it is not offered again.
+func targetsAt(v LevelView, pos Position, mem *Memory, uses map[Position]int, held []string) []Target {
 	here := pos.local()
-	dist := levelDistances(v, here)
+	dist := levelDistances(v, here, held)
 	var out []Target
 	add := func(g byte, p local, d int) {
 		out = append(out, Target{Glyph: g, Pos: Position{Level: v.Level, X: p.X, Y: p.Y}, Steps: d, Tried: uses[Position{Level: v.Level, X: p.X, Y: p.Y}]})
@@ -125,6 +130,10 @@ func targetsAt(v LevelView, pos Position, mem *Memory, uses map[Position]int) []
 		switch {
 		case g == 'F':
 			add(g, p, d)
+		case g >= 'a' && g <= 'c':
+			if !heldKey(held, g) { // a held key is spent
+				add(g, p, d)
+			}
 		case g == 'U' || g == 'D':
 			if d > 0 { // the paired stair underfoot is not a climb
 				add(g, p, d)
@@ -156,18 +165,20 @@ func targetsAt(v LevelView, pos Position, mem *Memory, uses map[Position]int) []
 	return out
 }
 
-// targetRank orders the target list for stable presentation: F, stairs up,
-// stairs down, portals.
+// targetRank orders the target list for stable presentation: F, keys, stairs up,
+// stairs down, portals. A key goes early because it may be what opens the way.
 func targetRank(g byte) int {
 	switch {
 	case g == 'F':
 		return 0
-	case g == 'U':
+	case g >= 'a' && g <= 'c':
 		return 1
-	case g == 'D':
+	case g == 'U':
 		return 2
+	case g == 'D':
+		return 3
 	}
-	return 3
+	return 4
 }
 
 // landingOf is where a target puts the player: stairs move one level at the
@@ -191,7 +202,7 @@ func landingOf(v LevelView, t Target) (Position, bool) {
 
 // landingInfo reports what the remembered landing offers: whether the level is
 // known, how many targets are reachable from it, and how many are untried.
-func landingInfo(v LevelView, t Target, mem *Memory, uses map[Position]int) (known bool, total, untried int) {
+func landingInfo(v LevelView, t Target, mem *Memory, uses map[Position]int, held []string) (known bool, total, untried int) {
 	land, ok := landingOf(v, t)
 	if !ok {
 		return false, 0, 0
@@ -200,7 +211,7 @@ func landingInfo(v LevelView, t Target, mem *Memory, uses map[Position]int) (kno
 	if !ok || len(lv.Rows) == 0 {
 		return false, 0, 0
 	}
-	ts := targetsAt(lv, land, mem, uses)
+	ts := targetsAt(lv, land, mem, uses, held)
 	for _, x := range ts {
 		if x.Tried == 0 {
 			untried++
@@ -209,33 +220,47 @@ func landingInfo(v LevelView, t Target, mem *Memory, uses map[Position]int) (kno
 	return true, len(ts), untried
 }
 
-// levelDistances is a walk-only BFS inside one level, in steps. Portals are
-// not edges: the script may route up to an entity but never through it, so a
-// portal, U or D is a destination only and never an intermediate tile.
-func levelDistances(v LevelView, from local) map[local]int {
-	dist := map[local]int{from: 0}
-	queue := []local{from}
+// levelDistances is a walk-only BFS inside one level, in steps, carrying the
+// keys a route would collect. Portals and stairs are not edges: the script may
+// route up to an entity but never through it, so a portal, U or D is a
+// destination only and never an intermediate tile. A door is an edge only once
+// its key is in the mask, and stepping on a key adds it, so a key picked up on
+// the way can open a door later in the same route. The result is the fewest
+// steps to each cell over every key set reachable there.
+func levelDistances(v LevelView, from local, held []string) map[local]int {
+	type state struct {
+		cell local
+		mask uint8
+	}
+	start := state{from, heldMask(held)}
+	dist := map[state]int{start: 0}
+	out := map[local]int{from: 0}
+	queue := []state{start}
 	for len(queue) > 0 {
 		cur := queue[0]
 		queue = queue[1:]
 		d := dist[cur]
 		for _, step := range directions {
-			next := local{X: cur.X + step.Dx, Y: cur.Y + step.Dy}
+			next := local{X: cur.cell.X + step.Dx, Y: cur.cell.Y + step.Dy}
 			g := tileOf(v.Rows, next.X, next.Y)
-			if !walkable(g) {
+			if !walkable(g) || !doorPassable(cur.mask, g) {
 				continue
 			}
-			if _, seen := dist[next]; seen {
+			n := state{next, cur.mask | keyBit(g)}
+			if _, seen := dist[n]; seen {
 				continue
 			}
-			dist[next] = d + 1
+			dist[n] = d + 1
+			if best, ok := out[next]; !ok || d+1 < best {
+				out[next] = d + 1
+			}
 			if g == 'U' || g == 'D' || (g >= '1' && g <= '9') {
 				continue // entering it takes you elsewhere: destination only
 			}
-			queue = append(queue, next)
+			queue = append(queue, n)
 		}
 	}
-	return dist
+	return out
 }
 
 // routeTo returns the walk directions from the current position to the target
@@ -246,40 +271,55 @@ func routeTo(s *Session, t *Target) []direction {
 	if t == nil || t.Pos.Level != s.View.Level {
 		return nil
 	}
-	start := s.State.Pos.local()
+	start := local{X: s.State.Pos.X, Y: s.State.Pos.Y}
 	goal := t.Pos.local()
 	if start == goal {
 		return nil
 	}
+	type state struct {
+		cell local
+		mask uint8
+	}
 	type step struct {
-		from local
+		from state
 		dir  direction
 	}
-	prev := map[local]step{}
-	seen := map[local]bool{start: true}
-	queue := []local{start}
-	for len(queue) > 0 && !seen[goal] {
+	initial := state{start, heldMask(s.State.KeysHeld)}
+	prev := map[state]step{}
+	seen := map[state]bool{initial: true}
+	queue := []state{initial}
+	var found state
+	var reached bool
+	for len(queue) > 0 && !reached {
 		cur := queue[0]
 		queue = queue[1:]
 		for _, d := range directions {
-			next := local{X: cur.X + d.Dx, Y: cur.Y + d.Dy}
+			next := local{X: cur.cell.X + d.Dx, Y: cur.cell.Y + d.Dy}
 			g := tileOf(s.View.Rows, next.X, next.Y)
-			if !walkable(g) || seen[next] {
+			if !walkable(g) || !doorPassable(cur.mask, g) {
 				continue
 			}
-			seen[next] = true
-			prev[next] = step{from: cur, dir: d}
+			n := state{next, cur.mask | keyBit(g)}
+			if seen[n] {
+				continue
+			}
+			seen[n] = true
+			prev[n] = step{cur, d}
+			if next == goal {
+				found, reached = n, true
+				break
+			}
 			if g == 'U' || g == 'D' || (g >= '1' && g <= '9') {
 				continue // entering it ends the walk
 			}
-			queue = append(queue, next)
+			queue = append(queue, n)
 		}
 	}
-	if !seen[goal] {
+	if !reached {
 		return nil
 	}
 	var rev []direction
-	for cur := goal; cur != start; {
+	for cur := found; cur != initial; {
 		st := prev[cur]
 		rev = append(rev, st.dir)
 		cur = st.from
@@ -403,6 +443,8 @@ func BuildState(s *Session, mem *Memory, targets []Target, recent []string) stri
 	b.WriteString("A move into void or off the level edge is blocked: nothing happens and it does not count.\n")
 	b.WriteString("Stepping on U lifts you to the same x,y one level up; stepping on D drops you one level down.\n")
 	b.WriteString("Stepping on a digit teleports you to that portal's twin on the same level.\n")
+	b.WriteString("A door (A, B, C) is a wall until you hold its key (a, b, c): a move into a shut door is blocked and does not count.\n")
+	b.WriteString("A key is collected when you step on it and stays for the run; it opens every door with its letter, on any level.\n")
 	b.WriteString("Effects never chain: landing on the paired stairs or the twin hole does not trigger it again.\n")
 	b.WriteString("Stepping on F wins. Using all allowed moves without winning loses.\n")
 	b.WriteString("The map is fogged: you see the whole level you stand on, and remember every level you have seen.\n\n")
@@ -415,12 +457,15 @@ func BuildState(s *Session, mem *Memory, targets []Target, recent []string) stri
 
 	fmt.Fprintf(&b, "CURRENT LEVEL %d — you stand at %v on tile '%c'.\n", s.View.Level, s.State.Pos.local(), tileOf(s.View.Rows, s.State.Pos.X, s.State.Pos.Y))
 	b.WriteString(renderLevel(s.View, &s.State.Pos, visited))
-	b.WriteString("  glyphs: o stone, S start, F finish, U stairs up, D stairs down, 1-9 portal, . void\n")
+	b.WriteString("  glyphs: o stone, S start, F finish, U stairs up, D stairs down, 1-9 portal, a-c key, A-C door, . void\n")
 	fmt.Fprintf(&b, "  portals: %s", portalList(s.View))
 	if stairs := stairList(s.View); stairs != "" {
 		fmt.Fprintf(&b, "  stairs: %s", stairs)
 	}
-	here := levelDistances(s.View, s.State.Pos.local())
+	fmt.Fprintf(&b, "  keys held: %s\n", keyList(s.State.KeysHeld))
+	fmt.Fprintf(&b, "  tower locks: %s\n", lockList(s.Map))
+	fmt.Fprintf(&b, "  on this level: %s\n", levelLocks(s.View, s.State.KeysHeld))
+	here := levelDistances(s.View, s.State.Pos.local(), s.State.KeysHeld)
 	targetLine(&b, here, s.View, 'F', "finish F")
 	targetLine(&b, here, s.View, 'U', "up-stairs U")
 	targetLine(&b, here, s.View, 'D', "down-stairs D")
@@ -451,9 +496,9 @@ func BuildState(s *Session, mem *Memory, targets []Target, recent []string) stri
 		b.WriteString("\n")
 	}
 
-	b.WriteString("TARGETS ON THIS LEVEL (every reachable F, U, D and portal end; choose one)\n")
+	b.WriteString("TARGETS ON THIS LEVEL (every reachable F, loose key, U, D and portal end; choose one)\n")
 	if len(targets) == 0 {
-		b.WriteString("  none: no F, U, D or portal is reachable from here.\n")
+		b.WriteString("  none: no F, key, U, D or portal is reachable from here.\n")
 	} else {
 		for _, t := range targets {
 			fmt.Fprintf(&b, "  %-12s %d steps; %s\n", t.Name(), t.Steps, targetEffect(t))
@@ -472,6 +517,8 @@ func targetEffect(t Target) string {
 		what = "stairs up: takes you one level up"
 	case t.Glyph == 'D':
 		what = "stairs down: takes you one level down"
+	case t.Glyph >= 'a' && t.Glyph <= 'c':
+		what = fmt.Sprintf("key %c: collected on arrival, opens every door %c on any level for the rest of the run", t.Glyph, t.Glyph-'a'+'A')
 	default:
 		what = "portal: teleports you to its twin on this level"
 	}
@@ -487,6 +534,60 @@ func targetEffect(t Target) string {
 		what += fmt.Sprintf("; the remembered landing has %d untried target(s)", t.LandingUntried)
 	}
 	return what
+}
+
+// keyList renders the run's held keys.
+func keyList(held []string) string {
+	if len(held) == 0 {
+		return "none"
+	}
+	return strings.Join(held, " ")
+}
+
+// lockList renders the letters the map uses, public catalog facts.
+func lockList(m MapMeta) string {
+	if len(m.Keys) == 0 && len(m.Doors) == 0 {
+		return "none on this map"
+	}
+	join := func(xs []string) string {
+		if len(xs) == 0 {
+			return "none"
+		}
+		return strings.Join(xs, " ")
+	}
+	return fmt.Sprintf("keys %s; doors %s", join(m.Keys), join(m.Doors))
+}
+
+// levelLocks lists the keys still worth walking to and every door with its state.
+func levelLocks(v LevelView, held []string) string {
+	var keys, doors []string
+	for y, row := range v.Rows {
+		for x := 0; x < len(row); x++ {
+			switch g := row[x]; {
+			case g >= 'a' && g <= 'c':
+				if !heldKey(held, g) {
+					keys = append(keys, fmt.Sprintf("%c(%d,%d)", g, x, y))
+				}
+			case g >= 'A' && g <= 'C':
+				state := "open"
+				if !openDoor(held, g) {
+					state = "shut"
+				}
+				doors = append(doors, fmt.Sprintf("%c(%d,%d) %s", g, x, y, state))
+			}
+		}
+	}
+	out := "no key or door"
+	if len(keys) > 0 {
+		out = "keys " + strings.Join(keys, " ")
+	}
+	if len(doors) > 0 {
+		if len(keys) > 0 {
+			out += "; "
+		}
+		out += "doors " + strings.Join(doors, " ")
+	}
+	return out
 }
 
 // targetLine prints the nearest tile of one glyph with coordinates and steps.

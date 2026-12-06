@@ -11,7 +11,7 @@ route behind Jev's back.
 
 | decision | made by |
 |---|---|
-| which target to pursue on this level (F, U, D or a portal) | Jev |
+| which target to pursue on this level (F, a loose key, U, D or a portal) | Jev |
 | whether to restart after the run ends | Jev |
 | walking the shortest in-level route to that target | code (mechanics) |
 | level memory, glyph rendering, step counts | code (facts) |
@@ -20,6 +20,20 @@ route behind Jev's back.
 The script never routes through an entity: a portal, U or D is a destination
 only. It walks up to the chosen tile and stops; the effect happens once, and
 Jev is asked for the next target. No portal chaining, no multi-entity plan.
+
+### Keys and doors
+
+A door (A, B, C) is a wall until the run holds its key (a, b, c); a key is
+collected by stepping on it and opens every matching door, on any level, for
+the rest of the run. The harness:
+
+- reads `state.keysHeld` and `map.keys`/`map.doors` and prints them, so Jev
+  knows what it holds and that the tower has locks at all;
+- treats a shut door as a wall in the in-level search, and an open one as floor;
+- lists a loose key as a target (`key a(1,4)`) unless the run already holds it;
+- carries the key mask through the search, so a route may step on a key and then
+  pass the door that key opens, exactly as the engine allows;
+- reports `lastEvent.collectedKey` in the recent-moves block.
 
 ## Fog rules this player respects
 
