@@ -72,11 +72,14 @@ type GameState struct {
 	LossReason *LossReason `json:"lossReason,omitempty"`
 	// Every tile entered, in order, starting with the start tile. Stairs and portal moves add the tile stepped on and the landing tile.
 	Path []*Position `json:"path"`
+	// Key letters the run holds, sorted. A key opens every matching door anywhere in
+	// the tower for the rest of the run.
+	KeysHeld []string `json:"keysHeld"`
 }
 
 // What a player can see: one level only. Rows use the layout glyphs
-// (. void, o stone, S start, F finish, U stairs up, D stairs down, 1-9 portal holes).
-// Stairs lead to the same x,y on level+1 (U) or level-1 (D).
+// (. void, o stone, S start, F finish, U stairs up, D stairs down, 1-9 portal holes,
+// a-c keys, A-C doors). Stairs lead to the same x,y on level+1 (U) or level-1 (D).
 type LevelView struct {
 	// The level the player is on (0 = bottom).
 	Level int `json:"level"`
@@ -86,6 +89,20 @@ type LevelView struct {
 	Rows []string `json:"rows"`
 	// Portals with an end on this level.
 	Portals []*Portal `json:"portals"`
+	// Keys lying on this level.
+	Keys []*Lock `json:"keys"`
+	// Doors on this level, open or shut; GameState.keysHeld says which are open.
+	Doors []*Lock `json:"doors"`
+}
+
+// A key or a door on the viewed level. The letter is lower case for a key ('a'..'c') and
+// upper case for a door ('A'..'C'); a door is opened by the key with the same letter, and
+// doors stay open for the rest of the run.
+type Lock struct {
+	// Tile the key or door sits on.
+	Pos *Position `json:"pos"`
+	// Lock letter: 'a'..'c' for a key, 'A'..'C' for a door.
+	Letter string `json:"letter"`
 }
 
 // Public catalog entry. The start is always on level 0 and the finish on the top level
@@ -107,6 +124,11 @@ type Map struct {
 	LevelCount int `json:"levelCount"`
 	// Glyph rows of level 0, the level every game starts on.
 	Preview []string `json:"preview"`
+	// Key letters on the map, sorted ('a'..'c'). Each key opens every matching door
+	// anywhere in the tower. Letters only: where the keys lie stays hidden.
+	Keys []string `json:"keys"`
+	// Door letters on the map, sorted ('A'..'C').
+	Doors []string `json:"doors"`
 	// Move limit; running out loses the run.
 	MaxMoves int `json:"maxMoves"`
 	// Length of the shortest winning route; null if the finish is unreachable.
@@ -172,6 +194,8 @@ type MoveEvent struct {
 	Blocked bool `json:"blocked"`
 	// How the move changed the position.
 	Via Via `json:"via"`
+	// Letter of the key picked up by this move; null when there was none.
+	CollectedKey *string `json:"collectedKey,omitempty"`
 	// Status after the attempt.
 	Status Status `json:"status"`
 	// Loss reason when this attempt ended the run.

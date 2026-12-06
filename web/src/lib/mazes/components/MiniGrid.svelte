@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { portalColor, tileKind } from '$lib/mazes/tower';
+	import { isLockGlyph, lockTone, portalColor, tileKind } from '$lib/mazes/tower';
 
 	let {
 		rows,
@@ -37,6 +37,8 @@
 					class="flex items-center justify-center rounded-sm text-[7px] font-bold leading-none"
 					style={kind === 'portal'
 						? `background: var(--board-wall-edge); color: ${portalColor(g).ring}; --tw-ring-color: ${portalColor(g).ring}`
+						: isLockGlyph(g)
+							? `background: ${lockTone(g).fill}; color: ${lockTone(g).ink}`
 						: kind === 'start'
 							? 'background: var(--board-start); color: var(--board-start-ink)'
 							: kind === 'finish'
@@ -50,7 +52,7 @@
 											: 'background: var(--board-wall)'}
 					aria-hidden="true"
 				>
-					{kind === 'up' ? '▲' : kind === 'down' ? '▼' : kind === 'portal' || kind === 'start' ? g : ''}
+					{kind === 'up' ? '▲' : kind === 'down' ? '▼' : kind === 'portal' || kind === 'start' || isLockGlyph(g) ? g : ''}
 				</div>
 			{/each}
 		{/each}

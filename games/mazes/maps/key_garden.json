@@ -1,0 +1,25 @@
+{
+  "id": "key_garden",
+  "name": "Key Garden",
+  "description": "The door on the top floor is shut. Its key lies one floor down, on the way round: pick it up, then climb. A key opens every door with its letter, wherever it is.",
+  "difficulty": "easy",
+  "levels": [
+    [
+      "So....",
+      "o.....",
+      "o.U...",
+      "o.o...",
+      "oaoo..",
+      "......"
+    ],
+    [
+      "ooooAF",
+      "ooooo.",
+      "o.D.o.",
+      "o...o.",
+      "ooooo.",
+      "......"
+    ]
+  ],
+  "max_moves": 60
+}

@@ -11,6 +11,8 @@ const map: GameMap = {
 	height: 3,
 	levelCount: 3,
 	preview: ['SoU', '.o.', '1.2'],
+	keys: [],
+	doors: [],
 	maxMoves: 40,
 	parMoves: 4,
 	minLevelChanges: 2,
@@ -30,7 +32,9 @@ function session(over: Partial<PromptSession> = {}): PromptSession {
 			portals: [
 				{ glyph: '1', a: { level: 0, x: 0, y: 2 }, b: null },
 				{ glyph: '2', a: { level: 0, x: 2, y: 2 }, b: { level: 0, x: 2, y: 0 } }
-			]
+			],
+			keys: [],
+			doors: []
 		},
 		state: { pos: { level: 0, x: 0, y: 0 } },
 		ownerToken: 'secret-token',
@@ -79,7 +83,7 @@ describe('buildSessionPrompt', () => {
 	});
 
 	it('shows the level the miner is on, not level 0, once it has moved', () => {
-		const up = buildSessionPrompt('http://h', session({ view: { level: 1, levelCount: 3, rows: ['ooo', 'oDo', 'ooo'], portals: [] }, state: { pos: { level: 1, x: 1, y: 1 } } }));
+		const up = buildSessionPrompt('http://h', session({ view: { level: 1, levelCount: 3, rows: ['ooo', 'oDo', 'ooo'], portals: [], keys: [], doors: [] }, state: { pos: { level: 1, x: 1, y: 1 } } }));
 		expect(up).toContain('The miner is on level 1 at (1,1)');
 		expect(up).toContain('y1  oDo');
 		expect(up).not.toContain('SoU');

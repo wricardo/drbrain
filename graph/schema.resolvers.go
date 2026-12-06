@@ -298,6 +298,11 @@ func (r *mazes_MutationResolver) BulkMove(ctx context.Context, obj *graph1.Resol
 	return obj.Mutation().BulkMove(ctx, sessionID, directions, stopOnBlocked, ownerToken)
 }
 
+// Navigate is the resolver for the navigate field.
+func (r *mazes_MutationResolver) Navigate(ctx context.Context, obj *graph1.Resolver, sessionID string, x int, y int, ownerToken *string) (*model1.Session, error) {
+	return obj.Mutation().Navigate(ctx, sessionID, x, y, ownerToken)
+}
+
 // Reset is the resolver for the reset field.
 func (r *mazes_MutationResolver) Reset(ctx context.Context, obj *graph1.Resolver, sessionID string, ownerToken *string) (*model1.Session, error) {
 	return obj.Mutation().Reset(ctx, sessionID, ownerToken)

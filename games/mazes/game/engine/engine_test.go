@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -313,6 +314,67 @@ func TestShortestAndUnreachable(t *testing.T) {
 	}
 }
 
+func TestPathWithinLevel(t *testing.T) {
+	m := mustMap(t, tower)
+	// Level 0 is S(0,0), U(1,0), o(2,0): the plain floor at (2,0) sits behind the
+	// stair, so it is NO_PATH for navigation.
+	if p, ok := m.PathWithinLevel(nil, Position{0, 0, 0}, Position{0, 0, 0}); !ok || len(p) != 0 {
+		t.Fatalf("same tile = %v %v", p, ok)
+	}
+	if _, ok := m.PathWithinLevel(nil, Position{0, 0, 0}, Position{0, 1, 0}); ok {
+		t.Fatal("a stair tile must not be a navigation destination")
+	}
+	if _, ok := m.PathWithinLevel(nil, Position{0, 0, 0}, Position{0, 2, 0}); ok {
+		t.Fatal("floor behind a stair must be NO_PATH")
+	}
+	// Level 1 is o(0,0), D(1,0), F(2,0): from the D landing F is one right away,
+	// while the o at (0,0) is walled off from F by that same D.
+	if p, ok := m.PathWithinLevel(nil, Position{1, 1, 0}, Position{1, 2, 0}); !ok || !reflect.DeepEqual(p, []Direction{DirRight}) {
+		t.Fatalf("level-1 walk = %v %v", p, ok)
+	}
+	if _, ok := m.PathWithinLevel(nil, Position{1, 0, 0}, Position{1, 2, 0}); ok {
+		t.Fatal("floor behind a stair must be NO_PATH")
+	}
+	// Standing on the landing already is a no-op, stair tile or not.
+	if p, ok := m.PathWithinLevel(nil, Position{1, 1, 0}, Position{1, 1, 0}); !ok || len(p) != 0 {
+		t.Fatalf("same tile = %v %v, want empty ok", p, ok)
+	}
+	// Another level and a stair destination are unreachable by navigation.
+	if _, ok := m.PathWithinLevel(nil, Position{1, 1, 0}, Position{0, 1, 0}); ok {
+		t.Fatal("cross-level navigation must be refused")
+	}
+
+	// A pocket whose only approach is a portal hole is NO_PATH: row 1 is void,
+	// so (3,0) cannot be reached without stepping on the portal at (2,0).
+	p := mustMap(t, MapConfig{ID: "navp", Name: "navp", Levels: [][]string{
+		{"So1o1o", "......", ".F...."},
+	}})
+	if _, ok := p.PathWithinLevel(nil, Position{0, 0, 0}, Position{0, 3, 0}); ok {
+		t.Fatal("a target behind a portal hole must be NO_PATH")
+	}
+	if _, ok := p.PathWithinLevel(nil, Position{0, 0, 0}, Position{0, 2, 0}); ok {
+		t.Fatal("a portal hole must not be a navigation destination")
+	}
+	if _, ok := p.PathWithinLevel(nil, Position{0, 0, 0}, Position{0, 1, 0}); !ok {
+		t.Fatal("plain floor on the same side must stay reachable")
+	}
+
+	// Doors obey the same keys as moves: a door whose key is held is walkable,
+	// and a key picked up on the route opens a matching door further along.
+	door := mustMap(t, MapConfig{ID: "doors", Name: "d", Levels: [][]string{
+		{"SoaAoo", "......", "....F."},
+	}})
+	if path, ok := door.PathWithinLevel(nil, Position{0, 0, 0}, Position{0, 5, 0}); !ok || len(path) != 5 {
+		t.Fatalf("route through a key + door = %v %v", path, ok)
+	}
+	if _, ok := door.PathWithinLevel(nil, Position{0, 4, 0}, Position{0, 0, 0}); ok {
+		t.Fatal("leaving a pocket with no key must be NO_PATH")
+	}
+	if path, ok := door.PathWithinLevel([]string{"a"}, Position{0, 4, 0}, Position{0, 0, 0}); !ok || len(path) != 4 {
+		t.Fatalf("held key must open the door: %v %v", path, ok)
+	}
+}
+
 func TestForcedDescentsAndMinLevelChanges(t *testing.T) {
 	// Up to level 1 at x1 is a pocket (x1..x3); the way on is down the D at
 	// x3, along level 0 to the U at x5, up to level 1 x5, then up again at x6.
@@ -368,12 +430,15 @@ func TestShippedMapsGolden(t *testing.T) {
 		"switchback":   34,
 		"false_summit": 66,
 		"portal_locks": 46,
+		"key_garden":   13,
+		"vault_climb":  27,
 	}
 	// Fewest down stairs a winning route needs; maps not listed climb straight (0).
 	wantDescents := map[string]int{
 		"switchback":   2,
 		"false_summit": 1,
 		"portal_locks": 1,
+		"vault_climb":  1,
 	}
 	files, err := filepath.Glob("../../maps/*.json")
 	if err != nil || len(files) != len(want) {

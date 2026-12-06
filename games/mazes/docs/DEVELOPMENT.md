@@ -193,7 +193,7 @@ Moves: `UP`, `RIGHT`, `DOWN`, `LEFT`, one tile each.
 - A move onto void or off the grid is **blocked**: nothing changes and it is
   **not counted**. Every other move is one counted move.
 - Tiles: `.` void, `o` stone, `S` start, `F` finish, `U` stairs up, `D` stairs
-  down, `1`-`9` portal holes.
+  down, `1`-`9` portal holes, `a`-`c` keys and `A`-`C` their doors.
 - Stepping onto `U`/`D` moves you at once to the same x,y one level up/down
   (`via` = `STAIRS_UP`/`STAIRS_DOWN`). Stairs are **paired and two-way**: a `U`
   at level l (x,y) needs a `D` at level l+1 (x,y) and a `D` needs a `U` one level
@@ -209,16 +209,45 @@ Moves: `UP`, `RIGHT`, `DOWN`, `LEFT`, one tile each.
   the same move); otherwise `moves >= max_moves` → **LOST/MOVE_LIMIT**.
 - Status: `READY` (no counted move yet), `PLAYING`, `WON`, `LOST`. Moving after
   `WON`/`LOST` is `ErrTerminal`.
-- `Map.Par` is the shortest winning route by BFS over positions (every counted
-  move costs 1; the move limit is ignored). `-1` means the finish is
-  unreachable.
+- `Map.Par` is the shortest winning route by BFS over `(position, keys held)`
+  (every counted move costs 1; the move limit is ignored). Each key set is one
+  bit of a `uint8`, so the search space is `len(tiles) << len(KeyLetters)` — at
+  most 38400 states. `-1` means the finish is unreachable.
 - `Map.ForcedDescents` is the fewest `D` stairs any winning route takes (BFS
-  layered by descents; `-1` if unreachable). `MinLevelChanges()` is derived:
+  layered by descents over the same `(position, keys held)` states; `-1` if
+  unreachable). `MinLevelChanges()` is derived:
   every descent needs one extra climb, so it is
   `levels - 1 + 2*ForcedDescents`. Both are exposed on `Map`, `AdminMap` and
   `validateMap`, and printed by the validator (`just validate` in
-  `games/mazes`). Every shipped map has 0
-  forced descents (asserted in `TestShippedMapsGolden`).
+  `games/mazes`). Only `vault_climb` forces a descent (asserted in
+  `TestShippedMapsGolden`).
+
+### Keys and doors
+
+- Keys `a`-`c` and doors `A`-`C` pair by letter, tower-wide: a key opens
+  **every** door with its letter, on any level, and both stay for the rest of
+  the run. `NewMap` rejects a door without its key and a key without its door.
+- A key is collected when the run lands on it (`MoveEvent.CollectedKey`,
+  `State.KeysHeld`, sorted). Landing tiles are never keys, so stepping off and
+  back on cannot re-collect one by accident; `collect` is idempotent anyway.
+- A door whose key is not held is a wall: the step is **blocked and free**,
+  exactly like void (`lastEvent.blocked: true`). With the key held it is plain
+  floor for good.
+- `Map.KeyLetters` / `Map.DoorLetters` are the sorted letters the map uses, and
+  `Map.keyBit` gives each key letter its bit. `Map.ClosedDoor(held, p)` is the
+  one place the engine answers "is this door shut for this player"; inside the
+  package everything else goes through `walkable(keys, p)`.
+- `Shortest`, `fewestDescents`, `Reachable` and `PathWithinLevel` all search
+  `(position, keys)`; `PathWithinLevel(held, from, to)` lets a key picked up on
+  the route open a door later in that same route. `navigate` therefore refuses
+  a door tile as a destination and reports the door and key it needs when a
+  lock is what blocks the target.
+- `Map.UnreachableKeys()` lists letters no route can collect (a key behind its
+  own door, say). `validate.Check` reports each one, and because the door can
+  never open the finish behind it is unreachable too.
+- Saved states carry `keys_held`; `validateState` replays the path, rejects a
+  step into a door whose key the path never took, and requires `keys_held` to
+  equal the keys the path collected (order-insensitive, deduped).
 
 Engine rules for code: `State.Move` mutates in place; `Clone()` anything that
 leaves a lock. `Simulate(m, dirs, false)` allocates no events, so validating
@@ -227,7 +256,10 @@ reference solutions stays cheap.
 ### Sessions
 
 A session is one play of one map. `move` and `bulkMove` apply directions;
-session-scoped operations accept the owner token returned by `createSession`.
+`navigate(x, y)` walks to a tile on the current level over the same-level floor,
+treating portals and stairs as walls (see the resolver docs for its error
+codes). Session-scoped operations accept the owner token returned by
+`createSession`.
 `bulkMove` stops when the game ends and, by default (`stopOnBlocked: true`), at
 the first blocked attempt; `stopOnBlocked: false` skips blocked moves and
 carries on. `reset` returns to the start and keeps `attempts` (finished games)
@@ -241,17 +273,19 @@ Players only ever see the level they stand on. The server enforces it:
 - The service keeps the full map in each session. Only `graph/convert.go`
   decides what leaves the server.
 - `Session.map` is the public catalog entry: name, size, `levelCount`,
-  `maxMoves`, `parMoves` and `preview` (the rows of level 0, where every game
-  starts). It has no other level's layout, no start/finish coordinates and no
-  portals.
-- `Session.view` is the current level: its rows and the portal holes on it, each
-  with its twin's location (`b`) since both ends of a portal are always on the
-  same level.
+  `maxMoves`, `parMoves`, `keys` and `doors` (letters only, never positions) and
+  `preview` (the rows of level 0, where every game starts). It has no other
+  level's layout, no start/finish coordinates and no portals.
+- `Session.view` is the current level: its rows, the portal holes on it (each
+  with its twin's location, since both ends of a portal are always on the same
+  level) and its `keys`/`doors` as `{pos, letter}` so agents never parse rows.
+  `state.keysHeld` is the run's keys; a held key is not floor information, so it
+  leaves the fog freely.
 - `NewMap` guarantees start on level 0 and finish on the top level, so
   `levelCount - 1` is always the goal level.
 - `adminMap` returns the full layout and is admin-only; the editor uses it.
 - There is no dry-run query: players learn a map only through real moves in a
-  session (`move`, `bulkMove`, `reset`).
+  session (`move`, `bulkMove`, `navigate`, `reset`).
 - `state.path` and `lastEvent` carry positions on levels the player has already
   visited. That is the player's own history, not hidden information.
 
@@ -275,10 +309,12 @@ the subscription and asserts no other level's rows ever appear.
 1–12 levels. Glyphs: `.` void, `o` stone, `S` start (exactly one, on level 0),
 `F` finish (exactly one, on the top level), `U`/`D` stairs (paired: a `U` needs a
 `D` at the same x,y one level up and a `D` needs a `U` one level down), `1`-`9`
-portal holes (each digit used appears exactly twice, on the same level).
+portal holes (each digit used appears exactly twice, on the same level), `a`-`c`
+keys and `A`-`C` their doors (a door letter needs its key somewhere on the map,
+and a key needs its door; keys and doors may sit on different levels).
 `max_moves` defaults to 500 (max 10000). JSON Schema: `map-schema.json`.
 
-Shipped maps (16), with their par:
+Shipped maps (18), with their par:
 
 | map | levels | idea | par |
 |---|---|---|---|
@@ -298,6 +334,8 @@ Shipped maps (16), with their par:
 | `switchback` | 4 | 7×7 floors split into islands; two forced descents, a decoy up stair on every floor | 34 |
 | `false_summit` | 5 | stairs by the start chain straight up to a pocket beside the visible finish; the real route circles level 0 and drops once | 66 |
 | `portal_locks` | 4 | every floor is islands joined only by portals; the nearest stairs are decoys; one forced descent | 46 |
+| `key_garden` | 2 | the door on the top floor needs the key from the floor below; the key sits on the only loop down | 13 |
+| `vault_climb` | 4 | two locks and two keys: the first key is below its door, so the route drops a floor and climbs back; the second is a side step | 27 |
 
 ### Designing a good map
 
@@ -338,7 +376,7 @@ The canonical schema is `graph/schema.graphqls`; the game's derived SDL is
   (admin), `session(id)`, `sessions(sort, limit, mapId)`,
   `canPlaySession(id, ownerToken)`.
 - **Mutations** (inside `mazes { … }`): `createSession`, `renameSession`,
-  `deleteSession`, `move`, `bulkMove`, `reset`, plus the map mutations
+  `deleteSession`, `move`, `bulkMove`, `navigate`, `reset`, plus the map mutations
   (`createMap`, `updateMap`, `publishMap`, `deleteMap`, `validateMap`).
   Session mutations accept the `ownerToken` returned by `createSession`.
 - **Subscription** (flat root, not namespaced):
@@ -434,6 +472,25 @@ share one look.
   **Portals:** coloured rings, one colour per digit (1 blue, 2 yellow, 3 orange,
   4 green, 5 pink, 6 purple, 7 red, 8 cyan, 9 white) with the digit as text. A
   dotted pipe joins each pair since both ends are on the same level.
+- **Keys and doors:** one tone per letter (`--board-lock-a/-b/-c` and `-ink`,
+  light and dark) shared by a key and every door it opens, so the pairing reads
+  without spelling it out. A key is a bow with the letter, blade and teeth,
+  dimmed to 40% once held. A shut door is a solid leaf with the letter and an
+  amber padlock badge; an open one becomes a recessed dashed opening with the
+  leaf swung aside, so both states are legible in a still frame. The board
+  exposes `data-testid="key"/"door"` with `data-letter`, `data-spent` and
+  `data-open`.
+- **Keyring:** a card under the tower diagram (play page only) lists the map's
+  keys — filled when held, dashed when missing — and "N of M doors locked".
+  Keys outlive the floor you found them on, so the fogged board cannot show
+  them; this is the one place that does. It renders nothing on a map without
+  locks, and its `aria-label` spells out each key's state and the locked count.
+- **Locked-door feedback:** `describeEvent` reads the drawn rows, so a bump into
+  a shut door says "door A is locked" instead of "nothing there" (a blocked
+  attempt leaves `stepped` equal to `from`; the attempted tile is
+  `from + DIRECTION_DELTA`). Picking a key appends ", collected key a".
+- **Editor:** the palette is grouped Terrain / Stairs / Portals / Keys / Doors,
+  and `localIssues` mirrors the server's key↔door pairing check instantaneously.
 - **Player:** an indigo arrowhead that glides (120 ms ease-out) and turns toward
   its last move.
 - **Trail:** small translucent indigo dots on visited tiles.

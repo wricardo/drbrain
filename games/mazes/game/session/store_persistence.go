@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -183,6 +186,9 @@ func validateState(m *engine.Map, st *engine.State) error {
 	if len(st.Path) > 2*m.MaxMoves+1 {
 		return fmt.Errorf("path has %d entries, too long for max_moves %d", len(st.Path), m.MaxMoves)
 	}
+	// Keys are permanent run state, so the replay collects them: a tampered path
+	// must not ghost through a door whose key it never took.
+	held := []string{}
 	moves := 0
 	cur := m.Start
 	for i := 1; i < len(st.Path); i++ {
@@ -193,8 +199,17 @@ func validateState(m *engine.Map, st *engine.State) error {
 		if q.Level != cur.Level || abs(q.X-cur.X)+abs(q.Y-cur.Y) != 1 {
 			return fmt.Errorf("path[%d] %v is not adjacent to %v", i, q, cur)
 		}
+		if t := m.TileAt(q); t.IsDoor() && m.ClosedDoor(held, q) {
+			return fmt.Errorf("path[%d] %v steps into locked door %q without key %q",
+				i, q, string(rune(t)), strings.ToLower(string(rune(t))))
+		}
 		moves++
 		cur = q
+		if t := m.TileAt(q); t.IsKey() {
+			if l := string(rune(t)); !slices.Contains(held, l) {
+				held = append(held, l)
+			}
+		}
 		var to engine.Position
 		switch t := m.TileAt(q); {
 		case t == engine.TileUp:
@@ -214,6 +229,9 @@ func validateState(m *engine.Map, st *engine.State) error {
 	}
 	if st.Pos != cur {
 		return fmt.Errorf("position %v does not match the end of the path %v", st.Pos, cur)
+	}
+	if !sameKeys(st.KeysHeld, held) {
+		return fmt.Errorf("keys_held %v does not match the keys on the path %v", st.KeysHeld, held)
 	}
 	if st.Moves != moves {
 		return fmt.Errorf("moves %d does not match the path (%d)", st.Moves, moves)
@@ -235,6 +253,17 @@ func validateState(m *engine.Map, st *engine.State) error {
 		return fmt.Errorf("status %q/%q does not match the position and moves (want %q/%q)", st.Status, st.LossReason, want, reason)
 	}
 	return nil
+}
+
+// sameKeys reports whether two key lists hold the same letters, ignoring order.
+func sameKeys(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	as, bs := slices.Clone(a), slices.Clone(b)
+	sort.Strings(as)
+	sort.Strings(bs)
+	return slices.Equal(as, bs)
 }
 
 func abs(n int) int {

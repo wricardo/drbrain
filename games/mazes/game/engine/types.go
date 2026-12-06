@@ -59,12 +59,41 @@ const (
 	TileDown   Tile = 'D' // stepping on it drops you onto the paired U at the same x,y one level down
 	// '1'..'9' are portal holes: each digit appears exactly twice per map and
 	// stepping on one teleports you to the other.
+	// 'a'..'c' are keys and 'A'..'C' their doors: a key is collected on arrival
+	// and opens every matching door anywhere in the tower for the rest of the
+	// run; a closed door is a wall, and walking into it is a blocked, free move.
+	TileKeyA  Tile = 'a'
+	TileKeyB  Tile = 'b'
+	TileKeyC  Tile = 'c'
+	TileDoorA Tile = 'A'
+	TileDoorB Tile = 'B'
+	TileDoorC Tile = 'C'
 )
 
 // IsPortal reports whether t is a portal hole glyph.
 func (t Tile) IsPortal() bool { return t >= '1' && t <= '9' }
 
-// Walkable reports whether a move onto t is allowed.
+// IsKey reports whether t is a key glyph.
+func (t Tile) IsKey() bool { return t >= TileKeyA && t <= TileKeyC }
+
+// IsDoor reports whether t is a door glyph.
+func (t Tile) IsDoor() bool { return t >= TileDoorA && t <= TileDoorC }
+
+// LockLetter returns the lower-case letter a key and its door share, or 0 when
+// t is neither.
+func (t Tile) LockLetter() Tile {
+	switch {
+	case t.IsKey():
+		return t
+	case t.IsDoor():
+		return t - TileDoorA + TileKeyA
+	}
+	return 0
+}
+
+// Walkable reports whether t is a floor glyph. A closed door reads as walkable
+// here: whether a step may enter it depends on the keys held, so moves must use
+// Map.walkable instead.
 func (t Tile) Walkable() bool { return t != TileVoid }
 
 // valid reports whether t is a known glyph.
@@ -73,7 +102,7 @@ func (t Tile) valid() bool {
 	case TileVoid, TileStone, TileStart, TileFinish, TileUp, TileDown:
 		return true
 	}
-	return t.IsPortal()
+	return t.IsPortal() || t.IsKey() || t.IsDoor()
 }
 
 // Status is the game lifecycle status.
@@ -149,7 +178,11 @@ type Map struct {
 	Width, Height int
 	Start, Finish Position
 	Portals       []Portal
-	MaxMoves      int
+	// KeyLetters lists the distinct key letters on the map, sorted ('a'..'c').
+	KeyLetters []string
+	// DoorLetters lists the distinct door letters on the map, sorted ('A'..'C').
+	DoorLetters []string
+	MaxMoves    int
 	// Par is the length of the shortest winning move sequence, or -1 if the
 	// finish cannot be reached from the start.
 	Par int
@@ -160,6 +193,7 @@ type Map struct {
 
 	tiles   []Tile                // level*Width*Height + y*Width + x
 	partner map[Position]Position // portal hole -> its twin
+	keyBit  map[Tile]uint8        // key letter -> its bit in a key mask
 }
 
 // LevelCount returns the number of levels.
@@ -221,7 +255,7 @@ func NewMap(cfg MapConfig) (*Map, error) {
 	}
 	m := &Map{
 		ID: cfg.ID, Name: cfg.Name, Description: cfg.Description, Difficulty: cfg.Difficulty,
-		MaxMoves: cfg.MaxMoves, Par: -1, ForcedDescents: -1,
+		MaxMoves: cfg.MaxMoves, Par: -1, ForcedDescents: -1, keyBit: map[Tile]uint8{},
 	}
 	if m.Difficulty == "" {
 		m.Difficulty = "easy"
@@ -258,6 +292,7 @@ func NewMap(cfg MapConfig) (*Map, error) {
 	m.tiles = make([]Tile, nl*m.Height*m.Width)
 	m.partner = map[Position]Position{}
 	holes := map[Tile][]Position{}
+	keys, doors := map[Tile]bool{}, map[Tile]bool{}
 	starts, finishes := 0, 0
 	for l, rows := range cfg.Levels {
 		m.Levels[l] = append([]string(nil), rows...)
@@ -287,6 +322,10 @@ func NewMap(cfg MapConfig) (*Map, error) {
 					m.Finish = p
 				case t.IsPortal():
 					holes[t] = append(holes[t], p)
+				case t.IsKey():
+					keys[t] = true
+				case t.IsDoor():
+					doors[t] = true
 				}
 			}
 		}
@@ -317,6 +356,26 @@ func NewMap(cfg MapConfig) (*Map, error) {
 			m.partner[ps[1]] = ps[0]
 		default:
 			add("portal %q must appear exactly twice, found %d", rune(g), len(ps))
+		}
+	}
+	// Keys and doors pair by letter: a door whose key is missing can never open,
+	// and a key with no door is a dead collectable. Bits follow KeyLetters order,
+	// so a mask only means anything against the map that built it.
+	for l := TileKeyA; l <= TileKeyC; l++ {
+		door := l - TileKeyA + TileDoorA
+		hasKey, hasDoor := keys[l], doors[door]
+		switch {
+		case hasDoor && !hasKey:
+			add("door %q has no matching key %q, so it can never open", string(rune(door)), string(rune(l)))
+		case hasKey && !hasDoor:
+			add("key %q has no matching door %q", string(rune(l)), string(rune(door)))
+		}
+		if hasKey {
+			m.keyBit[l] = 1 << uint(len(m.KeyLetters))
+			m.KeyLetters = append(m.KeyLetters, string(rune(l)))
+		}
+		if hasDoor {
+			m.DoorLetters = append(m.DoorLetters, string(rune(door)))
 		}
 	}
 	if len(issues) > 0 {
@@ -368,6 +427,9 @@ type State struct {
 	Moves      int        `json:"moves"` // counted moves (blocked attempts are free)
 	Status     Status     `json:"status"`
 	LossReason LossReason `json:"loss_reason,omitempty"`
+	// KeysHeld lists the key letters collected so far, sorted ('a'..'c'). A key
+	// opens every door with its letter anywhere in the tower and stays held.
+	KeysHeld []string `json:"keys_held,omitempty"`
 	// Path lists every tile entered, in order, starting with the start tile.
 	// A stairs/portal move adds both the tile stepped on and the landing tile.
 	Path []Position `json:"path"`
@@ -376,18 +438,21 @@ type State struct {
 // Clone deep-copies the state.
 func (s State) Clone() State {
 	s.Path = append([]Position(nil), s.Path...)
+	s.KeysHeld = append([]string(nil), s.KeysHeld...)
 	return s
 }
 
 // MoveEvent describes one attempted move.
 type MoveEvent struct {
-	Move       int        `json:"move"` // counted-move index after this attempt (unchanged when blocked)
-	Direction  Direction  `json:"direction"`
-	From       Position   `json:"from"`
-	Stepped    Position   `json:"stepped"` // tile entered by the step; equals From when blocked
-	To         Position   `json:"to"`      // final position after stairs/portal; equals From when blocked
-	Blocked    bool       `json:"blocked"`
-	Via        Via        `json:"via"`
-	Status     Status     `json:"status"`
-	LossReason LossReason `json:"loss_reason,omitempty"`
+	Move      int       `json:"move"` // counted-move index after this attempt (unchanged when blocked)
+	Direction Direction `json:"direction"`
+	From      Position  `json:"from"`
+	Stepped   Position  `json:"stepped"` // tile entered by the step; equals From when blocked
+	To        Position  `json:"to"`      // final position after stairs/portal; equals From when blocked
+	Blocked   bool      `json:"blocked"`
+	Via       Via       `json:"via"`
+	// CollectedKey is the letter of the key picked up by this move, or "".
+	CollectedKey string     `json:"collected_key,omitempty"`
+	Status       Status     `json:"status"`
+	LossReason   LossReason `json:"loss_reason,omitempty"`
 }

@@ -25,7 +25,7 @@
         "maxItems": 20,
         "items": {
           "type": "string",
-          "pattern": "^[.oSFUD1-9]{3,20}$"
+          "pattern": "^[.oSFUD1-9abcABC]{3,20}$"
         }
       }
     },

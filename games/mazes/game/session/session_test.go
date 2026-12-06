@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -289,12 +290,92 @@ func putPayload(t *testing.T, sp *StorePersistence, id string, mutate func(*Pers
 	if mutate != nil {
 		mutate(&ps)
 	}
+	putPersisted(t, sp, id, ps)
+}
+
+// putPersisted writes ps as the stored payload, bypassing Save.
+func putPersisted(t *testing.T, sp *StorePersistence, id string, ps PersistedSession) {
+	t.Helper()
 	data, err := json.Marshal(ps)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := sp.store.Persist(sessionstore.Meta{ID: id, DisplayName: ps.DisplayName, MapID: ps.Map.ID}, data); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// lockCfg keeps its door off the direct corridor, so a path can pass it only
+// after a detour that collects the key. F sits in a dead pocket: the point of
+// the map is the door, not the win.
+var lockCfg = engine.MapConfig{ID: "lockgate", Name: "Lock Gate", MaxMoves: 20, Levels: [][]string{
+	{"SoAoo", "o.o..", "oao.F"},
+}}
+
+// A save may only pass a door whose key its own path collected, and keys_held
+// must agree with that path: the replay is the authority, not the payload.
+func TestLoadRejectsLockViolations(t *testing.T) {
+	m := mustMap(t, lockCfg)
+	st, last := play(t, m, engine.DirDown, engine.DirDown, engine.DirRight,
+		engine.DirRight, engine.DirUp, engine.DirUp, engine.DirRight)
+	if !reflect.DeepEqual(st.KeysHeld, []string{"a"}) || st.Pos != (engine.Position{X: 3}) {
+		t.Fatalf("fixture route: pos %v keys %v", st.Pos, st.KeysHeld)
+	}
+	legal := fixture(t, idA)
+	legal.Map, legal.MapID, legal.State, legal.LastEvent = m, m.ID, st, &last
+	sp := newMemory(t)
+	if err := sp.Save(legal); err != nil {
+		t.Fatal(err)
+	}
+	got, err := sp.Load(idA)
+	if err != nil {
+		t.Fatalf("a legal key-then-door path must load: %v", err)
+	}
+	if !reflect.DeepEqual(got.State.KeysHeld, []string{"a"}) {
+		t.Fatalf("keys held after load = %v, want [a]", got.State.KeysHeld)
+	}
+
+	cases := []struct {
+		name   string
+		want   string
+		mutate func(*PersistedSession)
+	}{
+		{
+			// The path walks through the door without ever taking its key.
+			name: "ghost through the door",
+			want: `steps into locked door "A" without key "a"`,
+			mutate: func(p *PersistedSession) {
+				p.State.Path = []engine.Position{{}, {X: 1}, {X: 2}, {X: 3}}
+				p.State.Moves, p.State.Pos, p.State.KeysHeld = 3, engine.Position{X: 3}, nil
+			},
+		},
+		{
+			// A legal path, but the payload forgets the key it collected.
+			name:   "keys_held lies",
+			want:   "keys_held",
+			mutate: func(p *PersistedSession) { p.State.KeysHeld = nil },
+		},
+		{
+			// A key the map does not have.
+			name:   "keys_held invents a key",
+			want:   "keys_held",
+			mutate: func(p *PersistedSession) { p.State.KeysHeld = []string{"b"} },
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			sp := newMemory(t)
+			ps := persistedFrom(legal)
+			c.mutate(&ps)
+			putPersisted(t, sp, idA, ps)
+			_, err := sp.Load(idA)
+			if err == nil || errors.Is(err, ErrNotFound) {
+				t.Fatalf("invalid payload: %v", err)
+			}
+			if !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("err = %v, want %q", err, c.want)
+			}
+		})
 	}
 }
 

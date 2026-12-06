@@ -3,7 +3,8 @@
 Dr Brain - Mazes (the second game in the Dr Brain collection) is a tower-maze puzzle for humans
 and AI agents. A tower has one or more levels (floors); each level is a grid of round stone tiles
 over a void. You walk one tile at a time from START (always on level 0, the bottom) to FINISH
-(always on the top level), using stairs to change level and teleporting portal holes within a level. Reach FINISH
+(always on the top level), using stairs to change level and teleporting portal holes within a level.
+Some towers lock a door with a key: find the key, open the door, and budget the detour. Reach FINISH
 within the move limit to win. The tower is fogged: you only ever see the level you stand on.
 
 Humans: open {{.BaseURL}}/ , pick a map and walk with the arrow keys. Tutorial: {{.BaseURL}}/learn
@@ -46,12 +47,13 @@ createSession and MAP_ID with an id from the `maps` query, and OWNER_TOKEN with 
 ### Fog: you only see the level you stand on
 
 - `maps` / `map` return the public catalog: `levelCount`, `width`, `height`, `maxMoves`,
-  `parMoves`, `minLevelChanges`, `forcedDescents` and `preview` (the glyph rows of level 0,
-  where every game starts). They never
-  contain other levels, the finish position or portal twins. There is no whole-map query for
+  `parMoves`, `minLevelChanges`, `forcedDescents`, `keys`, `doors` and `preview` (the glyph rows
+  of level 0, where every game starts). `keys` and `doors` are the letters the tower uses
+  (`a`-`c`, `A`-`C`), never positions. The catalog never
+  contains other levels, the finish position or portal twins. There is no whole-map query for
   players.
-- A session carries `view`: `{ level, levelCount, rows, portals }` for the level you are on right
-  now. Read it after every move; it changes when stairs take you to another level.
+- A session carries `view`: `{ level, levelCount, rows, portals, keys, doors }` for the level you
+  are on right now. Read it after every move; it changes when stairs take you to another level.
   `rows` is a list of row strings using these glyphs:
 
 | glyph | tile                                                                              |
@@ -63,17 +65,34 @@ createSession and MAP_ID with an id from the `maps` query, and OWNER_TOKEN with 
 | `U`   | stairs up: stepping on it lifts you to the SAME x,y on level+1                    |
 | `D`   | stairs down: stepping on it drops you to the SAME x,y on level-1                  |
 | `1`-`9` | portal hole: each digit appears exactly twice on the same level; stepping on one teleports you to its twin |
+| `a`-`c` | key: collected on arrival and kept for the rest of the run; opens every matching door |
+| `A`-`C` | door: a wall while its key is not held; open for the rest of the run once it is |
 
 - `view.portals` lists the holes on the viewed level: `glyph`, `a` (the hole on this level) and
-  `b` (its twin, always on this same level too).
+  `b` (its twin, always on this same level too). `view.keys` and `view.doors` list the keys and
+  doors on the viewed level as `{ pos, letter }`, so you never have to parse `rows`.
 - Stairs are paired: every `U` at level l (x,y) has a `D` at level l+1 (x,y) and vice versa.
   Stepping on a stairs tile takes you to the same x,y of the adjacent level and you LAND ON the
   matching arrow there (never on `S`, `F` or plain stone). Effects never chain: arriving on the
   paired stairs or on a portal's twin hole does not trigger it. To use it you step off and back
   on again, so wherever you can go up you can also go back down from the same x,y. A stairs tile
   can never be crossed as a corridor: stepping on it always takes it.
-- A move into void or off the edge is BLOCKED: nothing happens and it is NOT counted
-  (`lastEvent.blocked: true`). Every successful move counts, including stairs and portal moves.
+- A move into void, off the edge or into a door whose key you do not hold is BLOCKED: nothing
+  happens and it is NOT counted (`lastEvent.blocked: true`). Every successful move counts,
+  including stairs and portal moves.
+
+### Keys and doors
+
+- A key (`a`-`c`) is collected when you step on it, like a treat, and stays held for the rest of
+  the run. `state.keysHeld` lists the letters you hold.
+- One key opens EVERY door with the same letter, on any level, for good. There is no per-door
+  key and no way to lose a key.
+- A closed door is a wall: stepping into it is blocked and free, exactly like void. Once its key
+  is held the door is plain floor.
+- Keys and doors are paired: every door letter on a map has its key somewhere, but the key may be
+  on another floor. A door you cannot open usually means the key is on a floor you have not
+  searched yet, and the detour costs moves against `maxMoves` (`parMoves` already includes it).
+- `lastEvent.collectedKey` is the letter picked up by that move, or null.
 - Win: stepping on `F`. Lose: `state.moves` reaches the map's `maxMoves` without winning
   (`lossReason: MOVE_LIMIT`). A win on the last allowed move still wins.
 - `parMoves` is the shortest possible winning route (null if the finish is unreachable). Compare
@@ -91,7 +110,7 @@ createSession and MAP_ID with an id from the `maps` query, and OWNER_TOKEN with 
 
 `lastEvent` describes the last attempt: `move` (counted-move index), `direction`, `from`,
 `stepped` (tile entered), `to` (final tile after stairs/portal), `blocked`, `via`
-(NONE, WALK, STAIRS_UP, STAIRS_DOWN, PORTAL), `status`, `lossReason`. A blocked attempt still
+(NONE, WALK, STAIRS_UP, STAIRS_DOWN, PORTAL), `collectedKey` (or null), `status`, `lossReason`. A blocked attempt still
 bumps the session `seq` so watchers see it. `state.path` lists every tile you entered, in order.
 
 ### Errors
@@ -110,7 +129,7 @@ map needs an `X-Admin-Key` header equal to `ADMIN_API_KEY` and is not for player
 ```graphql
 query {
   mazes {
-  maps { id name difficulty width height levelCount preview maxMoves parMoves minLevelChanges forcedDescents status ownedByMe }
+  maps { id name difficulty width height levelCount preview keys doors maxMoves parMoves minLevelChanges forcedDescents status ownedByMe }
   }
 }
 ```
@@ -134,7 +153,7 @@ mutation {
 ```graphql
 mutation {
   mazes {
-  move(sessionID: "SESSION_ID", direction: RIGHT, ownerToken: "OWNER_TOKEN") { seq state { pos { level x y } moves status lossReason } view { level rows portals { glyph a { level x y } b { level x y } } } lastEvent { blocked via stepped { level x y } to { level x y } } }
+  move(sessionID: "SESSION_ID", direction: RIGHT, ownerToken: "OWNER_TOKEN") { seq state { pos { level x y } moves status lossReason keysHeld } view { level rows portals { glyph a { level x y } b { level x y } } keys { pos { level x y } letter } doors { pos { level x y } letter } } lastEvent { blocked via collectedKey stepped { level x y } to { level x y } } }
   }
 }
 ```
@@ -153,7 +172,23 @@ mutation {
 }
 ```
 
-5. Start over, or read / watch the session:
+5. Or walk to a tile on the level you are on. The server takes the shortest route and plays it
+   as real moves; portals and stairs are walls, so the route never changes level or teleports. The
+   target must be plain floor, and a route you cannot afford costs nothing and fails with
+   `LIMIT_REACHED` instead of losing the run. Already standing there is a no-op. A target behind
+   a door you cannot open is `NO_PATH` and the message names the door and the key it needs.
+   Errors use `extensions.code`: `NO_PATH`, `INVALID_ARGUMENT`, `LIMIT_REACHED`,
+   `SESSION_TERMINAL`.
+
+```graphql
+mutation {
+  mazes {
+  navigate(sessionID: "SESSION_ID", x: 2, y: 3, ownerToken: "OWNER_TOKEN") { seq state { pos { level x y } moves status } view { level rows } lastEvent { blocked direction via } }
+  }
+}
+```
+
+6. Start over, or read / watch the session:
 
 ```graphql
 mutation {

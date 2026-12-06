@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { knownLevels, rememberView, shownLevel } from './fog';
 import type { LevelView } from './types';
 
-const view = (level: number, rows = ['So.']): LevelView => ({ level, levelCount: 3, rows, portals: [] });
+const view = (level: number, rows = ['So.']): LevelView => ({ level, levelCount: 3, rows, portals: [], keys: [], doors: [] });
 
 describe('rememberView', () => {
 	it('stores the current level by index and keeps older ones', () => {

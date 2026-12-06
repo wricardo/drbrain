@@ -14,6 +14,7 @@
 		MAX_SIDE,
 		MIN_SIDE,
 		PAINT_GLYPHS,
+		PAINT_GROUPS,
 		blankCells,
 		clampSide,
 		formatLevel,
@@ -34,7 +35,7 @@
 		VALIDATE_MAP_MUTATION
 	} from '$lib/mazes/queries';
 	import { canEditMap, isDraft, mapStatusLabel } from '$lib/mazes/maps';
-	import { DIRECTION_ARROW, portalColor, tileKind } from '$lib/mazes/tower';
+	import { DIRECTION_ARROW, isLockGlyph, lockTone, portalColor, tileKind } from '$lib/mazes/tower';
 	import type { AdminMap, GameMap, MapInput, MapStatus, MapValidationResult } from '$lib/mazes/types';
 	import MiniGrid from '$lib/mazes/components/MiniGrid.svelte';
 	import Button from '@drbrain/ui/components/Button.svelte';
@@ -473,22 +474,31 @@
 	{:else}
 	<div class="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
 		<section aria-label="Level painter" class="space-y-3">
-			<div class="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Glyph to paint">
-				{#each PAINT_GLYPHS as g (g)}
-					{@const kind = tileKind(g)}
-					<button
-						type="button"
-						role="radio"
-						aria-checked={brush === g}
-						aria-label={glyphLabel(g)}
-						title="{glyphLabel(g)} ({g})"
-						data-testid="brush-{g}"
-						class="flex h-9 w-9 items-center justify-center rounded-lg border-2 text-sm font-bold {brush === g ? 'border-indigo-600 ring-2 ring-indigo-300' : 'border-indigo-200'} {cellClass(g)}"
-						style={kind === 'portal' ? `color: ${portalColor(g).ring}` : undefined}
-						onclick={() => (brush = g)}
-					>
-						{kind === 'up' ? DIRECTION_ARROW.UP : kind === 'down' ? DIRECTION_ARROW.DOWN : kind === 'void' ? '·' : kind === 'stone' ? '' : g}
-					</button>
+			<div class="space-y-1.5">
+				{#each PAINT_GROUPS as group (group.label)}
+					<div class="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="{group.label} glyph to paint">
+						<span class="w-16 text-[10px] font-semibold uppercase tracking-widest text-indigo-900">{group.label}</span>
+						{#each group.glyphs as g (g)}
+							{@const kind = tileKind(g)}
+							<button
+								type="button"
+								role="radio"
+								aria-checked={brush === g}
+								aria-label={glyphLabel(g)}
+								title="{glyphLabel(g)} ({g})"
+								data-testid="brush-{g}"
+								class="flex h-9 w-9 items-center justify-center rounded-lg border-2 text-sm font-bold {brush === g ? 'border-indigo-600 ring-2 ring-indigo-300' : 'border-indigo-200'} {cellClass(g)}"
+								style={kind === 'portal'
+									? `color: ${portalColor(g).ring}`
+									: isLockGlyph(g)
+										? `background: ${lockTone(g).fill}; color: ${lockTone(g).ink}`
+										: undefined}
+								onclick={() => (brush = g)}
+							>
+								{kind === 'up' ? DIRECTION_ARROW.UP : kind === 'down' ? DIRECTION_ARROW.DOWN : kind === 'void' ? '·' : kind === 'stone' ? '' : g}
+							</button>
+						{/each}
+					</div>
 				{/each}
 			</div>
 
@@ -520,7 +530,11 @@
 								<button
 									type="button"
 									class="flex h-7 w-7 items-center justify-center text-xs font-bold {cellClass(glyph)}"
-									style={tileKind(glyph) === 'portal' ? `color: ${portalColor(glyph).ring}` : undefined}
+									style={tileKind(glyph) === 'portal'
+									? `color: ${portalColor(glyph).ring}`
+									: isLockGlyph(glyph)
+										? `background: ${lockTone(glyph).fill}; color: ${lockTone(glyph).ink}`
+										: undefined}
 									aria-label="Column {x}, row {y}: {glyphLabel(glyph)}"
 									data-testid="cell-{x}-{y}"
 									onpointerdown={() => {

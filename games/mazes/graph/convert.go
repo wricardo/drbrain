@@ -66,6 +66,14 @@ func toPortals(ps []engine.Portal) []*model.Portal {
 	return out
 }
 
+// nullIfEmpty hides an empty engine string as null.
+func nullIfEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
 // nullIfNegative hides the engine's -1 "unreachable" marker as null.
 func nullIfNegative(n int) *int {
 	if n < 0 {
@@ -85,6 +93,8 @@ func toMap(m *engine.Map) *model.Map {
 		ID: m.ID, Name: m.Name, Description: m.Description, Difficulty: m.Difficulty,
 		Width: m.Width, Height: m.Height, LevelCount: m.LevelCount(),
 		Preview:         append([]string{}, m.View(0).Rows...),
+		Keys:            append([]string{}, m.KeyLetters...),
+		Doors:           append([]string{}, m.DoorLetters...),
 		MaxMoves:        m.MaxMoves,
 		ParMoves:        nullIfNegative(m.Par),
 		MinLevelChanges: nullIfNegative(m.MinLevelChanges()),
@@ -117,8 +127,10 @@ func toAdminMap(m *engine.Map) *model.AdminMap {
 }
 
 // toLevelView converts the fogged view of level l of m: the rows of that
-// level and the portal ends on it. Both ends of a portal are always on the
-// same level, so a visible portal always shows its twin too.
+// level, its portal ends, and its keys and doors for agents that should not
+// parse glyph rows. Both ends of a portal are always on the same level, so a
+// visible portal always shows its twin too; a key or door leaks nothing beyond
+// its own row.
 func toLevelView(m *engine.Map, l int) *model.LevelView {
 	v := m.View(l)
 	portals := make([]*model.Portal, len(v.Portals))
@@ -128,7 +140,22 @@ func toLevelView(m *engine.Map, l int) *model.LevelView {
 			portals[i].B = toPosition(*p.B)
 		}
 	}
-	return &model.LevelView{Level: v.Level, LevelCount: v.LevelCount, Rows: v.Rows, Portals: portals}
+	var keys, doors []*model.Lock
+	for y, row := range v.Rows {
+		for x, c := range row {
+			t := engine.Tile(c)
+			switch {
+			case t.IsKey():
+				keys = append(keys, &model.Lock{Pos: toPosition(engine.Position{Level: l, X: x, Y: y}), Letter: string(rune(t))})
+			case t.IsDoor():
+				doors = append(doors, &model.Lock{Pos: toPosition(engine.Position{Level: l, X: x, Y: y}), Letter: string(rune(t))})
+			}
+		}
+	}
+	return &model.LevelView{
+		Level: v.Level, LevelCount: v.LevelCount, Rows: v.Rows,
+		Portals: portals, Keys: keys, Doors: doors,
+	}
 }
 
 // mapStatusOf converts a service lifecycle state to the GraphQL enum.
@@ -210,6 +237,7 @@ func toGameState(st *engine.State) *model.GameState {
 		Status:     model.Status(st.Status),
 		LossReason: toLossReason(st.LossReason),
 		Path:       toPositions(st.Path),
+		KeysHeld:   append([]string{}, st.KeysHeld...),
 	}
 }
 
@@ -221,7 +249,8 @@ func toMoveEvent(e *engine.MoveEvent) *model.MoveEvent {
 		Move: e.Move, Direction: toDirection(e.Direction),
 		From: toPosition(e.From), Stepped: toPosition(e.Stepped), To: toPosition(e.To),
 		Blocked: e.Blocked, Via: model.Via(e.Via),
-		Status: model.Status(e.Status), LossReason: toLossReason(e.LossReason),
+		CollectedKey: nullIfEmpty(e.CollectedKey),
+		Status:       model.Status(e.Status), LossReason: toLossReason(e.LossReason),
 	}
 }
 

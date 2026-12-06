@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"runtime"
@@ -29,6 +30,7 @@ type fakeService struct {
 	sessions map[string]*service.Session
 	saved    []engine.MapConfig
 	dirs     []engine.Direction
+	dest     [2]int
 	stop     bool
 	err      error
 }
@@ -139,6 +141,14 @@ func (f *fakeService) Move(id string, d engine.Direction) (*service.Session, err
 
 func (f *fakeService) BulkMove(id string, dirs []engine.Direction, stopOnBlocked bool) (*service.Session, error) {
 	f.dirs, f.stop = dirs, stopOnBlocked
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.GetSession(id)
+}
+
+func (f *fakeService) Navigate(id string, x, y int) (*service.Session, error) {
+	f.dest = [2]int{x, y}
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -434,6 +444,9 @@ func TestMoveResolversConvertAndPropagate(t *testing.T) {
 	if _, err := m.BulkMove(ctx, "s", []model.Direction{model.DirectionUp}, &no, nil); err != nil || fs.stop {
 		t.Fatalf("BulkMove(stopOnBlocked:false): %v stop %v", err, fs.stop)
 	}
+	if _, err := m.Navigate(ctx, "s", 3, 4, nil); err != nil || fs.dest != [2]int{3, 4} {
+		t.Fatalf("Navigate: %v dest %v", err, fs.dest)
+	}
 
 	fs.err = service.Errorf(service.CodeSessionTerminal, "game is already WON")
 	if _, err := m.Move(ctx, "s", model.DirectionUp, nil); codeOf(t, err) != service.CodeSessionTerminal {
@@ -441,6 +454,9 @@ func TestMoveResolversConvertAndPropagate(t *testing.T) {
 	}
 	if _, err := m.BulkMove(ctx, "s", nil, nil, nil); codeOf(t, err) != service.CodeSessionTerminal {
 		t.Fatalf("BulkMove err = %v", err)
+	}
+	if _, err := m.Navigate(ctx, "s", 1, 1, nil); codeOf(t, err) != service.CodeSessionTerminal {
+		t.Fatalf("Navigate err = %v", err)
 	}
 }
 
@@ -805,5 +821,57 @@ func TestLevelViewRevealsSameLevelTwin(t *testing.T) {
 	}
 	if up := toLevelView(m, 1); len(up.Portals) != 0 || up.Level != 1 {
 		t.Fatalf("level 1 view = %+v", up)
+	}
+}
+
+// Keys and doors reach the client as data, not only as glyph rows: the catalog
+// lists the letters, the level view lists the tiles on the viewed level, the
+// run state lists the keys held and the move event the key just picked up.
+func TestLevelViewAndCatalogExposeLocks(t *testing.T) {
+	m, err := engine.NewMap(engine.MapConfig{
+		ID: "lockview", Name: "l",
+		Levels: [][]string{
+			{"SoA", "ao.", "ooU"},
+			{"oAF", "o..", "ooD"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Locks compare by value, not pointer.
+	flatten := func(ls []*model.Lock) []string {
+		out := make([]string, len(ls))
+		for i, l := range ls {
+			out[i] = fmt.Sprintf("%d/%d/%d/%s", l.Pos.Level, l.Pos.X, l.Pos.Y, l.Letter)
+		}
+		return out
+	}
+	bottom, top := toLevelView(m, 0), toLevelView(m, 1)
+	if got := flatten(bottom.Keys); !reflect.DeepEqual(got, []string{"0/0/1/a"}) {
+		t.Fatalf("level 0 keys = %v", got)
+	}
+	if got := flatten(bottom.Doors); !reflect.DeepEqual(got, []string{"0/2/0/A"}) {
+		t.Fatalf("level 0 doors = %v", got)
+	}
+	if got := flatten(top.Keys); len(got) != 0 {
+		t.Fatalf("level 1 keys = %v", got)
+	}
+	if got := flatten(top.Doors); !reflect.DeepEqual(got, []string{"1/1/0/A"}) {
+		t.Fatalf("level 1 doors = %v", got)
+	}
+	if cat := toMap(m); !reflect.DeepEqual(cat.Keys, []string{"a"}) || !reflect.DeepEqual(cat.Doors, []string{"A"}) {
+		t.Fatalf("catalog locks: keys %v doors %v", cat.Keys, cat.Doors)
+	}
+
+	st := engine.NewState(m)
+	st.KeysHeld = []string{"a"}
+	if gs := toGameState(&st); !reflect.DeepEqual(gs.KeysHeld, []string{"a"}) {
+		t.Fatalf("keysHeld = %v", gs.KeysHeld)
+	}
+	if ev := toMoveEvent(&engine.MoveEvent{CollectedKey: "a"}); ev.CollectedKey == nil || *ev.CollectedKey != "a" {
+		t.Fatalf("collectedKey = %v", ev.CollectedKey)
+	}
+	if ev := toMoveEvent(&engine.MoveEvent{}); ev.CollectedKey != nil {
+		t.Fatalf("a move without a key must report null, got %v", *ev.CollectedKey)
 	}
 }

@@ -1,0 +1,125 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+)
+
+// log.go is the player's whole output surface: three levels, one line per
+// event, no JSON.
+//
+//   - debug: the state text Jev reads and the options each choice offered.
+//   - info: the conversation and the verdict — the questions asked to Jev, the
+//     answer it gave, the move that followed, and how the run ended.
+//   - error: something failed. Goes to stderr, so a healthy run leaves stderr
+//     empty while stdout carries the transcript.
+
+type level int
+
+const (
+	levelDebug level = iota
+	levelInfo
+	levelError
+)
+
+// logThreshold is the minimum level written. -log-level sets it.
+var logThreshold = levelInfo
+
+// parseLevel accepts the flag spelling of a level.
+func parseLevel(s string) (level, error) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "debug":
+		return levelDebug, nil
+	case "info":
+		return levelInfo, nil
+	case "error":
+		return levelError, nil
+	}
+	return levelInfo, fmt.Errorf("unknown log level %q (debug, info or error)", s)
+}
+
+func logAt(l level, format string, args ...any) {
+	if l < logThreshold {
+		return
+	}
+	line := fmt.Sprintf(format, args...)
+	if l == levelError {
+		fmt.Fprintln(os.Stderr, line)
+		return
+	}
+	fmt.Fprintln(os.Stdout, line)
+}
+
+func debugf(format string, args ...any) { logAt(levelDebug, format, args...) }
+func infof(format string, args ...any)  { logAt(levelInfo, format, args...) }
+func errorf(format string, args ...any) { logAt(levelError, format, args...) }
+
+func fatalf(format string, args ...any) {
+	errorf(format, args...)
+	os.Exit(1)
+}
+
+// scalarOrder is the order questions are logged in.
+var scalarOrder = []string{"move", "again"}
+
+// logQuestions prints the questions asked to Jev and the answer to each, at
+// info, in reading order. A choice's options are debug: they annotate the
+// question rather than being part of it.
+func logQuestions(qs map[string]Question, res *JevResult) {
+	infof("asking %s %d questions", res.Model, len(qs))
+	for _, key := range questionOrder(qs) {
+		var instructions string
+		switch q := qs[key].(type) {
+		case Choice:
+			instructions = q.Instructions
+			opts := make([]string, 0, len(q.Criteria))
+			for opt := range q.Criteria {
+				opts = append(opts, opt)
+			}
+			sort.Strings(opts)
+			for _, opt := range opts {
+				debugf("    option %s = %s", opt, q.Criteria[opt])
+			}
+		case Noul:
+			instructions = q.Instructions
+		}
+		infof("Q %s: %s", key, instructions)
+		infof("A %s: %s", key, answerText(res.Answers[key]))
+	}
+}
+
+func questionOrder(qs map[string]Question) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(k string) {
+		if _, ok := qs[k]; ok && !seen[k] {
+			seen[k] = true
+			out = append(out, k)
+		}
+	}
+	for _, k := range scalarOrder {
+		add(k)
+	}
+	var rest []string
+	for k := range qs {
+		if !seen[k] {
+			rest = append(rest, k)
+		}
+	}
+	sort.Strings(rest)
+	for _, k := range rest {
+		add(k)
+	}
+	return out
+}
+
+// answerText renders one answer, including the case where Jev sent none: a
+// skipped question is not a "no".
+func answerText(a JevAnswer) string {
+	if a == nil {
+		return "no answer (Jev did not answer this question)"
+	}
+	return a.String()
+}

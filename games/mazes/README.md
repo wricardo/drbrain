@@ -17,22 +17,27 @@ You only ever see **the level you are standing on**. The other levels stay dark 
 | Blue **up arrow** | Stepping on it lifts you one level, onto the matching red arrow at the same x,y spot. Step off and back on to use it again. |
 | Red **down arrow** | Stepping on it drops you one level, onto the matching blue arrow at the same x,y spot. Whenever you can climb, you can come back down from the same spot. |
 | Glowing **hole** (digits 1-9) | Stepping on it sends you through the pipe to the hole with the same number, always on the same level. Only stairs change level. You can step off and on again to go back. |
+| **Key** (a, b, c) | Walk over it to pick it up. It stays with you for the rest of the run. |
+| **Door** (A, B, C) | A door is a wall until you hold its key. Walking into a shut one does nothing and **costs no move**. Every door with that letter then opens for good, on any level. |
 | **START** | Always on the bottom level. |
 | **FINISH** | Always on the top level. Reaching it wins. |
 
 Every successful move counts. Each map has a move limit; run out of moves and you lose. Every map also shows its **par**: the shortest possible route. Reset and try again to beat your best.
 
+Some towers lock a door and hide its key on another floor. The keyring under the tower diagram shows the keys the map uses, which ones you hold and how many doors are still locked.
+
 A small tower diagram next to the board shows how many levels there are and which one you are on.
 
 ## Maps
 
-There are 16 maps, from easy to hard:
+There are 18 maps, from easy to hard:
 
-- **First Steps**, **Ladder**, **Portal Twins**, **Pipe Dream** and **Two Floors** teach walking, stairs and portals.
+- **First Steps**, **Ladder**, **Portal Twins**, **Pipe Dream**, **Two Floors** and **Key Garden** teach walking, stairs, portals and keys.
 - **Lost Garden** is one big level and no tricks, just a long way out.
 - **Wormholes** is a big maze with three pipes: a pipe can save you a long walk or send you back.
 - **Four Floors** and **Tower Maze** are corridor mazes across several levels, with staircases that only take you somewhere you have already been.
 - **Portal Climb** mixes stairs with pipes.
+- **Vault Climb** has two locks: the first key lies a floor below its door, so you have to drop down and climb back; the second is a side step before the last stairs.
 - **Deep Tower** and **Grand Tower** are five- and six-level mazes with pipes and staircases everywhere.
 - **Miner's Shaft** is a six-level tower whose second level is a patchwork of islands that only the pipes and arrows connect. The shortcut up is a trap.
 - **Switchback** is four small floors where the only way up often starts by going down. Twice.

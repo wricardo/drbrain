@@ -370,6 +370,86 @@ func (svc *gameService) BulkMove(id string, dirs []engine.Direction, stopOnBlock
 	return snap, nil
 }
 
+// Navigate walks to (x, y) on the level the player is standing on. Portals and
+// stairs are walls, so the route never changes level: a target reachable only
+// through one is NO_PATH. The route is checked against the remaining move
+// budget first; a route that cannot be afforded is refused instead of played
+// into a guaranteed loss. One lock, one broadcast and one persist cover the
+// whole route.
+func (svc *gameService) Navigate(id string, x, y int) (*Session, error) {
+	s, err := svc.get(id)
+	if err != nil {
+		return nil, err
+	}
+	s.Lock()
+	if s.State.Status.Terminal() {
+		status := s.State.Status
+		s.Unlock()
+		return nil, Errorf(CodeSessionTerminal, "game is already %s; reset the session first", status)
+	}
+	level := s.State.Pos.Level
+	dest := engine.Position{Level: level, X: x, Y: y}
+	if !s.Map.InBounds(dest) {
+		s.Unlock()
+		return nil, Errorf(CodeInvalidArgument, "destination (%d,%d) is outside level %d (%dx%d)",
+			x, y, level, s.Map.Width, s.Map.Height)
+	}
+	path, ok := s.Map.PathWithinLevel(s.State.KeysHeld, s.State.Pos, dest)
+	if !ok {
+		t := s.Map.TileAt(dest)
+		// The plain search failed; one with every key held tells whether a lock
+		// is the reason, and names the first door it would have to open.
+		var locked error
+		if allPath, okAll := s.Map.PathWithinLevel(s.Map.KeyLetters, s.State.Pos, dest); okAll {
+			if door, at, closed := firstClosedDoor(s.Map, s.State.KeysHeld, s.State.Pos, allPath); closed {
+				locked = Errorf(CodeNoPath, "no path to (%d,%d): door %q at (%d,%d) is locked; find key %q",
+					x, y, string(rune(door)), at.X, at.Y, strings.ToLower(string(rune(door))))
+			}
+		}
+		s.Unlock()
+		if locked != nil {
+			return nil, locked
+		}
+		switch {
+		case t.IsPortal():
+			return nil, Errorf(CodeInvalidArgument, "destination (%d,%d) is a portal hole; navigate only ends on plain floor", x, y)
+		case t == engine.TileUp || t == engine.TileDown:
+			return nil, Errorf(CodeInvalidArgument, "destination (%d,%d) is a stair; navigate only ends on plain floor", x, y)
+		case t.IsDoor():
+			return nil, Errorf(CodeInvalidArgument, "destination (%d,%d) is a door; navigate only ends on plain floor", x, y)
+		case !t.Walkable():
+			return nil, Errorf(CodeInvalidArgument, "destination (%d,%d) is not walkable (void)", x, y)
+		}
+		return nil, Errorf(CodeNoPath, "no path to (%d,%d) on level %d without portals or stairs", x, y, level)
+	}
+	if len(path) == 0 {
+		snap := s.Clone()
+		s.Unlock()
+		return snap, nil
+	}
+	if remaining := s.Map.MaxMoves - s.State.Moves; len(path) > remaining {
+		s.Unlock()
+		return nil, Errorf(CodeLimit, "navigate to (%d,%d) needs %d moves, %d remain (max %d)",
+			x, y, len(path), remaining, s.Map.MaxMoves)
+	}
+	for _, d := range path {
+		_, ended, err := applyMove(s, d)
+		if err != nil { // unreachable: terminal was checked above
+			s.Unlock()
+			return nil, err
+		}
+		if ended {
+			break
+		}
+	}
+	touch(s)
+	snap := s.Clone()
+	s.Unlock()
+	svc.persist(s)
+	svc.broadcast(snap)
+	return snap, nil
+}
+
 func validDirection(d engine.Direction) bool { return d >= engine.DirUp && d <= engine.DirLeft }
 
 // Reset puts the game back at the start, keeping Attempts and BestMoves.
@@ -483,4 +563,27 @@ func (svc *gameService) Shutdown() {
 	for _, s := range svc.sessions.List() {
 		svc.persist(s)
 	}
+}
+
+// firstClosedDoor walks dirs from from and returns the first door it enters
+// that held does not open. PathWithinLevel never crosses a stair or portal, so
+// the positions track exactly.
+func firstClosedDoor(m *engine.Map, held []string, from engine.Position, dirs []engine.Direction) (engine.Tile, engine.Position, bool) {
+	p := from
+	for _, d := range dirs {
+		switch d {
+		case engine.DirUp:
+			p.Y--
+		case engine.DirRight:
+			p.X++
+		case engine.DirDown:
+			p.Y++
+		case engine.DirLeft:
+			p.X--
+		}
+		if t := m.TileAt(p); t.IsDoor() && m.ClosedDoor(held, p) {
+			return t, p, true
+		}
+	}
+	return 0, engine.Position{}, false
 }

@@ -1935,12 +1935,14 @@ export interface Mazes_GameState {
 	lossReason: Mazes_LossReason | null;
 	/** Every tile entered, in order, starting with the start tile. Stairs and portal moves add the tile stepped on and the landing tile. */
 	path: Mazes_Position[];
+	/** Key letters the run holds, sorted. A key opens every matching door anywhere in the tower for the rest of the run. */
+	keysHeld: string[];
 }
 
 /**
  * What a player can see: one level only. Rows use the layout glyphs
- * (. void, o stone, S start, F finish, U stairs up, D stairs down, 1-9 portal holes).
- * Stairs lead to the same x,y on level+1 (U) or level-1 (D).
+ * (. void, o stone, S start, F finish, U stairs up, D stairs down, 1-9 portal holes,
+ * a-c keys, A-C doors). Stairs lead to the same x,y on level+1 (U) or level-1 (D).
  */
 export interface Mazes_LevelView {
 	/** The level the player is on (0 = bottom). */
@@ -1951,6 +1953,22 @@ export interface Mazes_LevelView {
 	rows: string[];
 	/** Portals with an end on this level. */
 	portals: Mazes_Portal[];
+	/** Keys lying on this level. */
+	keys: Mazes_Lock[];
+	/** Doors on this level, open or shut; GameState.keysHeld says which are open. */
+	doors: Mazes_Lock[];
+}
+
+/**
+ * A key or a door on the viewed level. The letter is lower case for a key ('a'..'c') and
+ * upper case for a door ('A'..'C'); a door is opened by the key with the same letter, and
+ * doors stay open for the rest of the run.
+ */
+export interface Mazes_Lock {
+	/** Tile the key or door sits on. */
+	pos: Mazes_Position;
+	/** Lock letter: 'a'..'c' for a key, 'A'..'C' for a door. */
+	letter: string;
 }
 
 /**
@@ -1974,6 +1992,10 @@ export interface Mazes_Map {
 	levelCount: number;
 	/** Glyph rows of level 0, the level every game starts on. */
 	preview: string[];
+	/** Key letters on the map, sorted ('a'..'c'). Each key opens every matching door anywhere in the tower. Letters only: where the keys lie stays hidden. */
+	keys: string[];
+	/** Door letters on the map, sorted ('A'..'C'). */
+	doors: string[];
 	/** Move limit; running out loses the run. */
 	maxMoves: number;
 	/** Length of the shortest winning route; null if the finish is unreachable. */
@@ -2033,6 +2055,8 @@ export interface Mazes_MoveEvent {
 	blocked: boolean;
 	/** How the move changed the position. */
 	via: Mazes_Via;
+	/** Letter of the key picked up by this move; null when there was none. */
+	collectedKey: string | null;
 	/** Status after the attempt. */
 	status: Mazes_Status;
 	/** Loss reason when this attempt ended the run. */
@@ -2055,6 +2079,8 @@ export interface Mazes_Mutation {
 	move: Mazes_Session;
 	/** Several moves in order; stops early once the game is WON or LOST. With stopOnBlocked (the default) it also stops at the first blocked attempt, so a wrong plan cannot keep running from the wrong tile: check lastEvent.blocked and state.pos, then send a corrected plan. Pass stopOnBlocked: false to skip blocked moves and carry on. Creator-only, as deleteSession. */
 	bulkMove: Mazes_Session;
+	/** Walk to the tile at (x, y) on the level the player is standing on, taking the shortest route. Portals and stairs are walls: the route never changes level or teleports, so a tile reachable only through one is NO_PATH. The target must be plain floor — void, a portal hole, a stair or a door is INVALID_ARGUMENT, as is a target outside the level. A route longer than the remaining move budget is refused with LIMIT_REACHED instead of walked into a loss. Already on the target is a no-op. Creator-only, as deleteSession. */
+	navigate: Mazes_Session;
 	/** Back to the start of the same map; keeps attempts and bestMoves. Creator-only, as deleteSession. */
 	reset: Mazes_Session;
 	/** Creates a DRAFT map owned by the signed-in player (UNAUTHENTICATED otherwise). A draft may be saved while invalid; publishMap requires the finish to be reachable. */

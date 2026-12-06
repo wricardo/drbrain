@@ -38,6 +38,11 @@ describe('sessions helpers', () => {
 		expect(filterSessions(list, { search: 'b2' }).map((x) => x.id)).toEqual(['b2']);
 	});
 
+	it('filters by map when one is chosen', () => {
+		expect(filterSessions(list, { mapName: 'hub_maze' }).map((x) => x.id)).toEqual(['c3']);
+		expect(filterSessions(list, { mapName: '' }).length).toBe(4);
+	});
+
 	it('sorts by last activity or moves', () => {
 		expect(filterSessions(list).map((x) => x.id)).toEqual(['d4', 'b2', 'c3', 'a1']);
 		expect(filterSessions(list, { sort: 'moves' }).map((x) => x.id)).toEqual(['b2', 'c3', 'a1', 'd4']);

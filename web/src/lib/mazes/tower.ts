@@ -1,6 +1,6 @@
 import type { Direction, MoveEvent, Portal, Position } from './types';
 
-export type TileKind = 'void' | 'stone' | 'start' | 'finish' | 'up' | 'down' | 'portal';
+export type TileKind = 'void' | 'stone' | 'start' | 'finish' | 'up' | 'down' | 'portal' | 'key' | 'door';
 
 /** Classifies a layout glyph. Unknown glyphs read as void, like the server's blocked cells. */
 export function tileKind(glyph: string): TileKind {
@@ -16,13 +16,50 @@ export function tileKind(glyph: string): TileKind {
 		case 'D':
 			return 'down';
 		default:
-			return isPortalGlyph(glyph) ? 'portal' : 'void';
+			if (isPortalGlyph(glyph)) return 'portal';
+			if (isKeyGlyph(glyph)) return 'key';
+			if (isDoorGlyph(glyph)) return 'door';
+			return 'void';
 	}
 }
 
 /** True for the portal digits '1'..'9'. */
 export function isPortalGlyph(glyph: string): boolean {
 	return /^[1-9]$/.test(glyph);
+}
+
+/** True for the key glyphs 'a'..'c'. */
+export function isKeyGlyph(glyph: string): boolean {
+	return /^[a-c]$/.test(glyph);
+}
+
+/** True for the door glyphs 'A'..'C'. */
+export function isDoorGlyph(glyph: string): boolean {
+	return /^[A-C]$/.test(glyph);
+}
+
+/** True for anything that participates in the lock palette. */
+export function isLockGlyph(glyph: string): boolean {
+	return isKeyGlyph(glyph) || isDoorGlyph(glyph);
+}
+
+export interface LockTone {
+	/** Body colour of the key or door. */
+	fill: string;
+	/** Letter colour drawn on top of `fill`. */
+	ink: string;
+}
+
+/**
+ * The tone of a lock letter: a key and its door share one, so which key opens which door reads
+ * without spelling out the letters. Unknown glyphs get the neutral wall tone.
+ */
+export function lockTone(glyph: string): LockTone {
+	const l = glyph.toLowerCase();
+	if (l === 'a' || l === 'b' || l === 'c') {
+		return { fill: `var(--board-lock-${l})`, ink: `var(--board-lock-${l}-ink)` };
+	}
+	return { fill: 'var(--board-wall-edge)', ink: 'var(--board-start-ink)' };
 }
 
 export interface PortalColor {
@@ -171,12 +208,19 @@ const VIA_TEXT: Record<string, string> = {
 
 /**
  * One-line description of the last move for screen readers and the status line. Landing on paired
- * stairs does not trigger them: the miner has to step off and back on.
+ * stairs does not trigger them: the miner has to step off and back on. Pass the drawn level's rows
+ * so a blocked step into a door can name the lock; without them it reads like any other wall.
  */
-export function describeEvent(ev: MoveEvent | null): string {
+export function describeEvent(ev: MoveEvent | null, rows: string[] = []): string {
 	if (!ev) return '';
 	const dir = ev.direction.toLowerCase();
-	if (ev.blocked) return `Blocked going ${dir}: nothing there (not counted).`;
+	if (ev.blocked) {
+		// A blocked move leaves `stepped` equal to `from`; the tile it tried lives one step away.
+		const { dx, dy } = DIRECTION_DELTA[ev.direction];
+		const glyph = rows[ev.from.y + dy]?.[ev.from.x + dx] ?? '';
+		if (isDoorGlyph(glyph)) return `Blocked going ${dir}: door ${glyph} is locked (not counted).`;
+		return `Blocked going ${dir}: nothing there (not counted).`;
+	}
 	const dest = ev.to.level !== ev.from.level ? ` to level ${ev.to.level + 1}` : '';
 	const text = VIA_TEXT[ev.via] ?? 'moved';
 	const arrived =
@@ -185,7 +229,8 @@ export function describeEvent(ev: MoveEvent | null): string {
 			: ev.via === 'STAIRS_DOWN'
 				? ' and arrived on the stairs up; step off and back on to take them again'
 				: '';
-	return `Move ${ev.move}: ${dir}, ${text}${ev.via === 'WALK' ? '' : dest}${arrived}.`;
+	const collected = ev.collectedKey ? `, collected key ${ev.collectedKey}` : '';
+	return `Move ${ev.move}: ${dir}, ${text}${ev.via === 'WALK' ? '' : dest}${arrived}${collected}.`;
 }
 
 /** Glyph counts of a map's levels, handy for summaries and editor validation. */

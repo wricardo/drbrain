@@ -10,6 +10,7 @@ const MOVE_EVENT_FIELDS = `
   to { ${POSITION} }
   blocked
   via
+  collectedKey
   status
   lossReason
 `;
@@ -26,6 +27,8 @@ const MAP_FIELDS = `
   height
   levelCount
   preview
+  keys
+  doors
   maxMoves
   parMoves
   minLevelChanges
@@ -68,6 +71,7 @@ export const SESSION_FIELDS = `
     status
     lossReason
     path { ${POSITION} }
+    keysHeld
   }
   seq
   createdAt

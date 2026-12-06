@@ -1,0 +1,33 @@
+{
+  "id": "vault_climb",
+  "name": "Vault Climb",
+  "description": "Two locks, two keys. The first key lies a floor below its door, so you have to drop down and climb back; the second is a side step on the way to the last stairs.",
+  "difficulty": "medium",
+  "levels": [
+    [
+      "SoooU.",
+      "......",
+      "..U...",
+      "..a..."
+    ],
+    [
+      "ooooD.",
+      "o.o.o.",
+      "A.D...",
+      "U....."
+    ],
+    [
+      "oBU...",
+      "o.....",
+      "ob....",
+      "D....."
+    ],
+    [
+      "..D...",
+      "..o...",
+      "..oF..",
+      "......"
+    ]
+  ],
+  "max_moves": 120
+}

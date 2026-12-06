@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { blankCells, clampSide, formatLevel, levelOfGlyph, localIssues, paintCell, parseLevel, resizeLevels, type Cells } from './levels';
+import {
+	PAINT_GLYPHS,
+	PAINT_GROUPS,
+	blankCells,
+	clampSide,
+	formatLevel,
+	levelOfGlyph,
+	localIssues,
+	paintCell,
+	parseLevel,
+	resizeLevels,
+	type Cells
+} from './levels';
 
 const level = (rows: string[]): Cells => parseLevel(rows, rows[0].length, rows.length);
 
@@ -40,6 +52,16 @@ describe('localIssues', () => {
 	it('requires portal digits to appear exactly twice', () => {
 		const issues = localIssues([level(['S1F', '1.1', '...'])]);
 		expect(issues).toEqual(['Portal 1 must appear exactly twice (found 3).']);
+	});
+	it('offers keys and doors as their own palette groups', () => {
+		expect(PAINT_GROUPS.map((g) => g.label)).toEqual(['Terrain', 'Stairs', 'Portals', 'Keys', 'Doors']);
+		expect(PAINT_GLYPHS).toEqual(expect.arrayContaining(['a', 'b', 'c', 'A', 'B', 'C']));
+	});
+	it('requires every key and door letter to pair up', () => {
+		expect(localIssues([level(['SoF', 'oAo', '...'])])).toEqual(['Door A needs its key a somewhere on the map.']);
+		expect(localIssues([level(['SoF', 'oao', '...'])])).toEqual(['Key a needs a door A somewhere on the map.']);
+		const paired = [level(['Soo', 'oAo', '...']), level(['..F', '.ao', '...'])];
+		expect(localIssues(paired)).toEqual([]);
 	});
 	it('requires every stairs tile to have its twin on the adjacent level at the same x,y', () => {
 		expect(localIssues([level(['SUF', '...', '...'])])).toEqual(['stairs U at level 1 (1,0) lead off the tower']);

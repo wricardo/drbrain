@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/wricardo/drbrain/games/mazes/game/engine"
 )
@@ -30,6 +31,9 @@ type Result struct {
 	// ForcedDescents is the fewest down stairs any winning route takes; -1
 	// when the finish is not reachable.
 	ForcedDescents int `json:"forcedDescents"`
+	// UnreachableKeys lists key letters no route from the start can collect, so
+	// their doors can never open. Empty when every key is collectible.
+	UnreachableKeys []string `json:"unreachableKeys"`
 }
 
 // Check validates cfg structurally (engine.NewMap) and verifies the finish
@@ -49,9 +53,13 @@ func Check(cfg engine.MapConfig) Result {
 	res.ParMoves = m.Par
 	res.MinLevelChanges = m.MinLevelChanges()
 	res.ForcedDescents = m.ForcedDescents
+	res.UnreachableKeys = m.UnreachableKeys()
 	res.FinishReachable = m.Par >= 0
 	if !res.FinishReachable {
 		res.Issues = append(res.Issues, fmt.Sprintf("finish at level %d (%d,%d) is unreachable from the start", m.Finish.Level, m.Finish.X, m.Finish.Y))
+	}
+	for _, l := range res.UnreachableKeys {
+		res.Issues = append(res.Issues, fmt.Sprintf("key %q can never be collected, so door %q can never open", l, strings.ToUpper(l)))
 	}
 	res.Valid = len(res.Issues) == 0
 	return res

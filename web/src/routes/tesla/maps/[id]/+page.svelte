@@ -202,20 +202,6 @@
 						</ul>
 					</section>
 
-					<section class="bg-[var(--db-surface)] rounded-[var(--db-radius)] border border-[var(--db-line)] shadow-sm p-6">
-						<h2 class="text-lg font-semibold text-[var(--db-ink)] mb-2">Share this map</h2>
-						<p class="text-xs text-[var(--db-muted)]">
-							{#if statusLabel === 'Draft'}
-								This draft is visible only to you. Publish it before sharing; this link will work for everyone then.
-							{:else}
-								Send this page's link and your friend can start a session on {displayName} straight away.
-							{/if}
-						</p>
-						<Button variant="secondary" class="mt-4 w-full" onclick={share}
-							>{copied === 'link' ? 'Link copied ✓' : copied === 'failed' ? 'Copy failed' : 'Copy link'}</Button
-						>
-					</section>
-
 					<section class="bg-[var(--db-surface)] rounded-[var(--db-radius)] border border-[var(--db-line)] shadow-sm p-6" data-testid="edit-key-section">
 						<h2 class="text-lg font-semibold text-[var(--db-ink)] mb-2">{ownedByMe ? 'Your map' : 'Legacy edit key'}</h2>
 						{#if ownedByMe}

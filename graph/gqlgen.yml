@@ -334,6 +334,8 @@ models:
     model: github.com/wricardo/drbrain/games/mazes/graph/model.GameState
   Mazes_LevelView:
     model: github.com/wricardo/drbrain/games/mazes/graph/model.LevelView
+  Mazes_Lock:
+    model: github.com/wricardo/drbrain/games/mazes/graph/model.Lock
   Mazes_LossReason:
     model: github.com/wricardo/drbrain/games/mazes/graph/model.LossReason
   Mazes_Map:
@@ -360,6 +362,8 @@ models:
       move:
         resolver: true
       bulkMove:
+        resolver: true
+      navigate:
         resolver: true
       reset:
         resolver: true

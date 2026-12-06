@@ -162,8 +162,8 @@ func TestRepoMapsLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	list := m.List()
-	if len(list) != 16 {
-		t.Fatalf("%d maps shipped, want the golden 16", len(list))
+	if len(list) != 18 {
+		t.Fatalf("%d maps shipped, want the golden 18", len(list))
 	}
 	for _, mp := range list {
 		if mp.Par < 0 {

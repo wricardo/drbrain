@@ -31,6 +31,13 @@
   --board-start-ink: #5a3100;
   --board-up: #22c55e;
   --board-down: #b23a31;
+  /* Locks: one tone per letter, shared by a key and every door it opens. */
+  --board-lock-a: #0891b2;
+  --board-lock-a-ink: #ffffff;
+  --board-lock-b: #e11d48;
+  --board-lock-b-ink: #ffffff;
+  --board-lock-c: #4d7c0f;
+  --board-lock-c-ink: #ffffff;
   --board-miner: #5537c1;
   --board-miner-outline: #fff;
   --board-bump: #b23a31;
@@ -91,6 +98,12 @@
   --board-start-ink: #2a1a00;
   --board-up: #4ade80;
   --board-down: #fb7185;
+  --board-lock-a: #22d3ee;
+  --board-lock-a-ink: #083344;
+  --board-lock-b: #fb7185;
+  --board-lock-b-ink: #4c0519;
+  --board-lock-c: #a3e635;
+  --board-lock-c-ink: #1a2e05;
   --board-miner: #b492ec;
   --board-bump: #fb7185;
 }

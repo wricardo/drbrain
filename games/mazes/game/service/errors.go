@@ -9,6 +9,7 @@ const (
 	CodeInvalidArgument = "INVALID_ARGUMENT"
 	CodeForbidden       = "FORBIDDEN"
 	CodeLimit           = "LIMIT_REACHED"
+	CodeNoPath          = "NO_PATH"
 )
 
 // Error is a coded service error.

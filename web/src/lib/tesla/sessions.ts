@@ -31,12 +31,19 @@ function ts(s: SessionSummary): number {
 /** Filter by status chip and free-text (name, id or map), then sort. */
 export function filterSessions<T extends SessionSummary>(
 	sessions: T[],
-	opts: { status?: StatusFilter; search?: string; sort?: SessionSort; mapLabel?: (mapId: string) => string } = {}
+	opts: {
+		status?: StatusFilter;
+		search?: string;
+		sort?: SessionSort;
+		mapName?: string;
+		mapLabel?: (mapId: string) => string;
+	} = {}
 ): T[] {
-	const { status = 'all', search = '', sort = 'recent', mapLabel = (m) => m } = opts;
+	const { status = 'all', search = '', sort = 'recent', mapName = '', mapLabel = (m) => m } = opts;
 	const q = search.trim().toLowerCase();
 	return sessions
 		.filter((s) => status === 'all' || sessionStatus(s) === status)
+		.filter((s) => !mapName || s.mapName === mapName)
 		.filter((s) => !q || `${s.displayName ?? ''} ${s.id} ${s.mapName} ${mapLabel(s.mapName)}`.toLowerCase().includes(q))
 		.sort((a, b) =>
 			sort === 'moves' ? b.totalMoves - a.totalMoves || ts(b) - ts(a)

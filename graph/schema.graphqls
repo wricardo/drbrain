@@ -3563,6 +3563,21 @@ type Mazes_Portal {
 	b: Mazes_Position
 }
 """
+A key or a door on the viewed level. The letter is lower case for a key ('a'..'c') and
+upper case for a door ('A'..'C'); a door is opened by the key with the same letter, and
+doors stay open for the rest of the run.
+"""
+type Mazes_Lock {
+	"""
+	Tile the key or door sits on.
+	"""
+	pos: Mazes_Position!
+	"""
+	Lock letter: 'a'..'c' for a key, 'A'..'C' for a door.
+	"""
+	letter: String!
+}
+"""
 Public catalog entry. The start is always on level 0 and the finish on the top level
 (levelCount - 1). Layouts of other levels are hidden: players discover them by playing.
 """
@@ -3599,6 +3614,15 @@ type Mazes_Map {
 	Glyph rows of level 0, the level every game starts on.
 	"""
 	preview: [String!]!
+	"""
+	Key letters on the map, sorted ('a'..'c'). Each key opens every matching door
+	anywhere in the tower. Letters only: where the keys lie stays hidden.
+	"""
+	keys: [String!]!
+	"""
+	Door letters on the map, sorted ('A'..'C').
+	"""
+	doors: [String!]!
 	"""
 	Move limit; running out loses the run.
 	"""
@@ -3704,8 +3728,8 @@ type Mazes_AdminMap {
 }
 """
 What a player can see: one level only. Rows use the layout glyphs
-(. void, o stone, S start, F finish, U stairs up, D stairs down, 1-9 portal holes).
-Stairs lead to the same x,y on level+1 (U) or level-1 (D).
+(. void, o stone, S start, F finish, U stairs up, D stairs down, 1-9 portal holes,
+a-c keys, A-C doors). Stairs lead to the same x,y on level+1 (U) or level-1 (D).
 """
 type Mazes_LevelView {
 	"""
@@ -3724,6 +3748,14 @@ type Mazes_LevelView {
 	Portals with an end on this level.
 	"""
 	portals: [Mazes_Portal!]!
+	"""
+	Keys lying on this level.
+	"""
+	keys: [Mazes_Lock!]!
+	"""
+	Doors on this level, open or shut; GameState.keysHeld says which are open.
+	"""
+	doors: [Mazes_Lock!]!
 }
 """
 The current run's observable state.
@@ -3749,6 +3781,11 @@ type Mazes_GameState {
 	Every tile entered, in order, starting with the start tile. Stairs and portal moves add the tile stepped on and the landing tile.
 	"""
 	path: [Mazes_Position!]!
+	"""
+	Key letters the run holds, sorted. A key opens every matching door anywhere in
+	the tower for the rest of the run.
+	"""
+	keysHeld: [String!]!
 }
 """
 One attempted move and its result, including blocked attempts.
@@ -3782,6 +3819,10 @@ type Mazes_MoveEvent {
 	How the move changed the position.
 	"""
 	via: Mazes_Via!
+	"""
+	Letter of the key picked up by this move; null when there was none.
+	"""
+	collectedKey: String
 	"""
 	Status after the attempt.
 	"""
@@ -4008,6 +4049,15 @@ type Mazes_Mutation {
 	Pass stopOnBlocked: false to skip blocked moves and carry on. Creator-only, as deleteSession.
 	"""
 	bulkMove(sessionID: ID!, directions: [Mazes_Direction!]!, stopOnBlocked: Boolean = true, ownerToken: String): Mazes_Session!
+	"""
+	Walk to the tile at (x, y) on the level the player is standing on, taking the shortest route.
+	Portals and stairs are walls: the route never changes level or teleports, so a tile reachable
+	only through one is NO_PATH. The target must be plain floor — void, a portal hole, a stair or
+	a door is INVALID_ARGUMENT, as is a target outside the level. A route longer than the remaining move
+	budget is refused with LIMIT_REACHED instead of walked into a loss. Already on the target is a
+	no-op. Creator-only, as deleteSession.
+	"""
+	navigate(sessionID: ID!, x: Int!, y: Int!, ownerToken: String): Mazes_Session!
 	"""
 	Back to the start of the same map; keeps attempts and bestMoves. Creator-only, as
 	deleteSession.

@@ -70,6 +70,7 @@ func TestEveryMapSolutionWinsWithGoldenMoves(t *testing.T) {
 		"first_steps": 9, "ladder": 17, "portal_twins": 11, "pipe_dream": 9, "two_floors": 18, "lost_garden": 90,
 		"wormholes": 78, "four_floors": 72, "portal_climb": 80, "tower_maze": 62, "miners_shaft": 71,
 		"deep_tower": 93, "grand_tower": 112, "switchback": 34, "false_summit": 66, "portal_locks": 46,
+		"key_garden": 13, "vault_climb": 27,
 	}
 	files, _ := filepath.Glob(filepath.Join(mapsDir, "*.json"))
 	if len(files) != len(golden) {
@@ -168,6 +169,28 @@ func TestCheckReachableOnlyViaPortal(t *testing.T) {
 	// S -> o -> hole 1 teleports to (2,2), then RIGHT and UP reach F.
 	if !res.Valid || res.ParMoves != 4 {
 		t.Fatalf("portal route: %+v", res)
+	}
+}
+
+// A key that no route can collect makes its door dead and is reported, even
+// when the rest of the map still has a winning route.
+func TestCheckUnreachableKey(t *testing.T) {
+	res := Check(engine.MapConfig{
+		ID: "sealed", Name: "s",
+		Levels: [][]string{{
+			"SooF",
+			"..A.",
+			"..a.",
+		}},
+	})
+	if res.Valid || res.ParMoves != 3 {
+		t.Fatalf("the finish is still reachable: %+v", res)
+	}
+	if !reflect.DeepEqual(res.UnreachableKeys, []string{"a"}) {
+		t.Fatalf("unreachable keys = %v, want [a]", res.UnreachableKeys)
+	}
+	if len(res.Issues) != 1 || !strings.Contains(res.Issues[0], `key "a" can never be collected`) {
+		t.Fatalf("issues = %v, want the key diagnostic", res.Issues)
 	}
 }
 

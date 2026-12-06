@@ -101,7 +101,7 @@ describe('createReplay', () => {
 });
 
 describe('replayFrame', () => {
-	const view = (level: number): LevelView => ({ level, levelCount: 2, rows: [`L${level}`], portals: [] });
+	const view = (level: number): LevelView => ({ level, levelCount: 2, rows: [`L${level}`], portals: [], keys: [], doors: [] });
 	const path = [p(0, 0), p(1, 0), p(1, 0, 1), p(2, 0, 1)];
 	const live = {
 		view: view(1),

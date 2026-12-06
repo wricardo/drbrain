@@ -6,6 +6,7 @@
 		DIRECTION_DELTA,
 		directionToward,
 		levelName,
+		lockTone,
 		nextAngle,
 		portalColor,
 		portalLinks,
@@ -50,6 +51,8 @@
 	const blocked = $derived(here && !!lastEvent && lastEvent.blocked && lastEvent.move === game?.moves);
 	const facing = $derived<Direction>(facingOverride ?? lastEvent?.direction ?? 'UP');
 	const underMiner = $derived(here ? tileKind(rows[pos.y]?.[pos.x] ?? '.') : 'void');
+	// Keys are permanent run state, so a remembered level sees the same held set as the live one.
+	const heldKeys = $derived(new Set((game?.keysHeld ?? []).map((l) => l.toLowerCase())));
 	const onStairs = $derived(underMiner === 'up' || underMiner === 'down');
 	const label = $derived(
 		`${levelName(level)} of ${view.levelCount}, ${width} by ${height}. ` +
@@ -155,6 +158,31 @@
 									stroke-width="2"
 									stroke-linejoin="round"
 								/>
+							{:else if kind === 'key'}
+								{@const tone = lockTone(glyph)}
+								{@const spent = heldKeys.has(glyph)}
+								<g data-testid="key" data-letter={glyph} data-spent={spent} opacity={spent ? 0.4 : 1}>
+									<line x1={cx(x) - 4} y1={cy(y) - 4} x2={cx(x) + 11} y2={cy(y) + 11} stroke={tone.fill} stroke-width="4" stroke-linecap="round" />
+									<line x1={cx(x) + 5} y1={cy(y) + 5} x2={cx(x) + 10} y2={cy(y)} stroke={tone.fill} stroke-width="3" stroke-linecap="round" />
+									<line x1={cx(x) + 9} y1={cy(y) + 9} x2={cx(x) + 14} y2={cy(y) + 4} stroke={tone.fill} stroke-width="3" stroke-linecap="round" />
+									<circle cx={cx(x) - 8} cy={cy(y) - 8} r="7" fill="var(--board-wall)" stroke={tone.fill} stroke-width="3" />
+									<text x={cx(x) - 8} y={cy(y) - 4} text-anchor="middle" font-size="10" font-weight="800" fill={tone.fill}>{glyph}</text>
+								</g>
+							{:else if kind === 'door'}
+								{@const tone = lockTone(glyph)}
+								{@const open = heldKeys.has(glyph.toLowerCase())}
+								<g data-testid="door" data-letter={glyph} data-open={open}>
+									{#if open}
+										<rect x={x * CELL + 10} y={y * CELL + 7} width={20} height={26} rx="3" fill="none" stroke={tone.fill} stroke-width="2" stroke-dasharray="3 3" opacity="0.75" />
+										<rect x={x * CELL + 10} y={y * CELL + 7} width={6} height={26} rx="2" fill={tone.fill} />
+										<text x={x * CELL + 23} y={cy(y) + 4} text-anchor="middle" font-size="11" font-weight="800" fill={tone.fill}>{glyph}</text>
+									{:else}
+										<rect x={x * CELL + 10} y={y * CELL + 7} width={20} height={26} rx="3" fill={tone.fill} stroke={tone.ink} stroke-width="1.5" />
+										<text x={x * CELL + 20} y={cy(y) + 4} text-anchor="middle" font-size="12" font-weight="800" fill={tone.ink}>{glyph}</text>
+										<rect x={x * CELL + 26} y={y * CELL + 24} width={9} height={7} rx="2" fill="var(--board-start)" stroke={tone.ink} stroke-width="1" />
+										<path d="M {x * CELL + 28} {y * CELL + 24} v-2.5 a2.5 2.5 0 0 1 5 0 v2.5" fill="none" stroke={tone.ink} stroke-width="1.2" />
+									{/if}
+								</g>
 							{/if}
 						</g>
 					{/if}

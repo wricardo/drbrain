@@ -4,6 +4,9 @@
 # hands-on experiment players (each is its own Go module)
 /exp_players/*/jevplayer
 /exp_players/*/llmplayer
+/exp_players/*/telsajevplayer
+/exp_players/*/mazesjevplayer
+/exp_players/*/mazesllmplayer
 
 # local just/run artifacts
 /tmp/

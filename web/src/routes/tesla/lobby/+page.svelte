@@ -15,6 +15,9 @@
 	} from '$lib/tesla/sessions';
 	import { absoluteTime, relativeTime } from '$lib/tesla/time';
 
+	/** Rows added by each "Load more". */
+	const PAGE = 25;
+
 	const client = getContextClient();
 	const sessionsResult = queryStore({ client, query: gql(SESSIONS_QUERY) });
 	const mapsResult = queryStore({ client, query: gql(MAPS_QUERY) });
@@ -112,36 +115,64 @@
 
 	const sessions = $derived(Array.from(sessionMap.values()));
 
-	let statusFilter = $state<StatusFilter>('all');
+	let status = $state<StatusFilter>('all');
 	let search = $state('');
 	let sortBy = $state<SessionSort>('recent');
+	let mapName = $state('');
+	let pageSize = $state(PAGE);
 
 	const counts = $derived(statusCounts(sessions));
-	const filtered = $derived(
-		filterSessions(sessions, {
-			status: statusFilter,
-			search,
-			sort: sortBy,
-			mapLabel,
-		}),
+	const mapOptions = $derived(
+		[...new Set(sessions.map((s) => s.mapName))].sort((a, b) => mapLabel(a).localeCompare(mapLabel(b)))
 	);
+	const filtered = $derived(
+		filterSessions(sessions, { status, search, sort: sortBy, mapLabel, mapName })
+	);
+	const visible = $derived(filtered.slice(0, pageSize));
 
-	const filterTabs: { key: StatusFilter; label: string; title?: string }[] = [
+	const statusFilters: { key: StatusFilter; label: string; title?: string }[] = [
 		{ key: 'all', label: 'All' },
 		{ key: 'playing', label: 'Playing' },
 		{ key: 'won', label: 'Won' },
 		{ key: 'lost', label: 'Lost', title: 'Crashed or out of battery' },
 	];
 
-	// Ticks so relative times ("2m ago") stay current between polls.
+	function setStatus(key: StatusFilter) {
+		status = key;
+		pageSize = PAGE;
+	}
+
+	function clearFilters() {
+		status = 'all';
+		search = '';
+		mapName = '';
+		pageSize = PAGE;
+	}
+
+	/** Ticks so relative times ("2m ago") stay current between polls. */
 	let now = $state(Date.now());
 	onMount(() => {
 		const t = setInterval(() => (now = Date.now()), 30_000);
 		return () => clearInterval(t);
 	});
 
+	const statusText: Record<string, string> = {
+		playing: '🟢 Playing',
+		won: '🏆 Won',
+		lost: '💥 Lost',
+	};
+	const statusClass: Record<string, string> = {
+		playing: 'text-[var(--db-accent)]',
+		won: 'text-[var(--db-success)]',
+		lost: 'text-[var(--db-danger)]',
+	};
+
 	function lostLabel(s: SessionCard): string {
 		return s.battery <= 0 ? '🪫 Out of battery' : '💥 Crashed';
+	}
+
+	function stateText(s: SessionCard): string {
+		return s.victory ? '🏆 Won' : s.gameOver ? lostLabel(s) : s.totalMoves === 0 ? 'Ready' : statusText.playing;
 	}
 </script>
 
@@ -149,191 +180,191 @@
 	<title>Sessions · Tesla Road Trip · drbrain</title>
 </svelte:head>
 
-<div class="db-container pt-8 sm:pt-10">
+<div class="db-container py-8 space-y-5">
 	<PageHeader
 		title="Sessions"
 		description="Watch an agent drive live, check its battery and route, or open a session to take the wheel."
 	>
 		{#snippet actions()}
+			<span class="text-xs text-[var(--db-muted)]">Refreshes every 10 s</span>
+			<Button variant="secondary" disabled={$sessionsResult.fetching} onclick={() => sessionsResult.reexecute?.({ requestPolicy: 'network-only' })}>Refresh</Button>
 			<Button href="/tesla/multi" variant="secondary">Watch multiple</Button>
 			<Button href="/tesla">New session</Button>
 		{/snippet}
 	</PageHeader>
-</div>
 
-<div class="db-container py-6">
-	<div class="flex flex-wrap items-center gap-3 mb-6">
-		<div
-			class="inline-flex rounded-lg border border-[var(--db-line)] bg-[var(--db-surface)] p-1"
-			role="group"
-			aria-label="Filter by status"
-		>
-			{#each filterTabs as tab}
-				<button
-					type="button"
-					onclick={() => (statusFilter = tab.key)}
-					aria-pressed={statusFilter === tab.key}
-					title={tab.title}
-					class="text-sm px-4 py-1.5 rounded-lg transition-colors {statusFilter === tab.key
-						? 'bg-[var(--db-solid)] text-[var(--db-solid-ink)]'
-						: 'text-[var(--db-muted)] hover:bg-[var(--db-tint)]'}"
-					>{tab.label}
-					<span class="tabular-nums opacity-70">{counts[tab.key]}</span></button
-				>
-			{/each}
+	<div class="flex flex-wrap gap-1.5" role="group" aria-label="Filter by status">
+		{#each statusFilters as tab (tab.key)}
+			<button
+				type="button"
+				onclick={() => setStatus(tab.key)}
+				aria-pressed={status === tab.key}
+				title={tab.title}
+				class="rounded-full border px-3 py-1.5 text-sm transition-colors {status === tab.key
+					? 'border-[var(--db-solid)] bg-[var(--db-solid)] text-[var(--db-solid-ink)]'
+					: 'border-[var(--db-line)] bg-[var(--db-surface)] text-[var(--db-ink)] hover:bg-[var(--db-tint)]'}"
+			>
+				{tab.label} <span class="tabular-nums opacity-75">({counts[tab.key]})</span>
+			</button>
+		{/each}
+	</div>
+
+	<form class="grid gap-3 sm:grid-cols-3" onsubmit={(e) => e.preventDefault()} aria-label="Filter sessions">
+		<div>
+			<label for="f-text" class="block text-sm font-medium text-[var(--db-ink)]">Search</label>
+			<input
+				id="f-text"
+				type="search"
+				bind:value={search}
+				oninput={() => (pageSize = PAGE)}
+				placeholder="Search name, id or map"
+				class="db-input mt-1"
+			/>
 		</div>
-		<input
-			type="search"
-			bind:value={search}
-			placeholder="Search name, id or map"
-			aria-label="Search sessions"
-			class="flex-1 min-w-[12rem] max-w-sm rounded-lg border border-[var(--db-control)] bg-[var(--db-surface)] px-3 py-2 text-sm"
-		/>
-		<label class="flex items-center gap-2 text-sm text-[var(--db-muted)]">
-			Sort
+		<div>
+			<label for="f-map" class="block text-sm font-medium text-[var(--db-ink)]">Map</label>
 			<select
+				id="f-map"
+				bind:value={mapName}
+				onchange={() => (pageSize = PAGE)}
+				class="db-input mt-1"
+			>
+				<option value="">All maps</option>
+				{#each mapOptions as m (m)}
+					<option value={m}>{mapLabel(m)}</option>
+				{/each}
+			</select>
+		</div>
+		<div>
+			<label for="f-sort" class="block text-sm font-medium text-[var(--db-ink)]">Sort</label>
+			<select
+				id="f-sort"
 				bind:value={sortBy}
-				class="rounded-lg border border-[var(--db-control)] bg-[var(--db-surface)] px-3 py-2 text-sm"
+				onchange={() => (pageSize = PAGE)}
+				class="db-input mt-1"
 			>
 				<option value="recent">Last activity</option>
 				<option value="moves">Most moves</option>
 				<option value="parks">Most parks</option>
 			</select>
-		</label>
-		<p class="ml-auto text-sm text-[var(--db-muted)]">
-			{filtered.length} of {sessions.length} · refreshes every 10 s
-		</p>
-		<Button variant="quiet" onclick={() => sessionsResult.reexecute?.({ requestPolicy: 'network-only' })}>Refresh</Button>
-	</div>
+		</div>
+	</form>
 
-	{#if $sessionsResult.fetching && sessions.length === 0}
-		<div
-			class="flex items-center justify-center py-24 text-[var(--db-muted)] bg-[var(--db-surface)] rounded-[var(--db-radius)] border border-[var(--db-line)]"
-		>
-			<div class="text-center">
-				<span class="text-4xl mb-4 block">🚗</span>
-				<p class="text-lg">Loading sessions…</p>
-			</div>
-		</div>
-	{:else if sessions.length === 0}
-		<div
-			class="flex flex-col items-center justify-center py-24 text-[var(--db-muted)] bg-[var(--db-surface)] rounded-[var(--db-radius)] border border-[var(--db-line)]"
-		>
-			<span class="text-5xl mb-4">🚗</span>
-			<p class="text-lg">No sessions yet — start one and watch it here live.</p>
-			<Button href="/tesla" class="mt-6">New session</Button>
-		</div>
-	{:else if filtered.length === 0}
-		<div
-			class="flex flex-col items-center justify-center py-16 text-[var(--db-muted)] bg-[var(--db-surface)] rounded-[var(--db-radius)] border border-[var(--db-line)]"
-		>
-			<p class="text-lg">No sessions match</p>
-			<Button
-				variant="secondary"
-				class="mt-4"
-				onclick={() => {
-					statusFilter = 'all';
-					search = '';
-				}}>Clear filters</Button
+	{#if $sessionsResult.error}
+		<p role="alert" class="rounded-lg border border-[var(--db-danger)] px-3 py-2 text-sm text-[var(--db-danger)]">
+			<strong>Could not load sessions.</strong> {$sessionsResult.error.message}
+		</p>
+	{/if}
+
+	<p class="text-sm text-[var(--db-muted)]" role="status" aria-live="polite">
+		{#if $sessionsResult.fetching && sessions.length === 0}
+			Loading sessions…
+		{:else}
+			Showing {visible.length} of {filtered.length}{filtered.length !== sessions.length
+				? ` matching (${sessions.length} loaded)`
+				: ''}.
+		{/if}
+	</p>
+
+	{#if !$sessionsResult.fetching && sessions.length === 0}
+		<p class="rounded-[var(--db-radius)] border border-[var(--db-line)] bg-[var(--db-surface)] px-4 py-6 text-sm text-[var(--db-muted)]">
+			No sessions yet — start one and watch it here live.
+			<a href="/tesla" class="ml-2 inline-block rounded-full bg-[var(--db-solid)] px-4 py-1.5 font-semibold text-[var(--db-solid-ink)] hover:opacity-80">Start a session</a>
+		</p>
+	{:else if !$sessionsResult.fetching && filtered.length === 0}
+		<p class="rounded-[var(--db-radius)] border border-[var(--db-line)] bg-[var(--db-surface)] px-4 py-6 text-sm text-[var(--db-muted)]">
+			No sessions match these filters.
+			<button
+				type="button"
+				class="ml-2 rounded-full bg-[var(--db-solid)] px-4 py-1.5 font-semibold text-[var(--db-solid-ink)] hover:opacity-80"
+				onclick={clearFilters}>Clear filters</button
 			>
-		</div>
-	{:else}
-		<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-			{#each filtered as s (s.id)}
-				<div
-					class="relative bg-[var(--db-surface)] rounded-[var(--db-radius)] shadow-sm border border-[var(--db-line)] p-5 hover:shadow-md focus-within:shadow-md transition-shadow"
-				>
-					<div class="flex items-center justify-between mb-3">
-						<div class="flex items-center gap-2 min-w-0">
-							{#if editingId === s.id}
-								<form onsubmit={(e) => commitEdit(s.id, e)} class="relative z-10 flex items-center gap-1">
-									<input
-										type="text"
-										bind:value={editValue}
-										onclick={(e) => e.stopPropagation()}
-										onkeydown={(e) => e.key === 'Escape' && cancelEdit()}
-										class="font-mono text-sm border-b border-[var(--db-control)] focus:border-[var(--db-ink)] outline-none px-1 w-32"
-										use:focusNameField
-									/>
-									<button type="submit" aria-label="Save name" class="text-xs text-[var(--db-success)] hover:opacity-70"
-										>✓</button
-									>
-									<button
-										type="button"
-										aria-label="Cancel rename"
-										onclick={cancelEdit}
-										class="text-xs text-[var(--db-muted)] hover:text-[var(--db-ink)]">✕</button
-									>
-								</form>
-							{:else}
-								<span class="text-sm text-[var(--db-ink)] truncate" title={`Session ${s.id}`}
-									>{s.displayName ?? 'Unnamed session'}
-									<span class="font-mono text-xs text-[var(--db-muted)]">{s.id}</span></span
-								>
-								{#if ownsSession(s.id)}
-									<button
-										onclick={(e) => startEdit(s, e)}
-										class="relative z-10 text-[var(--db-muted)] hover:text-[var(--db-ink)] transition-colors flex-shrink-0"
-										title="Rename"
-										aria-label="Rename session">✎</button
-									>
+		</p>
+	{:else if visible.length > 0}
+		<div class="db-panel min-w-0 max-w-full overflow-x-auto">
+			<table class="w-full text-left text-sm">
+				<caption class="sr-only">Sessions</caption>
+				<thead class="bg-[var(--db-tint)] text-xs uppercase tracking-wide text-[var(--db-ink)]">
+					<tr>
+						<th scope="col" class="px-2 py-2 sm:px-4">Session</th>
+						<th scope="col" class="hidden px-4 py-2 sm:table-cell">Map</th>
+						<th scope="col" class="px-2 py-2 sm:px-4">Status</th>
+						<th scope="col" class="hidden px-4 py-2 sm:table-cell">Battery</th>
+						<th scope="col" class="hidden px-4 py-2 sm:table-cell">Progress</th>
+						<th scope="col" class="hidden px-4 py-2 sm:table-cell">Last activity</th>
+						<th scope="col" class="px-2 py-2 sm:px-4"><span class="sr-only">Links</span></th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-[var(--db-line)]">
+					{#each visible as s (s.id)}
+						{@const st = sessionStatus(s)}
+						<tr>
+							<td class="break-words px-2 py-2 font-medium sm:px-4">
+								{#if editingId === s.id}
+									<form onsubmit={(e) => commitEdit(s.id, e)} class="flex items-center gap-1">
+										<input
+											type="text"
+											bind:value={editValue}
+											onkeydown={(e) => e.key === 'Escape' && cancelEdit()}
+											aria-label="Session name"
+											class="w-32 border-b border-[var(--db-control)] bg-transparent px-1 text-sm outline-none focus:border-[var(--db-ink)]"
+											use:focusNameField
+										/>
+										<button type="submit" aria-label="Save name" class="text-xs text-[var(--db-success)] hover:opacity-70">✓</button>
+										<button type="button" aria-label="Cancel rename" onclick={cancelEdit} class="text-xs text-[var(--db-muted)] hover:text-[var(--db-ink)]">✕</button>
+									</form>
+								{:else}
+									<span class="inline-flex flex-wrap items-baseline gap-x-1.5">
+										<span class="truncate" title={`Session ${s.id}`}>{s.displayName ?? 'Unnamed session'}</span>
+										<span class="font-mono text-xs text-[var(--db-muted)]">{s.id}</span>
+										{#if ownsSession(s.id)}
+											<button
+												onclick={(e) => startEdit(s, e)}
+												class="text-[var(--db-muted)] transition-colors hover:text-[var(--db-ink)]"
+												title="Rename"
+												aria-label="Rename session">✎</button
+											>
+										{/if}
+									</span>
 								{/if}
-							{/if}
-						</div>
-						<div class="flex items-center gap-2 flex-shrink-0">
-							{#if s.fogEnabled}
-								<span
-									class="text-xs text-[var(--db-accent)] bg-[var(--db-accent-wash)] rounded-full px-2 py-0.5"
-									title={`Fog radius ${s.fogRadius}`}>🌫 Fog r{s.fogRadius}</span
-								>
-							{/if}
-							<span
-								class="text-xs text-[var(--db-muted)] bg-[var(--db-tint)] rounded-full px-2 py-0.5"
-								title={s.mapName}>{mapLabel(s.mapName)}</span
-							>
-						</div>
-					</div>
-					<div class="mb-3">
-						<div class="flex justify-between text-xs text-[var(--db-muted)] mb-1">
-							<span>Battery</span><span>{s.battery} / {s.maxBattery}</span>
-						</div>
-						<div class="h-1.5 bg-[var(--db-tint)] rounded-full overflow-hidden">
-							<div
-								class="h-full rounded-full transition-all {s.battery / s.maxBattery > 0.5
-									? 'bg-[var(--db-success)]'
-									: s.battery / s.maxBattery > 0.25
-										? 'bg-[var(--db-accent)]'
-										: 'bg-[var(--db-danger)]'}"
-								style="width: {Math.max(0, (s.battery / s.maxBattery) * 100)}%"
-							></div>
-						</div>
-					</div>
-					<div class="flex flex-wrap gap-3 text-xs text-[var(--db-muted)]">
-						<span>{s.score} parks</span>
-						<span>📍 {s.totalMoves} moves</span>
-						<span>↺ {s.resetCount} resets</span>
-						<span title={absoluteTime(s.lastActionAt)}>🕒 {relativeTime(s.lastActionAt, now)}</span>
-						<span
-							class="ml-auto font-medium {s.victory
-								? 'text-[var(--db-success)]'
-								: s.gameOver
-									? 'text-[var(--db-danger)]'
-									: 'text-[var(--db-muted)]'}"
-						>
-							{s.victory ? '🏆 Won' : s.gameOver ? lostLabel(s) : s.totalMoves === 0 ? 'Ready' : '🟢 Playing'}
-						</span>
-					</div>
-					<div class="mt-4 text-right text-xs font-medium text-[var(--db-ink)]">
-						<a
-							href="/tesla/watch/{s.id}"
-							class="hover:underline after:absolute after:inset-0 after:rounded-[var(--db-radius)]"
-							>{sessionStatus(s) === 'playing' ? 'Play' : 'Watch'} →<span class="sr-only">
-								{s.displayName ?? s.id}</span
-							></a
-						>
-					</div>
-				</div>
-			{/each}
+								<span class="mt-0.5 block text-xs text-[var(--db-muted)] sm:hidden">
+									{mapLabel(s.mapName)} · {s.battery} / {s.maxBattery} battery · {s.score} parks · {s.totalMoves} moves
+								</span>
+							</td>
+							<td class="hidden px-4 py-2 sm:table-cell">
+								<span class="inline-flex flex-wrap items-center gap-1.5">
+									<span>{mapLabel(s.mapName)}</span>
+									{#if s.fogEnabled}
+										<span class="rounded-full bg-[var(--db-accent-wash)] px-2 py-0.5 text-xs text-[var(--db-accent)]" title={`Fog radius ${s.fogRadius}`}>🌫 Fog r{s.fogRadius}</span>
+									{/if}
+								</span>
+							</td>
+							<td class="px-2 py-2 sm:px-4">
+								<span class="text-xs font-medium {statusClass[st] ?? 'text-[var(--db-muted)]'}">{stateText(s)}</span>
+							</td>
+							<td class="hidden px-4 py-2 tabular-nums text-[var(--db-muted)] sm:table-cell">{s.battery} / {s.maxBattery}</td>
+							<td class="hidden px-4 py-2 tabular-nums text-[var(--db-muted)] sm:table-cell">{s.score} parks · {s.totalMoves} moves · ↺ {s.resetCount}</td>
+							<td class="hidden px-4 py-2 text-[var(--db-muted)] sm:table-cell" title={absoluteTime(s.lastActionAt)}>{relativeTime(s.lastActionAt, now)}</td>
+							<td class="px-2 py-2 text-right sm:whitespace-nowrap sm:px-4">
+								{#if !s.gameOver && ownsSession(s.id)}
+									<a class="font-semibold text-[var(--db-ink)] underline" href="/tesla/watch/{s.id}">Play</a>
+									<span aria-hidden="true" class="text-[var(--db-muted)]"> · </span>
+								{/if}
+								<a class="text-[var(--db-ink)] underline" href="/tesla/watch/{s.id}">Watch</a>
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
 		</div>
+		{#if visible.length < filtered.length}
+			<div class="flex justify-center">
+				<button
+					type="button"
+					class="rounded-full border border-[var(--db-line)] bg-[var(--db-surface)] px-5 py-2 text-sm font-medium text-[var(--db-ink)] hover:bg-[var(--db-tint)]"
+					onclick={() => (pageSize += PAGE)}>Load more ({filtered.length - visible.length} more)</button
+				>
+			</div>
+		{/if}
 	{/if}
 </div>

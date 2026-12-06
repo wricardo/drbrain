@@ -12,12 +12,17 @@ const view = (level = 0): LevelView => ({
 	portals: [
 		{ glyph: '2', a: { level, x: 0, y: 2 }, b: { level, x: 3, y: 2 } },
 		{ glyph: '2', a: { level, x: 3, y: 2 }, b: { level, x: 0, y: 2 } }
-	]
+	],
+	keys: [],
+	doors: []
 });
 
 const game = (level: number, x: number, y: number, moves = 0): GameState => ({
-	pos: { level, x, y }, moves, status: 'PLAYING', lossReason: null, path: [{ level: 0, x: 0, y: 0 }, { level, x, y }]
+	pos: { level, x, y }, moves, status: 'PLAYING', lossReason: null, path: [{ level: 0, x: 0, y: 0 }, { level, x, y }], keysHeld: []
 });
+
+/** One corridor: S, key a, door A, stone, stone. */
+const lockView = (): LevelView => ({ level: 0, levelCount: 1, rows: ['SaAoo'], portals: [], keys: [], doors: [] });
 
 describe('Board', () => {
 	it('draws the visible level: tiles and one pipe for a portal pair', () => {
@@ -60,8 +65,21 @@ describe('Board', () => {
 		expect(onmove.mock.calls.map((c) => c[0])).toEqual(['RIGHT', 'UP']);
 	});
 
+	it('draws a key and a shut door, then dims the key and opens the door once it is held', () => {
+		render(Board, { view: lockView(), game: game(0, 0, 0) });
+		expect(screen.getByTestId('key').getAttribute('data-letter')).toBe('a');
+		expect(screen.getByTestId('key').getAttribute('data-spent')).toBe('false');
+		expect(screen.getByTestId('door').getAttribute('data-letter')).toBe('A');
+		expect(screen.getByTestId('door').getAttribute('data-open')).toBe('false');
+		render(Board, { view: lockView(), game: { ...game(0, 0, 0), keysHeld: ['a'] } });
+		const keys = screen.getAllByTestId('key');
+		const doors = screen.getAllByTestId('door');
+		expect(keys[keys.length - 1].getAttribute('data-spent')).toBe('true');
+		expect(doors[doors.length - 1].getAttribute('data-open')).toBe('true');
+	});
+
 	it('flashes the bump outline only when the latest move was blocked', () => {
-		const ev = { move: 2, direction: 'LEFT', from: { level: 0, x: 0, y: 0 }, stepped: { level: 0, x: 0, y: 0 }, to: { level: 0, x: 0, y: 0 }, blocked: true, via: 'NONE', status: 'PLAYING', lossReason: null } as const;
+		const ev = { move: 2, direction: 'LEFT', from: { level: 0, x: 0, y: 0 }, stepped: { level: 0, x: 0, y: 0 }, to: { level: 0, x: 0, y: 0 }, blocked: true, via: 'NONE', collectedKey: null, status: 'PLAYING', lossReason: null } as const;
 		const { unmount } = render(Board, { view: view(), game: game(0, 0, 0, 2), lastEvent: ev });
 		expect(screen.getByTestId('bump')).toBeTruthy();
 		unmount();

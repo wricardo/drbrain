@@ -81,6 +81,7 @@ type ComplexityRoot struct {
 	}
 
 	GameState struct {
+		KeysHeld   func(childComplexity int) int
 		LossReason func(childComplexity int) int
 		Moves      func(childComplexity int) int
 		Path       func(childComplexity int) int
@@ -89,18 +90,27 @@ type ComplexityRoot struct {
 	}
 
 	LevelView struct {
+		Doors      func(childComplexity int) int
+		Keys       func(childComplexity int) int
 		Level      func(childComplexity int) int
 		LevelCount func(childComplexity int) int
 		Portals    func(childComplexity int) int
 		Rows       func(childComplexity int) int
 	}
 
+	Lock struct {
+		Letter func(childComplexity int) int
+		Pos    func(childComplexity int) int
+	}
+
 	Map struct {
 		Description     func(childComplexity int) int
 		Difficulty      func(childComplexity int) int
+		Doors           func(childComplexity int) int
 		ForcedDescents  func(childComplexity int) int
 		Height          func(childComplexity int) int
 		ID              func(childComplexity int) int
+		Keys            func(childComplexity int) int
 		LevelCount      func(childComplexity int) int
 		MaxMoves        func(childComplexity int) int
 		MinLevelChanges func(childComplexity int) int
@@ -126,15 +136,16 @@ type ComplexityRoot struct {
 	}
 
 	MoveEvent struct {
-		Blocked    func(childComplexity int) int
-		Direction  func(childComplexity int) int
-		From       func(childComplexity int) int
-		LossReason func(childComplexity int) int
-		Move       func(childComplexity int) int
-		Status     func(childComplexity int) int
-		Stepped    func(childComplexity int) int
-		To         func(childComplexity int) int
-		Via        func(childComplexity int) int
+		Blocked      func(childComplexity int) int
+		CollectedKey func(childComplexity int) int
+		Direction    func(childComplexity int) int
+		From         func(childComplexity int) int
+		LossReason   func(childComplexity int) int
+		Move         func(childComplexity int) int
+		Status       func(childComplexity int) int
+		Stepped      func(childComplexity int) int
+		To           func(childComplexity int) int
+		Via          func(childComplexity int) int
 	}
 
 	Mutation struct {
@@ -145,6 +156,7 @@ type ComplexityRoot struct {
 		DeleteMap     func(childComplexity int, id string) int
 		DeleteSession func(childComplexity int, id string, ownerToken *string) int
 		Move          func(childComplexity int, sessionID string, direction model.Direction, ownerToken *string) int
+		Navigate      func(childComplexity int, sessionID string, x int, y int, ownerToken *string) int
 		PublishMap    func(childComplexity int, id string) int
 		RenameSession func(childComplexity int, id string, displayName string, ownerToken *string) int
 		Reset         func(childComplexity int, sessionID string, ownerToken *string) int
@@ -209,6 +221,7 @@ type MutationResolver interface {
 	RenameSession(ctx context.Context, id string, displayName string, ownerToken *string) (*model.Session, error)
 	Move(ctx context.Context, sessionID string, direction model.Direction, ownerToken *string) (*model.Session, error)
 	BulkMove(ctx context.Context, sessionID string, directions []model.Direction, stopOnBlocked *bool, ownerToken *string) (*model.Session, error)
+	Navigate(ctx context.Context, sessionID string, x int, y int, ownerToken *string) (*model.Session, error)
 	Reset(ctx context.Context, sessionID string, ownerToken *string) (*model.Session, error)
 	CreateMap(ctx context.Context, mapArg model.MapInput) (*model.AdminMap, error)
 	UpdateMap(ctx context.Context, mapArg model.MapInput) (*model.AdminMap, error)
@@ -405,6 +418,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.CreateSessionResult.Session(childComplexity), true
 
+	case "GameState.keysHeld":
+		if e.complexity.GameState.KeysHeld == nil {
+			break
+		}
+
+		return e.complexity.GameState.KeysHeld(childComplexity), true
+
 	case "GameState.lossReason":
 		if e.complexity.GameState.LossReason == nil {
 			break
@@ -440,6 +460,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.GameState.Status(childComplexity), true
 
+	case "LevelView.doors":
+		if e.complexity.LevelView.Doors == nil {
+			break
+		}
+
+		return e.complexity.LevelView.Doors(childComplexity), true
+
+	case "LevelView.keys":
+		if e.complexity.LevelView.Keys == nil {
+			break
+		}
+
+		return e.complexity.LevelView.Keys(childComplexity), true
+
 	case "LevelView.level":
 		if e.complexity.LevelView.Level == nil {
 			break
@@ -468,6 +502,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.LevelView.Rows(childComplexity), true
 
+	case "Lock.letter":
+		if e.complexity.Lock.Letter == nil {
+			break
+		}
+
+		return e.complexity.Lock.Letter(childComplexity), true
+
+	case "Lock.pos":
+		if e.complexity.Lock.Pos == nil {
+			break
+		}
+
+		return e.complexity.Lock.Pos(childComplexity), true
+
 	case "Map.description":
 		if e.complexity.Map.Description == nil {
 			break
@@ -481,6 +529,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Map.Difficulty(childComplexity), true
+
+	case "Map.doors":
+		if e.complexity.Map.Doors == nil {
+			break
+		}
+
+		return e.complexity.Map.Doors(childComplexity), true
 
 	case "Map.forcedDescents":
 		if e.complexity.Map.ForcedDescents == nil {
@@ -502,6 +557,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Map.ID(childComplexity), true
+
+	case "Map.keys":
+		if e.complexity.Map.Keys == nil {
+			break
+		}
+
+		return e.complexity.Map.Keys(childComplexity), true
 
 	case "Map.levelCount":
 		if e.complexity.Map.LevelCount == nil {
@@ -621,6 +683,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.MoveEvent.Blocked(childComplexity), true
+
+	case "MoveEvent.collectedKey":
+		if e.complexity.MoveEvent.CollectedKey == nil {
+			break
+		}
+
+		return e.complexity.MoveEvent.CollectedKey(childComplexity), true
 
 	case "MoveEvent.direction":
 		if e.complexity.MoveEvent.Direction == nil {
@@ -761,6 +830,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Mutation.Move(childComplexity, args["sessionID"].(string), args["direction"].(model.Direction), args["ownerToken"].(*string)), true
+
+	case "Mutation.navigate":
+		if e.complexity.Mutation.Navigate == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_navigate_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Mutation.Navigate(childComplexity, args["sessionID"].(string), args["x"].(int), args["y"].(int), args["ownerToken"].(*string)), true
 
 	case "Mutation.publishMap":
 		if e.complexity.Mutation.PublishMap == nil {
@@ -1313,6 +1394,21 @@ type Portal {
 	b: Position
 }
 """
+A key or a door on the viewed level. The letter is lower case for a key ('a'..'c') and
+upper case for a door ('A'..'C'); a door is opened by the key with the same letter, and
+doors stay open for the rest of the run.
+"""
+type Lock {
+	"""
+	Tile the key or door sits on.
+	"""
+	pos: Position!
+	"""
+	Lock letter: 'a'..'c' for a key, 'A'..'C' for a door.
+	"""
+	letter: String!
+}
+"""
 Public catalog entry. The start is always on level 0 and the finish on the top level
 (levelCount - 1). Layouts of other levels are hidden: players discover them by playing.
 """
@@ -1349,6 +1445,15 @@ type Map {
 	Glyph rows of level 0, the level every game starts on.
 	"""
 	preview: [String!]!
+	"""
+	Key letters on the map, sorted ('a'..'c'). Each key opens every matching door
+	anywhere in the tower. Letters only: where the keys lie stays hidden.
+	"""
+	keys: [String!]!
+	"""
+	Door letters on the map, sorted ('A'..'C').
+	"""
+	doors: [String!]!
 	"""
 	Move limit; running out loses the run.
 	"""
@@ -1454,8 +1559,8 @@ type AdminMap {
 }
 """
 What a player can see: one level only. Rows use the layout glyphs
-(. void, o stone, S start, F finish, U stairs up, D stairs down, 1-9 portal holes).
-Stairs lead to the same x,y on level+1 (U) or level-1 (D).
+(. void, o stone, S start, F finish, U stairs up, D stairs down, 1-9 portal holes,
+a-c keys, A-C doors). Stairs lead to the same x,y on level+1 (U) or level-1 (D).
 """
 type LevelView {
 	"""
@@ -1474,6 +1579,14 @@ type LevelView {
 	Portals with an end on this level.
 	"""
 	portals: [Portal!]!
+	"""
+	Keys lying on this level.
+	"""
+	keys: [Lock!]!
+	"""
+	Doors on this level, open or shut; GameState.keysHeld says which are open.
+	"""
+	doors: [Lock!]!
 }
 """
 The current run's observable state.
@@ -1499,6 +1612,11 @@ type GameState {
 	Every tile entered, in order, starting with the start tile. Stairs and portal moves add the tile stepped on and the landing tile.
 	"""
 	path: [Position!]!
+	"""
+	Key letters the run holds, sorted. A key opens every matching door anywhere in
+	the tower for the rest of the run.
+	"""
+	keysHeld: [String!]!
 }
 """
 One attempted move and its result, including blocked attempts.
@@ -1532,6 +1650,10 @@ type MoveEvent {
 	How the move changed the position.
 	"""
 	via: Via!
+	"""
+	Letter of the key picked up by this move; null when there was none.
+	"""
+	collectedKey: String
 	"""
 	Status after the attempt.
 	"""
@@ -1759,6 +1881,15 @@ type Mutation {
 	Pass stopOnBlocked: false to skip blocked moves and carry on. Creator-only, as deleteSession.
 	"""
 	bulkMove(sessionID: ID!, directions: [Direction!]!, stopOnBlocked: Boolean = true, ownerToken: String): Session!
+	"""
+	Walk to the tile at (x, y) on the level the player is standing on, taking the shortest route.
+	Portals and stairs are walls: the route never changes level or teleports, so a tile reachable
+	only through one is NO_PATH. The target must be plain floor — void, a portal hole, a stair or
+	a door is INVALID_ARGUMENT, as is a target outside the level. A route longer than the remaining move
+	budget is refused with LIMIT_REACHED instead of walked into a loss. Already on the target is a
+	no-op. Creator-only, as deleteSession.
+	"""
+	navigate(sessionID: ID!, x: Int!, y: Int!, ownerToken: String): Session!
 	"""
 	Back to the start of the same map; keeps attempts and bestMoves. Creator-only, as
 	deleteSession.
@@ -2229,6 +2360,103 @@ func (ec *executionContext) field_Mutation_move_argsDirection(
 }
 
 func (ec *executionContext) field_Mutation_move_argsOwnerToken(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*string, error) {
+	if _, ok := rawArgs["ownerToken"]; !ok {
+		var zeroVal *string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("ownerToken"))
+	if tmp, ok := rawArgs["ownerToken"]; ok {
+		return ec.unmarshalOString2ᚖstring(ctx, tmp)
+	}
+
+	var zeroVal *string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_navigate_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := ec.field_Mutation_navigate_argsSessionID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["sessionID"] = arg0
+	arg1, err := ec.field_Mutation_navigate_argsX(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["x"] = arg1
+	arg2, err := ec.field_Mutation_navigate_argsY(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["y"] = arg2
+	arg3, err := ec.field_Mutation_navigate_argsOwnerToken(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["ownerToken"] = arg3
+	return args, nil
+}
+func (ec *executionContext) field_Mutation_navigate_argsSessionID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["sessionID"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("sessionID"))
+	if tmp, ok := rawArgs["sessionID"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_navigate_argsX(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (int, error) {
+	if _, ok := rawArgs["x"]; !ok {
+		var zeroVal int
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("x"))
+	if tmp, ok := rawArgs["x"]; ok {
+		return ec.unmarshalNInt2int(ctx, tmp)
+	}
+
+	var zeroVal int
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_navigate_argsY(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (int, error) {
+	if _, ok := rawArgs["y"]; !ok {
+		var zeroVal int
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("y"))
+	if tmp, ok := rawArgs["y"]; ok {
+		return ec.unmarshalNInt2int(ctx, tmp)
+	}
+
+	var zeroVal int
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Mutation_navigate_argsOwnerToken(
 	ctx context.Context,
 	rawArgs map[string]any,
 ) (*string, error) {
@@ -4086,6 +4314,50 @@ func (ec *executionContext) fieldContext_GameState_path(_ context.Context, field
 	return fc, nil
 }
 
+func (ec *executionContext) _GameState_keysHeld(ctx context.Context, field graphql.CollectedField, obj *model.GameState) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_GameState_keysHeld(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.KeysHeld, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]string)
+	fc.Result = res
+	return ec.marshalNString2ᚕstringᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_GameState_keysHeld(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "GameState",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _LevelView_level(ctx context.Context, field graphql.CollectedField, obj *model.LevelView) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_LevelView_level(ctx, field)
 	if err != nil {
@@ -4265,6 +4537,202 @@ func (ec *executionContext) fieldContext_LevelView_portals(_ context.Context, fi
 				return ec.fieldContext_Portal_b(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Portal", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LevelView_keys(ctx context.Context, field graphql.CollectedField, obj *model.LevelView) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_LevelView_keys(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Keys, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]*model.Lock)
+	fc.Result = res
+	return ec.marshalNLock2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋmazesᚋgraphᚋmodelᚐLockᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_LevelView_keys(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LevelView",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "pos":
+				return ec.fieldContext_Lock_pos(ctx, field)
+			case "letter":
+				return ec.fieldContext_Lock_letter(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Lock", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _LevelView_doors(ctx context.Context, field graphql.CollectedField, obj *model.LevelView) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_LevelView_doors(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Doors, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]*model.Lock)
+	fc.Result = res
+	return ec.marshalNLock2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋmazesᚋgraphᚋmodelᚐLockᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_LevelView_doors(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "LevelView",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "pos":
+				return ec.fieldContext_Lock_pos(ctx, field)
+			case "letter":
+				return ec.fieldContext_Lock_letter(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Lock", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Lock_pos(ctx context.Context, field graphql.CollectedField, obj *model.Lock) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Lock_pos(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Pos, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(*model.Position)
+	fc.Result = res
+	return ec.marshalNPosition2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋmazesᚋgraphᚋmodelᚐPosition(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Lock_pos(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Lock",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "level":
+				return ec.fieldContext_Position_level(ctx, field)
+			case "x":
+				return ec.fieldContext_Position_x(ctx, field)
+			case "y":
+				return ec.fieldContext_Position_y(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Position", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Lock_letter(ctx context.Context, field graphql.CollectedField, obj *model.Lock) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Lock_letter(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Letter, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Lock_letter(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Lock",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
 		},
 	}
 	return fc, nil
@@ -4610,6 +5078,94 @@ func (ec *executionContext) _Map_preview(ctx context.Context, field graphql.Coll
 }
 
 func (ec *executionContext) fieldContext_Map_preview(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Map",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Map_keys(ctx context.Context, field graphql.CollectedField, obj *model.Map) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Map_keys(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Keys, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]string)
+	fc.Result = res
+	return ec.marshalNString2ᚕstringᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Map_keys(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Map",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Map_doors(ctx context.Context, field graphql.CollectedField, obj *model.Map) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Map_doors(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Doors, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]string)
+	fc.Result = res
+	return ec.marshalNString2ᚕstringᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Map_doors(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Map",
 		Field:      field,
@@ -5512,6 +6068,47 @@ func (ec *executionContext) fieldContext_MoveEvent_via(_ context.Context, field 
 	return fc, nil
 }
 
+func (ec *executionContext) _MoveEvent_collectedKey(ctx context.Context, field graphql.CollectedField, obj *model.MoveEvent) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_MoveEvent_collectedKey(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.CollectedKey, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*string)
+	fc.Result = res
+	return ec.marshalOString2ᚖstring(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_MoveEvent_collectedKey(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MoveEvent",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _MoveEvent_status(ctx context.Context, field graphql.CollectedField, obj *model.MoveEvent) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_MoveEvent_status(ctx, field)
 	if err != nil {
@@ -5950,6 +6547,87 @@ func (ec *executionContext) fieldContext_Mutation_bulkMove(ctx context.Context, 
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_bulkMove_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_navigate(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Mutation_navigate(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Mutation().Navigate(rctx, fc.Args["sessionID"].(string), fc.Args["x"].(int), fc.Args["y"].(int), fc.Args["ownerToken"].(*string))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(*model.Session)
+	fc.Result = res
+	return ec.marshalNSession2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋmazesᚋgraphᚋmodelᚐSession(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Mutation_navigate(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_Session_id(ctx, field)
+			case "displayName":
+				return ec.fieldContext_Session_displayName(ctx, field)
+			case "mapId":
+				return ec.fieldContext_Session_mapId(ctx, field)
+			case "map":
+				return ec.fieldContext_Session_map(ctx, field)
+			case "view":
+				return ec.fieldContext_Session_view(ctx, field)
+			case "state":
+				return ec.fieldContext_Session_state(ctx, field)
+			case "seq":
+				return ec.fieldContext_Session_seq(ctx, field)
+			case "createdAt":
+				return ec.fieldContext_Session_createdAt(ctx, field)
+			case "lastActionAt":
+				return ec.fieldContext_Session_lastActionAt(ctx, field)
+			case "attempts":
+				return ec.fieldContext_Session_attempts(ctx, field)
+			case "bestMoves":
+				return ec.fieldContext_Session_bestMoves(ctx, field)
+			case "lastEvent":
+				return ec.fieldContext_Session_lastEvent(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Session", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_navigate_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -6827,6 +7505,10 @@ func (ec *executionContext) fieldContext_Query_maps(_ context.Context, field gra
 				return ec.fieldContext_Map_levelCount(ctx, field)
 			case "preview":
 				return ec.fieldContext_Map_preview(ctx, field)
+			case "keys":
+				return ec.fieldContext_Map_keys(ctx, field)
+			case "doors":
+				return ec.fieldContext_Map_doors(ctx, field)
 			case "maxMoves":
 				return ec.fieldContext_Map_maxMoves(ctx, field)
 			case "parMoves":
@@ -6898,6 +7580,10 @@ func (ec *executionContext) fieldContext_Query_map(ctx context.Context, field gr
 				return ec.fieldContext_Map_levelCount(ctx, field)
 			case "preview":
 				return ec.fieldContext_Map_preview(ctx, field)
+			case "keys":
+				return ec.fieldContext_Map_keys(ctx, field)
+			case "doors":
+				return ec.fieldContext_Map_doors(ctx, field)
 			case "maxMoves":
 				return ec.fieldContext_Map_maxMoves(ctx, field)
 			case "parMoves":
@@ -7548,6 +8234,10 @@ func (ec *executionContext) fieldContext_Session_map(_ context.Context, field gr
 				return ec.fieldContext_Map_levelCount(ctx, field)
 			case "preview":
 				return ec.fieldContext_Map_preview(ctx, field)
+			case "keys":
+				return ec.fieldContext_Map_keys(ctx, field)
+			case "doors":
+				return ec.fieldContext_Map_doors(ctx, field)
 			case "maxMoves":
 				return ec.fieldContext_Map_maxMoves(ctx, field)
 			case "parMoves":
@@ -7614,6 +8304,10 @@ func (ec *executionContext) fieldContext_Session_view(_ context.Context, field g
 				return ec.fieldContext_LevelView_rows(ctx, field)
 			case "portals":
 				return ec.fieldContext_LevelView_portals(ctx, field)
+			case "keys":
+				return ec.fieldContext_LevelView_keys(ctx, field)
+			case "doors":
+				return ec.fieldContext_LevelView_doors(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type LevelView", field.Name)
 		},
@@ -7670,6 +8364,8 @@ func (ec *executionContext) fieldContext_Session_state(_ context.Context, field 
 				return ec.fieldContext_GameState_lossReason(ctx, field)
 			case "path":
 				return ec.fieldContext_GameState_path(ctx, field)
+			case "keysHeld":
+				return ec.fieldContext_GameState_keysHeld(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type GameState", field.Name)
 		},
@@ -7944,6 +8640,8 @@ func (ec *executionContext) fieldContext_Session_lastEvent(_ context.Context, fi
 				return ec.fieldContext_MoveEvent_blocked(ctx, field)
 			case "via":
 				return ec.fieldContext_MoveEvent_via(ctx, field)
+			case "collectedKey":
+				return ec.fieldContext_MoveEvent_collectedKey(ctx, field)
 			case "status":
 				return ec.fieldContext_MoveEvent_status(ctx, field)
 			case "lossReason":
@@ -8119,6 +8817,8 @@ func (ec *executionContext) fieldContext_SessionUpdate_event(_ context.Context, 
 				return ec.fieldContext_MoveEvent_blocked(ctx, field)
 			case "via":
 				return ec.fieldContext_MoveEvent_via(ctx, field)
+			case "collectedKey":
+				return ec.fieldContext_MoveEvent_collectedKey(ctx, field)
 			case "status":
 				return ec.fieldContext_MoveEvent_status(ctx, field)
 			case "lossReason":
@@ -10521,6 +11221,11 @@ func (ec *executionContext) _GameState(ctx context.Context, sel ast.SelectionSet
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "keysHeld":
+			out.Values[i] = ec._GameState_keysHeld(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -10572,6 +11277,60 @@ func (ec *executionContext) _LevelView(ctx context.Context, sel ast.SelectionSet
 			}
 		case "portals":
 			out.Values[i] = ec._LevelView_portals(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "keys":
+			out.Values[i] = ec._LevelView_keys(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "doors":
+			out.Values[i] = ec._LevelView_doors(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var lockImplementors = []string{"Lock"}
+
+func (ec *executionContext) _Lock(ctx context.Context, sel ast.SelectionSet, obj *model.Lock) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, lockImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("Lock")
+		case "pos":
+			out.Values[i] = ec._Lock_pos(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "letter":
+			out.Values[i] = ec._Lock_letter(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -10646,6 +11405,16 @@ func (ec *executionContext) _Map(ctx context.Context, sel ast.SelectionSet, obj 
 			}
 		case "preview":
 			out.Values[i] = ec._Map_preview(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "keys":
+			out.Values[i] = ec._Map_keys(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "doors":
+			out.Values[i] = ec._Map_doors(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -10833,6 +11602,8 @@ func (ec *executionContext) _MoveEvent(ctx context.Context, sel ast.SelectionSet
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "collectedKey":
+			out.Values[i] = ec._MoveEvent_collectedKey(ctx, field, obj)
 		case "status":
 			out.Values[i] = ec._MoveEvent_status(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -10913,6 +11684,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "bulkMove":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_bulkMove(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "navigate":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_navigate(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -11923,6 +12701,60 @@ func (ec *executionContext) marshalNLevelView2ᚖgithubᚗcomᚋwricardoᚋdrbra
 		return graphql.Null
 	}
 	return ec._LevelView(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNLock2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋmazesᚋgraphᚋmodelᚐLockᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.Lock) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNLock2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋmazesᚋgraphᚋmodelᚐLock(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNLock2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋmazesᚋgraphᚋmodelᚐLock(ctx context.Context, sel ast.SelectionSet, v *model.Lock) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			ec.Errorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._Lock(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNMap2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋgamesᚋmazesᚋgraphᚋmodelᚐMapᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.Map) graphql.Marshaler {

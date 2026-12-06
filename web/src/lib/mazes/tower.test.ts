@@ -5,6 +5,9 @@ import {
 	describeEvent,
 	directionToward,
 	glyphAt,
+	isDoorGlyph,
+	isKeyGlyph,
+	lockTone,
 	neighbor,
 	nextAngle,
 	portalColor,
@@ -19,9 +22,25 @@ const p = (level: number, x: number, y: number): Position => ({ level, x, y });
 
 describe('tileKind', () => {
 	it('classifies every glyph; unknown glyphs are void', () => {
-		expect(['.', 'o', 'S', 'F', 'U', 'D', '1', '9', '0', 'x', ''].map(tileKind)).toEqual([
-			'void', 'stone', 'start', 'finish', 'up', 'down', 'portal', 'portal', 'void', 'void', 'void'
+		expect(['.', 'o', 'S', 'F', 'U', 'D', '1', '9', '0', 'x', '', 'a', 'c', 'A', 'C', 'd'].map(tileKind)).toEqual([
+			'void', 'stone', 'start', 'finish', 'up', 'down', 'portal', 'portal', 'void', 'void', 'void', 'key', 'key', 'door', 'door', 'void'
 		]);
+	});
+	it('separates keys from doors and knows only a-c/A-C', () => {
+		expect(['a', 'c', 'A', 'C', 'd', 'D', '1'].map((g) => [isKeyGlyph(g), isDoorGlyph(g)])).toEqual([
+			[true, false], [true, false], [false, true], [false, true], [false, false], [false, false], [false, false]
+		]);
+	});
+});
+
+describe('lockTone', () => {
+	it('gives a key and its door the same tone, and each letter its own', () => {
+		expect(lockTone('a')).toEqual(lockTone('A'));
+		expect(lockTone('b')).toEqual(lockTone('B'));
+		const fills = ['a', 'b', 'c'].map((l) => lockTone(l).fill);
+		expect(new Set(fills).size).toBe(3);
+		expect(lockTone('a').fill).toBe('var(--board-lock-a)');
+		expect(lockTone('z').fill).toBe('var(--board-wall-edge)');
 	});
 });
 
@@ -114,7 +133,7 @@ describe('towerRows', () => {
 
 describe('describeEvent', () => {
 	const base: MoveEvent = {
-		move: 3, direction: 'UP', from: p(0, 1, 1), stepped: p(0, 1, 0), to: p(0, 1, 0), blocked: false, via: 'WALK', status: 'PLAYING', lossReason: null
+		move: 3, direction: 'UP', from: p(0, 1, 1), stepped: p(0, 1, 0), to: p(0, 1, 0), blocked: false, via: 'WALK', collectedKey: null, status: 'PLAYING', lossReason: null
 	};
 	it('describes walks, level changes and free blocked attempts', () => {
 		expect(describeEvent(null)).toBe('');
@@ -123,6 +142,15 @@ describe('describeEvent', () => {
 		expect(describeEvent({ ...base, via: 'STAIRS_DOWN', from: p(1, 1, 1), to: p(0, 1, 0) })).toMatch(/took the stairs down to level 1 and arrived on the stairs up/);
 		expect(describeEvent({ ...base, via: 'PORTAL', to: p(0, 4, 4) })).toBe('Move 3: up, went through a portal.');
 		expect(describeEvent({ ...base, blocked: true, via: 'NONE' })).toMatch(/Blocked going up.*not counted/);
+	});
+	it('names the key a move collected and the door that blocked it', () => {
+		expect(describeEvent({ ...base, collectedKey: 'a' })).toBe('Move 3: up, moved, collected key a.');
+		// A blocked attempt leaves stepped/to equal to from; the door sits one step UP.
+		const rows = ['oAo', 'o.o', '...'];
+		const intoDoor = { ...base, blocked: true, via: 'NONE' as const };
+		expect(describeEvent(intoDoor, rows)).toBe('Blocked going up: door A is locked (not counted).');
+		// Without the rows a blocked step reads like any other wall.
+		expect(describeEvent(intoDoor)).toMatch(/nothing there/);
 	});
 });
 

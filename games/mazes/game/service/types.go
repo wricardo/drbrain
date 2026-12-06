@@ -88,6 +88,13 @@ type GameService interface {
 	// rest still run. LastEvent is the last attempt made. Errors:
 	// SESSION_TERMINAL (already finished), INVALID_ARGUMENT (too many moves).
 	BulkMove(id string, dirs []engine.Direction, stopOnBlocked bool) (*Session, error)
+	// Navigate walks to (x, y) on the level the player is standing on, playing
+	// the shortest same-level route (portals and stairs are walls). A no-op when
+	// already there; one lock/broadcast/persist for the whole route. Errors:
+	// SESSION_TERMINAL (already finished), INVALID_ARGUMENT (out of bounds or a
+	// target that is void/portal/stairs), NO_PATH (no route without a level
+	// change), LIMIT_REACHED (the route would exceed the remaining moves).
+	Navigate(id string, x, y int) (*Session, error)
 	// Reset puts the game back to the start, keeping Attempts and BestMoves.
 	Reset(id string) (*Session, error)
 

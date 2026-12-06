@@ -10,6 +10,7 @@
 	import Board from '$lib/mazes/components/Board.svelte';
 	import ConnectionBadge from '@drbrain/ui/components/ConnectionBadge.svelte';
 	import Dpad from '$lib/mazes/components/Dpad.svelte';
+	import Keyring from '$lib/mazes/components/Keyring.svelte';
 	import ResultModal from '$lib/mazes/components/ResultModal.svelte';
 	import ShortcutsDialog from '@drbrain/ui/components/ShortcutsDialog.svelte';
 	import Stats from '$lib/mazes/components/Stats.svelte';
@@ -114,7 +115,7 @@
 				? `You reached the finish in ${session.state.moves} moves.`
 				: `Game lost. ${lossReasonText(session.state.lossReason)}`
 	);
-	const lastMove = $derived(describeEvent(session?.lastEvent ?? null));
+	const lastMove = $derived(describeEvent(session?.lastEvent ?? null, shown?.view.rows ?? []));
 
 	// "Next map" in the result modal: the map after this one in the shared order, loaded on first need.
 	let maps = $state<GameMap[] | null>(null);
@@ -248,7 +249,10 @@
 						onmove={!owned || liveTerminal ? undefined : move}
 					/>
 					</div>
-					<Tower levelCount={session.map.levelCount} current={playerLevel} viewing={level} {known} {onpeek} />
+					<div class="flex shrink-0 flex-col items-start gap-2">
+						<Tower levelCount={session.map.levelCount} current={playerLevel} viewing={level} {known} {onpeek} />
+						<Keyring map={session.map} state={session.state} />
+					</div>
 				</div>
 				<p class="min-h-5 text-xs text-slate-600" data-testid="last-move">{lastMove}</p>
 				<p class="sr-only" role="status" aria-live="polite">{lastMove}</p>

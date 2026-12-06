@@ -4,8 +4,17 @@ export const MIN_SIDE = 3;
 export const MAX_SIDE = 20;
 export const MAX_LEVELS = 12;
 
+/** The editor palette, grouped by kind so locks do not hide among the terrain. */
+export const PAINT_GROUPS: readonly { label: string; glyphs: readonly string[] }[] = [
+	{ label: 'Terrain', glyphs: ['.', 'o', 'S', 'F'] },
+	{ label: 'Stairs', glyphs: ['U', 'D'] },
+	{ label: 'Portals', glyphs: ['1', '2', '3', '4', '5', '6', '7', '8', '9'] },
+	{ label: 'Keys', glyphs: ['a', 'b', 'c'] },
+	{ label: 'Doors', glyphs: ['A', 'B', 'C'] }
+];
+
 /** Every glyph the editor can paint, in palette order. */
-export const PAINT_GLYPHS = ['.', 'o', 'S', 'F', 'U', 'D', '1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
+export const PAINT_GLYPHS = PAINT_GROUPS.flatMap((g) => g.glyphs);
 
 export const GLYPH_LABELS: Record<string, string> = {
 	'.': 'void',
@@ -13,7 +22,13 @@ export const GLYPH_LABELS: Record<string, string> = {
 	S: 'start',
 	F: 'finish',
 	U: 'stairs up',
-	D: 'stairs down'
+	D: 'stairs down',
+	a: 'key a',
+	b: 'key b',
+	c: 'key c',
+	A: 'door A',
+	B: 'door B',
+	C: 'door C'
 };
 
 /** Accessible name of a glyph. */
@@ -67,6 +82,13 @@ export function localIssues(levels: Cells[]): string[] {
 	for (let g = 1; g <= 9; g++) {
 		const n = counts[String(g)] ?? 0;
 		if (n !== 0 && n !== 2) issues.push(`Portal ${g} must appear exactly twice (found ${n}).`);
+	}
+	// A key without its door (or the other way round) is a dead tile the server rejects.
+	for (const l of ['a', 'b', 'c']) {
+		const key = counts[l] ?? 0;
+		const door = counts[l.toUpperCase()] ?? 0;
+		if (door > 0 && key === 0) issues.push(`Door ${l.toUpperCase()} needs its key ${l} somewhere on the map.`);
+		if (key > 0 && door === 0) issues.push(`Key ${l} needs a door ${l.toUpperCase()} somewhere on the map.`);
 	}
 	levels.forEach((cells, level) =>
 		cells.forEach((row, y) =>

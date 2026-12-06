@@ -100,6 +100,18 @@ func (r *mutationResolver) BulkMove(ctx context.Context, sessionID string, direc
 	return r.sessionView(ctx, s), nil
 }
 
+// Navigate is the resolver for the navigate field.
+func (r *mutationResolver) Navigate(ctx context.Context, sessionID string, x int, y int, ownerToken *string) (*model.Session, error) {
+	if _, err := r.authorize(ctx, sessionID, ownerToken); err != nil {
+		return nil, toGQLError(err)
+	}
+	s, err := r.Service.Navigate(sessionID, x, y)
+	if err != nil {
+		return nil, toGQLError(err)
+	}
+	return r.sessionView(ctx, s), nil
+}
+
 // Reset is the resolver for the reset field.
 func (r *mutationResolver) Reset(ctx context.Context, sessionID string, ownerToken *string) (*model.Session, error) {
 	if _, err := r.authorize(ctx, sessionID, ownerToken); err != nil {

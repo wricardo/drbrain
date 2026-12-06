@@ -1,6 +1,7 @@
 package service_test
 
 import (
+	"errors"
 	"reflect"
 	"regexp"
 	"sort"
@@ -464,6 +465,126 @@ func TestBulkMoveStopOnBlocked(t *testing.T) {
 	}
 	if got.State.Pos != (engine.Position{X: 2, Y: 1}) || got.State.Moves != 2 {
 		t.Fatalf("pos %v moves %d, want (2,1) after 2 counted moves", got.State.Pos, got.State.Moves)
+	}
+}
+
+func TestNavigate(t *testing.T) {
+	// Level 0: S at (0,0), plain floor (1,0) and (3,0); portal holes 1 at (2,0)
+	// and (4,0); row 1 is void, so nothing behind a hole is navigable. F sits in
+	// an unreachable pocket on purpose.
+	navPortal := engine.MapConfig{ID: "navportal", Name: "Nav Portal", MaxMoves: 20, Levels: [][]string{
+		{"So1o1o", "......", ".F...."},
+	}}
+	e := newEnv(t, envOpts{}, navPortal, corridorCfg, limitCfg, towerCfg)
+	s := e.create(t, "navportal")
+	casts, saves := len(e.rec.forSession(s.ID)), e.pers.saveCount(s.ID)
+
+	// Already on the target: a no-op with no bump, broadcast or persist.
+	got, err := e.svc.Navigate(s.ID, 0, 0)
+	if err != nil || got.Seq != s.Seq || len(e.rec.forSession(s.ID)) != casts || e.pers.saveCount(s.ID) != saves {
+		t.Fatalf("no-op navigate: err %v seq %d", err, got.Seq)
+	}
+
+	// One step: one counted move, one bump/broadcast/persist for the whole route.
+	got, err = e.svc.Navigate(s.ID, 1, 0)
+	if err != nil || got.State.Pos != pos(0, 1, 0) || got.State.Moves != 1 {
+		t.Fatalf("navigate to (1,0): %v %+v", err, got.State)
+	}
+	if got.Seq != s.Seq+1 || len(e.rec.forSession(s.ID)) != casts+1 || e.pers.saveCount(s.ID) != saves+1 {
+		t.Fatalf("navigate seq %d broadcasts %d saves %d, want one each",
+			got.Seq, len(e.rec.forSession(s.ID))-casts, e.pers.saveCount(s.ID)-saves)
+	}
+
+	// A target behind a portal hole is NO_PATH; portal holes, void and
+	// out-of-bounds targets are INVALID_ARGUMENT. Nothing moves on failure.
+	_, err = e.svc.Navigate(s.ID, 3, 0)
+	wantCode(t, err, service.CodeNoPath)
+	for _, xy := range [][2]int{{2, 0}, {0, 2}, {99, 0}, {-1, 0}} {
+		_, err = e.svc.Navigate(s.ID, xy[0], xy[1])
+		wantCode(t, err, service.CodeInvalidArgument)
+	}
+	if got := e.get(t, s.ID); got.State.Pos != pos(0, 1, 0) || got.State.Moves != 1 {
+		t.Fatalf("failed navigations moved the player: %+v", got.State)
+	}
+	if e.pers.saveCount(s.ID) != saves+1 {
+		t.Fatalf("failed navigations persisted: %d saves", e.pers.saveCount(s.ID))
+	}
+
+	// Doors obey the keys the session holds: the key on the route opens the door,
+	// and the door tile itself is not a valid destination.
+	navDoor := engine.MapConfig{ID: "navdoor", Name: "Nav Door", MaxMoves: 20, Levels: [][]string{
+		{"SoaAoo", "......", "....F."},
+	}}
+	de := newEnv(t, envOpts{}, navDoor)
+	d := de.create(t, "navdoor")
+	_, err = de.svc.Navigate(d.ID, 3, 0)
+	wantCode(t, err, service.CodeInvalidArgument)
+	if got, err = de.svc.Navigate(d.ID, 5, 0); err != nil {
+		t.Fatalf("navigate through a key and door: %v", err)
+	} else if got.State.Pos != pos(0, 5, 0) || got.State.Moves != 5 {
+		t.Fatalf("navigate through a key and door: %+v", got.State)
+	} else if len(got.State.KeysHeld) != 1 || got.State.KeysHeld[0] != "a" {
+		t.Fatalf("keys held = %v, want [a]", got.State.KeysHeld)
+	}
+
+	// A target behind a door whose key is only on another floor names the locked
+	// door instead of the vague "no path" that a void wall would give.
+	navLocked := engine.MapConfig{ID: "navlocked", Name: "Nav Locked", MaxMoves: 20, Levels: [][]string{
+		{"SoooAo", "o.....", "U....."},
+		{"......", "ooaooo", "DooooF"},
+	}}
+	le := newEnv(t, envOpts{}, navLocked)
+	lk := le.create(t, "navlocked")
+	_, err = le.svc.Navigate(lk.ID, 5, 0)
+	var se *service.Error
+	if !errors.As(err, &se) || se.Code != service.CodeNoPath ||
+		!strings.Contains(se.Msg, `door "A"`) || !strings.Contains(se.Msg, `key "a"`) {
+		t.Fatalf("locked-door navigate: %v", err)
+	}
+
+	// Walking onto F wins mid-route; further navigation is SESSION_TERMINAL.
+	c := e.create(t, "corridor")
+	if got, err = e.svc.Navigate(c.ID, 4, 1); err != nil || got.State.Status != engine.StatusWon || got.State.Moves != 4 {
+		t.Fatalf("navigate to F: %v %+v", err, got.State)
+	}
+	if got.Attempts != 1 || got.BestMoves == nil || *got.BestMoves != 4 {
+		t.Fatalf("attempts/best = %d/%v", got.Attempts, got.BestMoves)
+	}
+	_, err = e.svc.Navigate(c.ID, 0, 1)
+	wantCode(t, err, service.CodeSessionTerminal)
+
+	// A route longer than the remaining budget is refused before moving.
+	l := e.create(t, "limit")
+	_, err = e.svc.Navigate(l.ID, 4, 1)
+	wantCode(t, err, service.CodeLimit)
+	if got := e.get(t, l.ID); got.State.Moves != 0 || got.State.Pos != l.Map.Start {
+		t.Fatalf("rejected navigate moved the player: %+v", got.State)
+	}
+
+	// Stairs are walls: they cannot be a destination. After taking them the new
+	// level is navigable only along the same level, and there F sits behind the
+	// portal, so navigating to it is NO_PATH while standing on the landing (a
+	// stair tile) is a no-op.
+	tw := e.create(t, "tower")
+	_, err = e.svc.Navigate(tw.ID, 2, 0)
+	wantCode(t, err, service.CodeInvalidArgument)
+	tw = e.move(t, tw.ID, right)
+	tw = e.move(t, tw.ID, right)
+	if tw.State.Pos != pos(1, 2, 0) {
+		t.Fatalf("stairs landing = %v", tw.State.Pos)
+	}
+	if got, err = e.svc.Navigate(tw.ID, 2, 0); err != nil {
+		t.Fatalf("no-op on the landing: %v", err)
+	} else if got.Seq != tw.Seq {
+		t.Fatalf("no-op on the landing bumped seq: %d -> %d", tw.Seq, got.Seq)
+	}
+	_, err = e.svc.Navigate(tw.ID, 3, 2)
+	wantCode(t, err, service.CodeNoPath)
+	// The real route still works by hand: portal then down onto F.
+	tw = e.move(t, tw.ID, right)
+	tw = e.move(t, tw.ID, down)
+	if tw.State.Status != engine.StatusWon || tw.State.Moves != 4 {
+		t.Fatalf("manual portal route: %+v", tw.State)
 	}
 }
 
