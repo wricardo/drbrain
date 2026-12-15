@@ -243,6 +243,16 @@ func (r *global_MutationResolver) ChangePassword(ctx context.Context, obj *graph
 	return obj.Mutation().ChangePassword(ctx, currentPassword, newPassword)
 }
 
+// CreateAccessKey is the resolver for the createAccessKey field.
+func (r *global_MutationResolver) CreateAccessKey(ctx context.Context, obj *graph4.Resolver, name string, expiresAt *time.Time) (*model4.CreateAccessKeyResult, error) {
+	return obj.Mutation().CreateAccessKey(ctx, name, expiresAt)
+}
+
+// RevokeAccessKey is the resolver for the revokeAccessKey field.
+func (r *global_MutationResolver) RevokeAccessKey(ctx context.Context, obj *graph4.Resolver, id string) (bool, error) {
+	return obj.Mutation().RevokeAccessKey(ctx, id)
+}
+
 // DeleteAccount is the resolver for the deleteAccount field.
 func (r *global_MutationResolver) DeleteAccount(ctx context.Context, obj *graph4.Resolver, confirmHandle string) (bool, error) {
 	return obj.Mutation().DeleteAccount(ctx, confirmHandle)
@@ -251,6 +261,11 @@ func (r *global_MutationResolver) DeleteAccount(ctx context.Context, obj *graph4
 // Me is the resolver for the me field.
 func (r *global_QueryResolver) Me(ctx context.Context, obj *graph4.Resolver) (*model4.User, error) {
 	return obj.Query().Me(ctx)
+}
+
+// AccessKeys is the resolver for the accessKeys field.
+func (r *global_QueryResolver) AccessKeys(ctx context.Context, obj *graph4.Resolver) ([]*model4.AccessKey, error) {
+	return obj.Query().AccessKeys(ctx)
 }
 
 // AuthProviders is the resolver for the authProviders field.

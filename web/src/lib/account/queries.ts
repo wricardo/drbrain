@@ -69,3 +69,26 @@ export const DELETE_ACCOUNT_MUTATION = `
     account { deleteAccount(confirmHandle: $confirmHandle) }
   }
 `;
+
+const ACCESS_KEY_FIELDS = `id prefix name createdAt expiresAt lastUsedAt`;
+
+export const ACCESS_KEYS_QUERY = `
+  query AccessKeys {
+    account { accessKeys { ${ACCESS_KEY_FIELDS} } }
+  }
+`;
+
+export const CREATE_ACCESS_KEY_MUTATION = `
+  mutation CreateAccessKey($name: String!, $expiresAt: Time) {
+    account { createAccessKey(name: $name, expiresAt: $expiresAt) {
+      accessKey { ${ACCESS_KEY_FIELDS} }
+      token
+    } }
+  }
+`;
+
+export const REVOKE_ACCESS_KEY_MUTATION = `
+  mutation RevokeAccessKey($id: ID!) {
+    account { revokeAccessKey(id: $id) }
+  }
+`;

@@ -72,6 +72,11 @@ func (a *Auth) IssueToken(accountID string) (string, time.Time, error) {
 func (a *Auth) ParseToken(raw string) (*account.Account, error) {
 	claims, err := a.verify(raw)
 	if err != nil {
+		if a.cfg.AccessKeys != nil {
+			if acct, ok := a.cfg.AccessKeys.AuthenticateAccessKey(raw); ok {
+				return &acct, nil
+			}
+		}
 		return nil, err
 	}
 	acct, ok := a.cfg.Accounts.Lookup(claims.Subject)

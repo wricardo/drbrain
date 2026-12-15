@@ -6,6 +6,7 @@ package graph
 
 import (
 	"context"
+	"time"
 
 	"github.com/wricardo/drbrain/platform/account"
 	"github.com/wricardo/drbrain/platform/account/graph/generated"
@@ -58,6 +59,31 @@ func (r *mutationResolver) ChangePassword(ctx context.Context, currentPassword s
 	return true, nil
 }
 
+// CreateAccessKey is the resolver for the createAccessKey field.
+func (r *mutationResolver) CreateAccessKey(ctx context.Context, name string, expiresAt *time.Time) (*model.CreateAccessKeyResult, error) {
+	v, err := requireViewer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	k, raw, err := r.Service.CreateAccessKey(v.Account.ID, name, expiresAt)
+	if err != nil {
+		return nil, toGQLError(err)
+	}
+	return &model.CreateAccessKeyResult{AccessKey: toAccessKey(k), Token: raw}, nil
+}
+
+// RevokeAccessKey is the resolver for the revokeAccessKey field.
+func (r *mutationResolver) RevokeAccessKey(ctx context.Context, id string) (bool, error) {
+	v, err := requireViewer(ctx)
+	if err != nil {
+		return false, err
+	}
+	if err := r.Service.RevokeAccessKey(v.Account.ID, id); err != nil {
+		return false, toGQLError(err)
+	}
+	return true, nil
+}
+
 // DeleteAccount is the resolver for the deleteAccount field.
 func (r *mutationResolver) DeleteAccount(ctx context.Context, confirmHandle string) (bool, error) {
 	v, err := requireViewer(ctx)
@@ -80,6 +106,23 @@ func (r *queryResolver) Me(ctx context.Context) (*model.User, error) {
 		return nil, nil
 	}
 	return r.toUser(v.Account), nil
+}
+
+// AccessKeys is the resolver for the accessKeys field.
+func (r *queryResolver) AccessKeys(ctx context.Context) ([]*model.AccessKey, error) {
+	v, err := requireViewer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := r.Service.ListAccessKeys(v.Account.ID)
+	if err != nil {
+		return nil, toGQLError(err)
+	}
+	out := make([]*model.AccessKey, len(keys))
+	for i, k := range keys {
+		out[i] = toAccessKey(k)
+	}
+	return out, nil
 }
 
 // AuthProviders is the resolver for the authProviders field.

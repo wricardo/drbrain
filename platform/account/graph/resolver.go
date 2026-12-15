@@ -58,6 +58,19 @@ func (r *Resolver) toUser(a *account.Account) *model.User {
 	return out
 }
 
+func toAccessKey(k account.AccessKey) *model.AccessKey {
+	out := &model.AccessKey{ID: k.ID, Prefix: k.Prefix, Name: k.Name, CreatedAt: k.CreatedAt}
+	if k.ExpiresAt != nil {
+		t := *k.ExpiresAt
+		out.ExpiresAt = &t
+	}
+	if k.LastUsedAt != nil {
+		t := *k.LastUsedAt
+		out.LastUsedAt = &t
+	}
+	return out
+}
+
 func (r *Resolver) toProfile(p *account.Profile) *model.Profile {
 	return &model.Profile{
 		Handle: p.Account.Handle, DisplayName: p.Account.DisplayName,

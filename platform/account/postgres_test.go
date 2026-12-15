@@ -255,6 +255,44 @@ VALUES ('00112233445566aa', 'm', '{}', '{}', '{}', 500, 1, now(), now(), 0, 0, $
 	}
 }
 
+func TestPostgresAccessKeys(t *testing.T) {
+	store := newPG(t)
+	if err := store.Create(acct(id1, "otter", "google", "u1")); err != nil {
+		t.Fatal(err)
+	}
+	s := New(Options{Store: store})
+	expires := time.Now().Add(time.Hour).UTC()
+	k, raw, err := s.CreateAccessKey(id1, "cli", &expires)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.ListAccessKeys(id1)
+	if err != nil || len(list) != 1 || list[0].ID != k.ID || list[0].ExpiresAt == nil || !list[0].ExpiresAt.Equal(expires) {
+		t.Fatalf("ListAccessKeys = %+v, %v", list, err)
+	}
+	stored, ok := store.GetAccessKey(HashToken(raw))
+	if !ok || stored.ID != k.ID || stored.LastUsedAt != nil {
+		t.Fatalf("GetAccessKey = %+v, %v", stored, ok)
+	}
+	got, ok := s.AuthenticateAccessKey(raw)
+	if !ok || got.ID != id1 {
+		t.Fatalf("AuthenticateAccessKey = %+v, %v", got, ok)
+	}
+	stored, ok = store.GetAccessKey(HashToken(raw))
+	if !ok || stored.LastUsedAt == nil {
+		t.Fatalf("LastUsedAt not recorded: %+v, %v", stored, ok)
+	}
+	if err := store.Delete(id1); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.AuthenticateAccessKey(raw); ok {
+		t.Error("key for deleted account authenticated")
+	}
+	if list, err := s.ListAccessKeys(id1); err != nil || len(list) != 0 {
+		t.Fatalf("ListAccessKeys after delete = %+v, %v", list, err)
+	}
+}
+
 func TestPostgresExportListings(t *testing.T) {
 	s := newPG(t)
 	a, b := acct(id1, "otter", "google", "u1"), acct(id2, "fox", "github", "u2")

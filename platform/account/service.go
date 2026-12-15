@@ -24,8 +24,17 @@ const (
 	DefaultMaxAccounts = 10000
 	// PrivatePlayerName is shown on boards for an account whose profile is private.
 	PrivatePlayerName = "Private player"
+	// MaxAccessKeyNameLen is the longest access-key display name.
+	MaxAccessKeyNameLen = 64
+	// DefaultMaxAccessKeys caps access keys per account.
+	DefaultMaxAccessKeys = 50
 
 	tokenBytes = 32
+
+	accessKeyPrefix     = "drb_ak_"
+	accessKeyBytes      = 32
+	accessKeyPrefixLen  = len(accessKeyPrefix) + 6 // "drb_ak_" + first 6 secret chars
+	accessKeyTouchEvery = 5 * time.Minute
 )
 
 // CodeUnauthenticated is the extensions.code for operations that need a signed-in player.
@@ -88,6 +97,30 @@ type Repository interface {
 	Count() int
 }
 
+// AccessKey is a long-lived credential scoped to one account. Only TokenHash
+// is stored; the raw token is shown once at creation.
+type AccessKey struct {
+	ID         string
+	AccountID  string
+	Name       string
+	Prefix     string
+	TokenHash  string
+	CreatedAt  time.Time
+	ExpiresAt  *time.Time
+	LastUsedAt *time.Time
+}
+
+// AccessKeyRepository persists account access keys. It is optional on a
+// store; a store that does not implement it leaves access keys disabled.
+type AccessKeyRepository interface {
+	CreateAccessKey(k AccessKey) error
+	GetAccessKey(tokenHash string) (AccessKey, bool)
+	ListAccessKeys(accountID string) ([]AccessKey, error)
+	TouchAccessKey(id string, at time.Time) error
+	DeleteAccessKey(accountID, id string) (bool, error)
+	CountAccessKeys(accountID string) int
+}
+
 // AccountUpdate is the set of changes a player may make; nil fields are kept.
 type AccountUpdate struct {
 	Handle        *string
@@ -109,6 +142,7 @@ type Options struct {
 	PasswordSignIn bool
 	HandleCooldown time.Duration
 	MaxAccounts    int
+	MaxAccessKeys  int
 	MaxDisplayName int
 	Now            func() time.Time
 	// OnDelete runs before the account row disappears so a game can detach
@@ -120,6 +154,7 @@ type Options struct {
 type Service struct {
 	opts  Options
 	store Repository
+	keys  AccessKeyRepository
 	mu    sync.RWMutex
 	onDel []func(string) error
 }
@@ -128,6 +163,9 @@ type Service struct {
 // mutating method reports FORBIDDEN and lookups return not-found.
 func New(opts Options) *Service {
 	s := &Service{opts: opts, store: opts.Store}
+	if keys, ok := opts.Store.(AccessKeyRepository); ok {
+		s.keys = keys
+	}
 	if opts.OnDelete != nil {
 		s.onDel = []func(string) error{opts.OnDelete}
 	}

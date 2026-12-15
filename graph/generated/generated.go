@@ -849,6 +849,15 @@ type ComplexityRoot struct {
 		RemovalPrice func(childComplexity int) int
 	}
 
+	Global_AccessKey struct {
+		CreatedAt  func(childComplexity int) int
+		ExpiresAt  func(childComplexity int) int
+		ID         func(childComplexity int) int
+		LastUsedAt func(childComplexity int) int
+		Name       func(childComplexity int) int
+		Prefix     func(childComplexity int) int
+	}
+
 	Global_AuthProvider struct {
 		ID   func(childComplexity int) int
 		Name func(childComplexity int) int
@@ -860,12 +869,19 @@ type ComplexityRoot struct {
 		User      func(childComplexity int) int
 	}
 
+	Global_CreateAccessKeyResult struct {
+		AccessKey func(childComplexity int) int
+		Token     func(childComplexity int) int
+	}
+
 	Global_Mutation struct {
 		ChangePassword       func(childComplexity int, currentPassword string, newPassword string) int
+		CreateAccessKey      func(childComplexity int, name string, expiresAt *time.Time) int
 		DeleteAccount        func(childComplexity int, confirmHandle string) int
 		LogInWithPassword    func(childComplexity int, handle string, password string) int
 		Logout               func(childComplexity int) int
 		RegisterWithPassword func(childComplexity int, handle string, password string) int
+		RevokeAccessKey      func(childComplexity int, id string) int
 		UpdateAccount        func(childComplexity int, input model1.AccountInput) int
 	}
 
@@ -877,6 +893,7 @@ type ComplexityRoot struct {
 	}
 
 	Global_Query struct {
+		AccessKeys    func(childComplexity int) int
 		AuthProviders func(childComplexity int) int
 		Me            func(childComplexity int) int
 		Profile       func(childComplexity int, handle string) int
@@ -1703,10 +1720,13 @@ type Global_MutationResolver interface {
 	LogInWithPassword(ctx context.Context, obj *graph1.Resolver, handle string, password string) (*model1.AuthSession, error)
 	UpdateAccount(ctx context.Context, obj *graph1.Resolver, input model1.AccountInput) (*model1.User, error)
 	ChangePassword(ctx context.Context, obj *graph1.Resolver, currentPassword string, newPassword string) (bool, error)
+	CreateAccessKey(ctx context.Context, obj *graph1.Resolver, name string, expiresAt *time.Time) (*model1.CreateAccessKeyResult, error)
+	RevokeAccessKey(ctx context.Context, obj *graph1.Resolver, id string) (bool, error)
 	DeleteAccount(ctx context.Context, obj *graph1.Resolver, confirmHandle string) (bool, error)
 }
 type Global_QueryResolver interface {
 	Me(ctx context.Context, obj *graph1.Resolver) (*model1.User, error)
+	AccessKeys(ctx context.Context, obj *graph1.Resolver) ([]*model1.AccessKey, error)
 	AuthProviders(ctx context.Context, obj *graph1.Resolver) ([]*model1.AuthProvider, error)
 	Profile(ctx context.Context, obj *graph1.Resolver, handle string) (*model1.Profile, error)
 }
@@ -6019,6 +6039,48 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Delivery_VehicleModOffer.RemovalPrice(childComplexity), true
 
+	case "Global_AccessKey.createdAt":
+		if e.complexity.Global_AccessKey.CreatedAt == nil {
+			break
+		}
+
+		return e.complexity.Global_AccessKey.CreatedAt(childComplexity), true
+
+	case "Global_AccessKey.expiresAt":
+		if e.complexity.Global_AccessKey.ExpiresAt == nil {
+			break
+		}
+
+		return e.complexity.Global_AccessKey.ExpiresAt(childComplexity), true
+
+	case "Global_AccessKey.id":
+		if e.complexity.Global_AccessKey.ID == nil {
+			break
+		}
+
+		return e.complexity.Global_AccessKey.ID(childComplexity), true
+
+	case "Global_AccessKey.lastUsedAt":
+		if e.complexity.Global_AccessKey.LastUsedAt == nil {
+			break
+		}
+
+		return e.complexity.Global_AccessKey.LastUsedAt(childComplexity), true
+
+	case "Global_AccessKey.name":
+		if e.complexity.Global_AccessKey.Name == nil {
+			break
+		}
+
+		return e.complexity.Global_AccessKey.Name(childComplexity), true
+
+	case "Global_AccessKey.prefix":
+		if e.complexity.Global_AccessKey.Prefix == nil {
+			break
+		}
+
+		return e.complexity.Global_AccessKey.Prefix(childComplexity), true
+
 	case "Global_AuthProvider.id":
 		if e.complexity.Global_AuthProvider.ID == nil {
 			break
@@ -6054,6 +6116,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Global_AuthSession.User(childComplexity), true
 
+	case "Global_CreateAccessKeyResult.accessKey":
+		if e.complexity.Global_CreateAccessKeyResult.AccessKey == nil {
+			break
+		}
+
+		return e.complexity.Global_CreateAccessKeyResult.AccessKey(childComplexity), true
+
+	case "Global_CreateAccessKeyResult.token":
+		if e.complexity.Global_CreateAccessKeyResult.Token == nil {
+			break
+		}
+
+		return e.complexity.Global_CreateAccessKeyResult.Token(childComplexity), true
+
 	case "Global_Mutation.changePassword":
 		if e.complexity.Global_Mutation.ChangePassword == nil {
 			break
@@ -6065,6 +6141,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Global_Mutation.ChangePassword(childComplexity, args["currentPassword"].(string), args["newPassword"].(string)), true
+
+	case "Global_Mutation.createAccessKey":
+		if e.complexity.Global_Mutation.CreateAccessKey == nil {
+			break
+		}
+
+		args, err := ec.field_Global_Mutation_createAccessKey_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Global_Mutation.CreateAccessKey(childComplexity, args["name"].(string), args["expiresAt"].(*time.Time)), true
 
 	case "Global_Mutation.deleteAccount":
 		if e.complexity.Global_Mutation.DeleteAccount == nil {
@@ -6109,6 +6197,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Global_Mutation.RegisterWithPassword(childComplexity, args["handle"].(string), args["password"].(string)), true
 
+	case "Global_Mutation.revokeAccessKey":
+		if e.complexity.Global_Mutation.RevokeAccessKey == nil {
+			break
+		}
+
+		args, err := ec.field_Global_Mutation_revokeAccessKey_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Global_Mutation.RevokeAccessKey(childComplexity, args["id"].(string)), true
+
 	case "Global_Mutation.updateAccount":
 		if e.complexity.Global_Mutation.UpdateAccount == nil {
 			break
@@ -6148,6 +6248,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Global_Profile.IsMine(childComplexity), true
+
+	case "Global_Query.accessKeys":
+		if e.complexity.Global_Query.AccessKeys == nil {
+			break
+		}
+
+		return e.complexity.Global_Query.AccessKeys(childComplexity), true
 
 	case "Global_Query.authProviders":
 		if e.complexity.Global_Query.AuthProviders == nil {
@@ -10716,6 +10823,45 @@ type Global_AuthSession {
 	user: Global_User!
 }
 """
+A long-lived account credential. Only the token hash is stored; the raw token is shown once.
+"""
+type Global_AccessKey {
+	"""
+	Key id used to revoke it.
+	"""
+	id: ID!
+	"""
+	Short display prefix; never enough to authenticate.
+	"""
+	prefix: String!
+	"""
+	Label chosen at creation.
+	"""
+	name: String!
+	"""
+	When the key was created (UTC).
+	"""
+	createdAt: Time!
+	"""
+	Null means the key never expires.
+	"""
+	expiresAt: Time
+	"""
+	Last time the key authenticated a request (UTC); null means never.
+	"""
+	lastUsedAt: Time
+}
+"""
+A newly created access key: the stored metadata and the raw token shown only in this response.
+"""
+type Global_CreateAccessKeyResult {
+	accessKey: Global_AccessKey!
+	"""
+	Raw key, shown only in this response. Send as Authorization: Bearer <token>.
+	"""
+	token: String!
+}
+"""
 A player's public identity page. Game-specific statistics live under that game.
 """
 type Global_Profile {
@@ -10756,6 +10902,10 @@ type Global_Query {
 	The signed-in player, or null.
 	"""
 	me: Global_User
+	"""
+	Access keys belonging to the signed-in player, newest first. Requires sign-in.
+	"""
+	accessKeys: [Global_AccessKey!]!
 	"""
 	Sign-in providers enabled on this server; empty means sign-in is off.
 	"""
@@ -10798,6 +10948,18 @@ type Global_Mutation {
 	they expire (they are stateless). There is no email, so there is no password reset.
 	"""
 	changePassword(currentPassword: String!, newPassword: String!): Boolean!
+	"""
+	Create an access key for the signed-in account. The raw token is returned only in this
+	response; store it now. Expires at the given UTC time, or never when null.
+	Errors: UNAUTHENTICATED, INVALID_ARGUMENT (empty/long name or past expiry), LIMIT_REACHED,
+	FORBIDDEN (accounts disabled).
+	"""
+	createAccessKey(name: String!, expiresAt: Time): Global_CreateAccessKeyResult!
+	"""
+	Revoke one of the signed-in account's access keys. Returns true; NOT_FOUND when the key
+	does not exist or belongs to another account.
+	"""
+	revokeAccessKey(id: ID!): Boolean!
 	"""
 	Permanently deletes the account. confirmHandle must equal the current handle. Its runs stay on the boards as guest entries, and its tokens stop resolving immediately.
 	"""
@@ -19758,6 +19920,57 @@ func (ec *executionContext) field_Global_Mutation_changePassword_argsNewPassword
 	return zeroVal, nil
 }
 
+func (ec *executionContext) field_Global_Mutation_createAccessKey_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := ec.field_Global_Mutation_createAccessKey_argsName(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["name"] = arg0
+	arg1, err := ec.field_Global_Mutation_createAccessKey_argsExpiresAt(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["expiresAt"] = arg1
+	return args, nil
+}
+func (ec *executionContext) field_Global_Mutation_createAccessKey_argsName(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["name"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+	if tmp, ok := rawArgs["name"]; ok {
+		return ec.unmarshalNString2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Global_Mutation_createAccessKey_argsExpiresAt(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (*time.Time, error) {
+	if _, ok := rawArgs["expiresAt"]; !ok {
+		var zeroVal *time.Time
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("expiresAt"))
+	if tmp, ok := rawArgs["expiresAt"]; ok {
+		return ec.unmarshalOTime2ᚖtimeᚐTime(ctx, tmp)
+	}
+
+	var zeroVal *time.Time
+	return zeroVal, nil
+}
+
 func (ec *executionContext) field_Global_Mutation_deleteAccount_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -19882,6 +20095,34 @@ func (ec *executionContext) field_Global_Mutation_registerWithPassword_argsPassw
 	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("password"))
 	if tmp, ok := rawArgs["password"]; ok {
 		return ec.unmarshalNString2string(ctx, tmp)
+	}
+
+	var zeroVal string
+	return zeroVal, nil
+}
+
+func (ec *executionContext) field_Global_Mutation_revokeAccessKey_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := ec.field_Global_Mutation_revokeAccessKey_argsID(ctx, rawArgs)
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	return args, nil
+}
+func (ec *executionContext) field_Global_Mutation_revokeAccessKey_argsID(
+	ctx context.Context,
+	rawArgs map[string]any,
+) (string, error) {
+	if _, ok := rawArgs["id"]; !ok {
+		var zeroVal string
+		return zeroVal, nil
+	}
+
+	ctx = graphql.WithPathContext(ctx, graphql.NewPathWithField("id"))
+	if tmp, ok := rawArgs["id"]; ok {
+		return ec.unmarshalNID2string(ctx, tmp)
 	}
 
 	var zeroVal string
@@ -54886,6 +55127,264 @@ func (ec *executionContext) fieldContext_Delivery_VehicleModOffer_effects(_ cont
 	return fc, nil
 }
 
+func (ec *executionContext) _Global_AccessKey_id(ctx context.Context, field graphql.CollectedField, obj *model1.AccessKey) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Global_AccessKey_id(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.ID, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNID2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Global_AccessKey_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Global_AccessKey",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type ID does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Global_AccessKey_prefix(ctx context.Context, field graphql.CollectedField, obj *model1.AccessKey) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Global_AccessKey_prefix(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Prefix, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Global_AccessKey_prefix(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Global_AccessKey",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Global_AccessKey_name(ctx context.Context, field graphql.CollectedField, obj *model1.AccessKey) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Global_AccessKey_name(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Name, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Global_AccessKey_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Global_AccessKey",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Global_AccessKey_createdAt(ctx context.Context, field graphql.CollectedField, obj *model1.AccessKey) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Global_AccessKey_createdAt(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.CreatedAt, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(time.Time)
+	fc.Result = res
+	return ec.marshalNTime2timeᚐTime(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Global_AccessKey_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Global_AccessKey",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Global_AccessKey_expiresAt(ctx context.Context, field graphql.CollectedField, obj *model1.AccessKey) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Global_AccessKey_expiresAt(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.ExpiresAt, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*time.Time)
+	fc.Result = res
+	return ec.marshalOTime2ᚖtimeᚐTime(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Global_AccessKey_expiresAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Global_AccessKey",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Global_AccessKey_lastUsedAt(ctx context.Context, field graphql.CollectedField, obj *model1.AccessKey) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Global_AccessKey_lastUsedAt(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.LastUsedAt, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*time.Time)
+	fc.Result = res
+	return ec.marshalOTime2ᚖtimeᚐTime(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Global_AccessKey_lastUsedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Global_AccessKey",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Global_AuthProvider_id(ctx context.Context, field graphql.CollectedField, obj *model1.AuthProvider) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Global_AuthProvider_id(ctx, field)
 	if err != nil {
@@ -55115,6 +55614,108 @@ func (ec *executionContext) fieldContext_Global_AuthSession_user(_ context.Conte
 				return ec.fieldContext_Global_User_hasPassword(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Global_User", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Global_CreateAccessKeyResult_accessKey(ctx context.Context, field graphql.CollectedField, obj *model1.CreateAccessKeyResult) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Global_CreateAccessKeyResult_accessKey(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.AccessKey, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(*model1.AccessKey)
+	fc.Result = res
+	return ec.marshalNGlobal_AccessKey2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋplatformᚋaccountᚋgraphᚋmodelᚐAccessKey(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Global_CreateAccessKeyResult_accessKey(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Global_CreateAccessKeyResult",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_Global_AccessKey_id(ctx, field)
+			case "prefix":
+				return ec.fieldContext_Global_AccessKey_prefix(ctx, field)
+			case "name":
+				return ec.fieldContext_Global_AccessKey_name(ctx, field)
+			case "createdAt":
+				return ec.fieldContext_Global_AccessKey_createdAt(ctx, field)
+			case "expiresAt":
+				return ec.fieldContext_Global_AccessKey_expiresAt(ctx, field)
+			case "lastUsedAt":
+				return ec.fieldContext_Global_AccessKey_lastUsedAt(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Global_AccessKey", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Global_CreateAccessKeyResult_token(ctx context.Context, field graphql.CollectedField, obj *model1.CreateAccessKeyResult) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Global_CreateAccessKeyResult_token(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Token, nil
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(string)
+	fc.Result = res
+	return ec.marshalNString2string(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Global_CreateAccessKeyResult_token(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Global_CreateAccessKeyResult",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
 		},
 	}
 	return fc, nil
@@ -55414,6 +56015,122 @@ func (ec *executionContext) fieldContext_Global_Mutation_changePassword(ctx cont
 	return fc, nil
 }
 
+func (ec *executionContext) _Global_Mutation_createAccessKey(ctx context.Context, field graphql.CollectedField, obj *graph1.Resolver) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Global_Mutation_createAccessKey(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Global_Mutation().CreateAccessKey(rctx, obj, fc.Args["name"].(string), fc.Args["expiresAt"].(*time.Time))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(*model1.CreateAccessKeyResult)
+	fc.Result = res
+	return ec.marshalNGlobal_CreateAccessKeyResult2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋplatformᚋaccountᚋgraphᚋmodelᚐCreateAccessKeyResult(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Global_Mutation_createAccessKey(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Global_Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "accessKey":
+				return ec.fieldContext_Global_CreateAccessKeyResult_accessKey(ctx, field)
+			case "token":
+				return ec.fieldContext_Global_CreateAccessKeyResult_token(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Global_CreateAccessKeyResult", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Global_Mutation_createAccessKey_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Global_Mutation_revokeAccessKey(ctx context.Context, field graphql.CollectedField, obj *graph1.Resolver) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Global_Mutation_revokeAccessKey(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Global_Mutation().RevokeAccessKey(rctx, obj, fc.Args["id"].(string))
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.(bool)
+	fc.Result = res
+	return ec.marshalNBoolean2bool(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Global_Mutation_revokeAccessKey(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Global_Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Global_Mutation_revokeAccessKey_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Global_Mutation_deleteAccount(ctx context.Context, field graphql.CollectedField, obj *graph1.Resolver) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Global_Mutation_deleteAccount(ctx, field)
 	if err != nil {
@@ -55695,6 +56412,64 @@ func (ec *executionContext) fieldContext_Global_Query_me(_ context.Context, fiel
 				return ec.fieldContext_Global_User_hasPassword(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type Global_User", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Global_Query_accessKeys(ctx context.Context, field graphql.CollectedField, obj *graph1.Resolver) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Global_Query_accessKeys(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return ec.resolvers.Global_Query().AccessKeys(rctx, obj)
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		if !graphql.HasFieldError(ctx, fc) {
+			ec.Errorf(ctx, "must not be null")
+		}
+		return graphql.Null
+	}
+	res := resTmp.([]*model1.AccessKey)
+	fc.Result = res
+	return ec.marshalNGlobal_AccessKey2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋplatformᚋaccountᚋgraphᚋmodelᚐAccessKeyᚄ(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Global_Query_accessKeys(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Global_Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "id":
+				return ec.fieldContext_Global_AccessKey_id(ctx, field)
+			case "prefix":
+				return ec.fieldContext_Global_AccessKey_prefix(ctx, field)
+			case "name":
+				return ec.fieldContext_Global_AccessKey_name(ctx, field)
+			case "createdAt":
+				return ec.fieldContext_Global_AccessKey_createdAt(ctx, field)
+			case "expiresAt":
+				return ec.fieldContext_Global_AccessKey_expiresAt(ctx, field)
+			case "lastUsedAt":
+				return ec.fieldContext_Global_AccessKey_lastUsedAt(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type Global_AccessKey", field.Name)
 		},
 	}
 	return fc, nil
@@ -71296,6 +72071,10 @@ func (ec *executionContext) fieldContext_Mutation_account(_ context.Context, fie
 				return ec.fieldContext_Global_Mutation_updateAccount(ctx, field)
 			case "changePassword":
 				return ec.fieldContext_Global_Mutation_changePassword(ctx, field)
+			case "createAccessKey":
+				return ec.fieldContext_Global_Mutation_createAccessKey(ctx, field)
+			case "revokeAccessKey":
+				return ec.fieldContext_Global_Mutation_revokeAccessKey(ctx, field)
 			case "deleteAccount":
 				return ec.fieldContext_Global_Mutation_deleteAccount(ctx, field)
 			}
@@ -78146,6 +78925,8 @@ func (ec *executionContext) fieldContext_Query_account(_ context.Context, field 
 			switch field.Name {
 			case "me":
 				return ec.fieldContext_Global_Query_me(ctx, field)
+			case "accessKeys":
+				return ec.fieldContext_Global_Query_accessKeys(ctx, field)
 			case "authProviders":
 				return ec.fieldContext_Global_Query_authProviders(ctx, field)
 			case "profile":
@@ -96746,6 +97527,64 @@ func (ec *executionContext) _Delivery_VehicleModOffer(ctx context.Context, sel a
 	return out
 }
 
+var global_AccessKeyImplementors = []string{"Global_AccessKey"}
+
+func (ec *executionContext) _Global_AccessKey(ctx context.Context, sel ast.SelectionSet, obj *model1.AccessKey) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, global_AccessKeyImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("Global_AccessKey")
+		case "id":
+			out.Values[i] = ec._Global_AccessKey_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "prefix":
+			out.Values[i] = ec._Global_AccessKey_prefix(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "name":
+			out.Values[i] = ec._Global_AccessKey_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createdAt":
+			out.Values[i] = ec._Global_AccessKey_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "expiresAt":
+			out.Values[i] = ec._Global_AccessKey_expiresAt(ctx, field, obj)
+		case "lastUsedAt":
+			out.Values[i] = ec._Global_AccessKey_lastUsedAt(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var global_AuthProviderImplementors = []string{"Global_AuthProvider"}
 
 func (ec *executionContext) _Global_AuthProvider(ctx context.Context, sel ast.SelectionSet, obj *model1.AuthProvider) graphql.Marshaler {
@@ -96813,6 +97652,50 @@ func (ec *executionContext) _Global_AuthSession(ctx context.Context, sel ast.Sel
 			}
 		case "user":
 			out.Values[i] = ec._Global_AuthSession_user(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.processDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var global_CreateAccessKeyResultImplementors = []string{"Global_CreateAccessKeyResult"}
+
+func (ec *executionContext) _Global_CreateAccessKeyResult(ctx context.Context, sel ast.SelectionSet, obj *model1.CreateAccessKeyResult) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, global_CreateAccessKeyResultImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("Global_CreateAccessKeyResult")
+		case "accessKey":
+			out.Values[i] = ec._Global_CreateAccessKeyResult_accessKey(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "token":
+			out.Values[i] = ec._Global_CreateAccessKeyResult_token(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -97030,6 +97913,78 @@ func (ec *executionContext) _Global_Mutation(ctx context.Context, sel ast.Select
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "createAccessKey":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Global_Mutation_createAccessKey(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "revokeAccessKey":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Global_Mutation_revokeAccessKey(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
 		case "deleteAccount":
 			field := field
 
@@ -97164,6 +98119,42 @@ func (ec *executionContext) _Global_Query(ctx context.Context, sel ast.Selection
 					}
 				}()
 				res = ec._Global_Query_me(ctx, field, obj)
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "accessKeys":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Global_Query_accessKeys(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
 				return res
 			}
 
@@ -108273,6 +109264,60 @@ func (ec *executionContext) marshalNFloat2ᚕᚕfloat64ᚄ(ctx context.Context, 
 	return ret
 }
 
+func (ec *executionContext) marshalNGlobal_AccessKey2ᚕᚖgithubᚗcomᚋwricardoᚋdrbrainᚋplatformᚋaccountᚋgraphᚋmodelᚐAccessKeyᚄ(ctx context.Context, sel ast.SelectionSet, v []*model1.AccessKey) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	var wg sync.WaitGroup
+	isLen1 := len(v) == 1
+	if !isLen1 {
+		wg.Add(len(v))
+	}
+	for i := range v {
+		i := i
+		fc := &graphql.FieldContext{
+			Index:  &i,
+			Result: &v[i],
+		}
+		ctx := graphql.WithFieldContext(ctx, fc)
+		f := func(i int) {
+			defer func() {
+				if r := recover(); r != nil {
+					ec.Error(ctx, ec.Recover(ctx, r))
+					ret = nil
+				}
+			}()
+			if !isLen1 {
+				defer wg.Done()
+			}
+			ret[i] = ec.marshalNGlobal_AccessKey2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋplatformᚋaccountᚋgraphᚋmodelᚐAccessKey(ctx, sel, v[i])
+		}
+		if isLen1 {
+			f(i)
+		} else {
+			go f(i)
+		}
+
+	}
+	wg.Wait()
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNGlobal_AccessKey2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋplatformᚋaccountᚋgraphᚋmodelᚐAccessKey(ctx context.Context, sel ast.SelectionSet, v *model1.AccessKey) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			ec.Errorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._Global_AccessKey(ctx, sel, v)
+}
+
 func (ec *executionContext) unmarshalNGlobal_AccountInput2githubᚗcomᚋwricardoᚋdrbrainᚋplatformᚋaccountᚋgraphᚋmodelᚐAccountInput(ctx context.Context, v any) (model1.AccountInput, error) {
 	res, err := ec.unmarshalInputGlobal_AccountInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -108344,6 +109389,20 @@ func (ec *executionContext) marshalNGlobal_AuthSession2ᚖgithubᚗcomᚋwricard
 		return graphql.Null
 	}
 	return ec._Global_AuthSession(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNGlobal_CreateAccessKeyResult2githubᚗcomᚋwricardoᚋdrbrainᚋplatformᚋaccountᚋgraphᚋmodelᚐCreateAccessKeyResult(ctx context.Context, sel ast.SelectionSet, v model1.CreateAccessKeyResult) graphql.Marshaler {
+	return ec._Global_CreateAccessKeyResult(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNGlobal_CreateAccessKeyResult2ᚖgithubᚗcomᚋwricardoᚋdrbrainᚋplatformᚋaccountᚋgraphᚋmodelᚐCreateAccessKeyResult(ctx context.Context, sel ast.SelectionSet, v *model1.CreateAccessKeyResult) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			ec.Errorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._Global_CreateAccessKeyResult(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNGlobal_Mutation2githubᚗcomᚋwricardoᚋdrbrainᚋplatformᚋaccountᚋgraphᚐResolver(ctx context.Context, sel ast.SelectionSet, v graph1.Resolver) graphql.Marshaler {

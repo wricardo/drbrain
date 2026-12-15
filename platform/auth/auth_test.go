@@ -90,6 +90,44 @@ func (f *fakeAccounts) EndLogin(tok string) {
 	delete(f.logins, tok)
 }
 
+type fakeAccessKeys struct {
+	raw  string
+	acct account.Account
+}
+
+func (f fakeAccessKeys) AuthenticateAccessKey(raw string) (account.Account, bool) {
+	if raw != f.raw {
+		return account.Account{}, false
+	}
+	return f.acct, true
+}
+
+func TestParseTokenAccessKey(t *testing.T) {
+	accts := newFakeAccounts()
+	const raw = "drb_ak_test-token"
+	a, err := New(Config{Accounts: accts, Password: true, AccessKeys: fakeAccessKeys{
+		raw: raw, acct: account.Account{ID: "acct-access-key", Handle: "keyowner"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := a.ParseToken(raw)
+	if err != nil || got.ID != "acct-access-key" || got.Handle != "keyowner" {
+		t.Fatalf("ParseToken(access key) = %+v, %v", got, err)
+	}
+	if _, err := a.ParseToken("drb_ak_unknown"); err != ErrInvalidToken {
+		t.Fatalf("ParseToken(unknown access key) err = %v, want ErrInvalidToken", err)
+	}
+
+	without, err := New(Config{Accounts: accts, Password: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := without.ParseToken(raw); err != ErrInvalidToken {
+		t.Fatalf("ParseToken(access key without AccessKeys) err = %v, want ErrInvalidToken", err)
+	}
+}
+
 // ---- fake Google -----------------------------------------------------------
 
 // fakeGoogle is an OpenID Connect provider: an authorization endpoint is not

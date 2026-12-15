@@ -190,7 +190,7 @@ func runServe(args []string, games []platform.Game, stdout, stderr io.Writer) in
 	var authn *auth.Auth
 	if len(providers) > 0 || cfg.AuthPassword {
 		authn, err = auth.New(auth.Config{
-			Providers: providers, Accounts: accounts, PublicURL: cfg.PublicURL,
+			Providers: providers, Accounts: accounts, AccessKeys: accounts, PublicURL: cfg.PublicURL,
 			AllowedOrigins: cfg.AllowedOrigins, Password: cfg.AuthPassword,
 			JWTSecret: cfg.AuthJWTSecret,
 		})

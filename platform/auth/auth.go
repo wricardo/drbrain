@@ -41,6 +41,11 @@ type Accounts interface {
 	VerifyPassword(handle, password string) (*account.Account, error)
 }
 
+// AccessKeys resolves opaque account access keys. Optional: nil disables them.
+type AccessKeys interface {
+	AuthenticateAccessKey(raw string) (account.Account, bool)
+}
+
 // PasswordProviderID is the id the UI sees for username/password sign-in. It is
 // not a redirect provider: the form calls the registerWithPassword and
 // logInWithPassword mutations instead of navigating anywhere.
@@ -50,6 +55,8 @@ const PasswordProviderID = account.PasswordProvider
 type Config struct {
 	Providers []Provider
 	Accounts  Accounts
+	// AccessKeys enables long-lived opaque account keys along-side JWTs.
+	AccessKeys AccessKeys
 	// PublicURL is the site's base URL; callbacks are PublicURL/auth/<id>/callback
 	// and an https URL makes cookies Secure.
 	PublicURL string

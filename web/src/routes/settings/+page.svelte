@@ -25,6 +25,7 @@
 	import Button from '@drbrain/ui/components/Button.svelte';
 	import EmptyState from '@drbrain/ui/components/EmptyState.svelte';
 	import Skeleton from '@drbrain/ui/components/Skeleton.svelte';
+	import AccessKeysPanel from '$lib/account/components/AccessKeysPanel.svelte';
 
 	const client = getContextClient();
 	const me = $derived($account.me);
@@ -176,8 +177,8 @@
 			</EmptyState>
 		</div>
 	{:else}
-		<div class="settings-grid">
-			<form class="settings-panel db-panel space-y-4" onsubmit={save} data-testid="settings-form">
+		<div class="settings-layout" class:no-password={!me.hasPassword}>
+			<form class="settings-panel db-panel settings-profile space-y-4" onsubmit={save} data-testid="settings-form">
 				<h2 class="text-xl font-bold tracking-tight">Profile</h2>
 				<div>
 					<label for="s-handle" class="block text-sm font-medium text-indigo-950">Handle</label>
@@ -217,9 +218,9 @@
 				{#if problem}<p class="text-sm text-rose-700" role="alert" data-testid="s-problem">{problem}</p>{/if}
 			</form>
 
-			<div class="settings-side">
+			<div class="settings-sections">
 				{#if me.hasPassword}
-					<form class="settings-panel db-panel space-y-3" onsubmit={changePassword} data-testid="password-settings">
+					<form class="settings-panel db-panel settings-password space-y-3" onsubmit={changePassword} data-testid="password-settings">
 						<h2 class="text-xl font-bold tracking-tight">Password</h2>
 						<div>
 							<label for="s-cur-pw" class="block text-sm font-medium text-indigo-950">Current password</label>
@@ -246,7 +247,9 @@
 					</form>
 				{/if}
 
-				<section class="settings-panel db-panel space-y-2" aria-labelledby="guest-title">
+				<div class="settings-keys"><AccessKeysPanel /></div>
+
+				<section class="settings-panel db-panel settings-guest space-y-2" aria-labelledby="guest-title">
 					<h2 id="guest-title" class="text-xl font-bold tracking-tight">Guest runs in this browser</h2>
 					{#if claimable.length > 0}
 						<p class="text-sm text-slate-700" data-testid="guest-offer">{claimOffer(claimable.length)}</p>
@@ -264,7 +267,7 @@
 					<p class="text-xs text-slate-600">Eligible Motor Programming runs from this browser can be added to your profile.</p>
 				</section>
 
-				<section class="settings-panel db-panel danger space-y-2" aria-labelledby="danger-title">
+				<section class="settings-panel db-panel danger settings-danger space-y-2" aria-labelledby="danger-title">
 					<h2 id="danger-title" class="text-lg font-semibold text-rose-900">Delete account</h2>
 					<p class="text-sm text-slate-700">
 						This removes your account, your profile page and every login. Your past wins stay on the leaderboard as guest entries under a new random
@@ -314,11 +317,20 @@
 	.settings-heading { display: flex; align-items: center; gap: .9rem; margin-bottom: 1.5rem; }
 	.account-title { font-size: clamp(1.9rem, 4vw, 3rem); font-weight: 710; letter-spacing: -.052em; line-height: 1.1; }
 	.settings-heading p { margin-top: .42rem; color: var(--db-muted); font-size: .9rem; }
-	.settings-grid { display: grid; grid-template-columns: 1.2fr 1fr; align-items: start; gap: 1rem; }
-	.settings-side { display: grid; gap: 1rem; }
+	.settings-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-areas: "profile password" "keys keys" "guest danger"; align-items: start; gap: 1rem; }
+	.settings-sections { display: contents; }
+	.settings-profile { grid-area: profile; }
+	.settings-password { grid-area: password; }
+	.settings-keys { grid-area: keys; min-width: 0; }
+	.settings-guest { grid-area: guest; }
+	.settings-danger { grid-area: danger; }
+	.settings-layout.no-password { grid-template-areas: "profile profile" "keys keys" "guest danger"; }
 	.settings-panel { padding: clamp(1.15rem, 3vw, 1.7rem); }
 	.visibility { display: flex; align-items: flex-start; gap: .65rem; border: 1px solid var(--db-line); border-radius: 9px; padding: .65rem; margin-top: .45rem; cursor: pointer; color: var(--db-muted); font-size: .84rem; }
 	.visibility:has(input:checked) { background: var(--db-tint); }
 	.danger { border-color: #e6b7c1; }
-	@media (max-width: 760px) { .settings-grid { grid-template-columns: 1fr; } }
+	@media (max-width: 760px) {
+		.settings-layout { grid-template-columns: 1fr; grid-template-areas: "profile" "password" "keys" "guest" "danger"; }
+		.settings-layout.no-password { grid-template-areas: "profile" "keys" "guest" "danger"; }
+	}
 </style>

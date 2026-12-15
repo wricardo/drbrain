@@ -4,17 +4,19 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fakeRepo is a minimal in-memory Repository for service tests.
 type fakeRepo struct {
 	mu       sync.Mutex
 	accounts map[string]Account
+	keys     map[string]AccessKey
 	deleted  []string
 }
 
 func newFakeRepo(accounts ...Account) *fakeRepo {
-	r := &fakeRepo{accounts: make(map[string]Account)}
+	r := &fakeRepo{accounts: make(map[string]Account), keys: make(map[string]AccessKey)}
 	for _, a := range accounts {
 		r.accounts[a.ID] = a
 	}
@@ -83,6 +85,69 @@ func (r *fakeRepo) Count() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.accounts)
+}
+
+func (r *fakeRepo) CreateAccessKey(k AccessKey) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.keys[k.TokenHash] = k
+	return nil
+}
+
+func (r *fakeRepo) GetAccessKey(tokenHash string) (AccessKey, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	k, ok := r.keys[tokenHash]
+	return k, ok
+}
+
+func (r *fakeRepo) ListAccessKeys(accountID string) ([]AccessKey, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []AccessKey
+	for _, k := range r.keys {
+		if k.AccountID == accountID {
+			out = append(out, k)
+		}
+	}
+	return out, nil
+}
+
+func (r *fakeRepo) TouchAccessKey(id string, at time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for h, k := range r.keys {
+		if k.ID == id {
+			t := at
+			k.LastUsedAt = &t
+			r.keys[h] = k
+		}
+	}
+	return nil
+}
+
+func (r *fakeRepo) DeleteAccessKey(accountID, id string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for h, k := range r.keys {
+		if k.ID == id && k.AccountID == accountID {
+			delete(r.keys, h)
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (r *fakeRepo) CountAccessKeys(accountID string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, k := range r.keys {
+		if k.AccountID == accountID {
+			n++
+		}
+	}
+	return n
 }
 
 func (r *fakeRepo) wasDeleted(id string) bool {

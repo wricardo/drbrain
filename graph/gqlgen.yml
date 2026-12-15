@@ -283,12 +283,16 @@ models:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.ValueSeries
   Delivery_VehicleModOffer:
     model: github.com/wricardo/drbrain/games/delivery/graph/model.VehicleModOffer
+  Global_AccessKey:
+    model: github.com/wricardo/drbrain/platform/account/graph/model.AccessKey
   Global_AccountInput:
     model: github.com/wricardo/drbrain/platform/account/graph/model.AccountInput
   Global_AuthProvider:
     model: github.com/wricardo/drbrain/platform/account/graph/model.AuthProvider
   Global_AuthSession:
     model: github.com/wricardo/drbrain/platform/account/graph/model.AuthSession
+  Global_CreateAccessKeyResult:
+    model: github.com/wricardo/drbrain/platform/account/graph/model.CreateAccessKeyResult
   Global_Mutation:
     model: github.com/wricardo/drbrain/platform/account/graph.Resolver
     fields:
@@ -302,6 +306,10 @@ models:
         resolver: true
       changePassword:
         resolver: true
+      createAccessKey:
+        resolver: true
+      revokeAccessKey:
+        resolver: true
       deleteAccount:
         resolver: true
   Global_Profile:
@@ -310,6 +318,8 @@ models:
     model: github.com/wricardo/drbrain/platform/account/graph.Resolver
     fields:
       me:
+        resolver: true
+      accessKeys:
         resolver: true
       authProviders:
         resolver: true

@@ -64,6 +64,45 @@ type AuthSession {
 	user: User!
 }
 """
+A long-lived account credential. Only the token hash is stored; the raw token is shown once.
+"""
+type AccessKey {
+	"""
+	Key id used to revoke it.
+	"""
+	id: ID!
+	"""
+	Short display prefix; never enough to authenticate.
+	"""
+	prefix: String!
+	"""
+	Label chosen at creation.
+	"""
+	name: String!
+	"""
+	When the key was created (UTC).
+	"""
+	createdAt: Time!
+	"""
+	Null means the key never expires.
+	"""
+	expiresAt: Time
+	"""
+	Last time the key authenticated a request (UTC); null means never.
+	"""
+	lastUsedAt: Time
+}
+"""
+A newly created access key: the stored metadata and the raw token shown only in this response.
+"""
+type CreateAccessKeyResult {
+	accessKey: AccessKey!
+	"""
+	Raw key, shown only in this response. Send as Authorization: Bearer <token>.
+	"""
+	token: String!
+}
+"""
 A player's public identity page. Game-specific statistics live under that game.
 """
 type Profile {
@@ -106,6 +145,10 @@ type Query {
 	"""
 	me: User
 	"""
+	Access keys belonging to the signed-in player, newest first. Requires sign-in.
+	"""
+	accessKeys: [AccessKey!]!
+	"""
 	Sign-in providers enabled on this server; empty means sign-in is off.
 	"""
 	authProviders: [AuthProvider!]!
@@ -147,6 +190,18 @@ type Mutation {
 	they expire (they are stateless). There is no email, so there is no password reset.
 	"""
 	changePassword(currentPassword: String!, newPassword: String!): Boolean!
+	"""
+	Create an access key for the signed-in account. The raw token is returned only in this
+	response; store it now. Expires at the given UTC time, or never when null.
+	Errors: UNAUTHENTICATED, INVALID_ARGUMENT (empty/long name or past expiry), LIMIT_REACHED,
+	FORBIDDEN (accounts disabled).
+	"""
+	createAccessKey(name: String!, expiresAt: Time): CreateAccessKeyResult!
+	"""
+	Revoke one of the signed-in account's access keys. Returns true; NOT_FOUND when the key
+	does not exist or belongs to another account.
+	"""
+	revokeAccessKey(id: ID!): Boolean!
 	"""
 	Permanently deletes the account. confirmHandle must equal the current handle. Its runs stay on the boards as guest entries, and its tokens stop resolving immediately.
 	"""

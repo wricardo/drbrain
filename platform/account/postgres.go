@@ -25,7 +25,10 @@ type PostgresStore struct {
 	pool *pgxpool.Pool
 }
 
-var _ Repository = (*PostgresStore)(nil)
+var (
+	_ Repository          = (*PostgresStore)(nil)
+	_ AccessKeyRepository = (*PostgresStore)(nil)
+)
 
 // NewPostgresStore uses an already opened and migrated pool (pgdb.Open).
 func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore { return &PostgresStore{pool: pool} }
@@ -203,6 +206,117 @@ func (s *PostgresStore) Delete(id string) error {
 		return errs.Errorf(errs.CodeNotFound, "account not found")
 	}
 	return nil
+}
+
+const accessKeyColumns = `id, account_id, name, prefix, token_hash, created_at, expires_at, last_used_at`
+
+func scanAccessKey(row pgx.Row) (AccessKey, error) {
+	var k AccessKey
+	var expires, lastUsed *time.Time
+	if err := row.Scan(&k.ID, &k.AccountID, &k.Name, &k.Prefix, &k.TokenHash,
+		&k.CreatedAt, &expires, &lastUsed); err != nil {
+		return AccessKey{}, err
+	}
+	k.CreatedAt = k.CreatedAt.UTC()
+	if expires != nil {
+		t := expires.UTC()
+		k.ExpiresAt = &t
+	}
+	if lastUsed != nil {
+		t := lastUsed.UTC()
+		k.LastUsedAt = &t
+	}
+	return k, nil
+}
+
+// CreateAccessKey stores a new access key.
+func (s *PostgresStore) CreateAccessKey(k AccessKey) error {
+	c, cancel := queryCtx()
+	defer cancel()
+	var expires, lastUsed any
+	if k.ExpiresAt != nil {
+		expires = *k.ExpiresAt
+	}
+	if k.LastUsedAt != nil {
+		lastUsed = *k.LastUsedAt
+	}
+	_, err := s.pool.Exec(c, `
+INSERT INTO account_access_keys (id, account_id, name, prefix, token_hash, created_at, expires_at, last_used_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		k.ID, k.AccountID, k.Name, k.Prefix, k.TokenHash, k.CreatedAt, expires, lastUsed)
+	if err != nil {
+		return fmt.Errorf("create access key: %w", err)
+	}
+	return nil
+}
+
+// GetAccessKey looks up an access key by its token hash.
+func (s *PostgresStore) GetAccessKey(tokenHash string) (AccessKey, bool) {
+	c, cancel := queryCtx()
+	defer cancel()
+	k, err := scanAccessKey(s.pool.QueryRow(c, `SELECT `+accessKeyColumns+` FROM account_access_keys WHERE token_hash = $1`, tokenHash))
+	if err != nil {
+		if pgdb.IsNoRows(err) {
+			return AccessKey{}, false
+		}
+		return AccessKey{}, false
+	}
+	return k, true
+}
+
+// ListAccessKeys returns an account's access keys, newest first.
+func (s *PostgresStore) ListAccessKeys(accountID string) ([]AccessKey, error) {
+	c, cancel := queryCtx()
+	defer cancel()
+	rows, err := s.pool.Query(c, `SELECT `+accessKeyColumns+` FROM account_access_keys WHERE account_id = $1 ORDER BY created_at DESC, id DESC`, accountID)
+	if err != nil {
+		return nil, fmt.Errorf("list access keys: %w", err)
+	}
+	defer rows.Close()
+	out := []AccessKey{}
+	for rows.Next() {
+		k, err := scanAccessKey(rows)
+		if err != nil {
+			return nil, fmt.Errorf("list access keys: %w", err)
+		}
+		out = append(out, k)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list access keys: %w", err)
+	}
+	return out, nil
+}
+
+// TouchAccessKey records when a key was last used for authentication.
+func (s *PostgresStore) TouchAccessKey(id string, at time.Time) error {
+	c, cancel := queryCtx()
+	defer cancel()
+	if _, err := s.pool.Exec(c, `UPDATE account_access_keys SET last_used_at = $2 WHERE id = $1`, id, at); err != nil {
+		return fmt.Errorf("touch access key: %w", err)
+	}
+	return nil
+}
+
+// DeleteAccessKey removes one of the account's access keys.
+func (s *PostgresStore) DeleteAccessKey(accountID, id string) (bool, error) {
+	c, cancel := queryCtx()
+	defer cancel()
+	tag, err := s.pool.Exec(c, `DELETE FROM account_access_keys WHERE id = $1 AND account_id = $2`, id, accountID)
+	if err != nil {
+		return false, fmt.Errorf("delete access key: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// CountAccessKeys returns how many access keys an account has.
+func (s *PostgresStore) CountAccessKeys(accountID string) int {
+	c, cancel := queryCtx()
+	defer cancel()
+	var n int
+	if err := s.pool.QueryRow(c, `SELECT count(*) FROM account_access_keys WHERE account_id = $1`, accountID).Scan(&n); err != nil {
+		return 0
+	}
+	return n
 }
 
 // Accounts returns every account (with password hashes), oldest first. It is

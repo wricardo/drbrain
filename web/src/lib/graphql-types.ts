@@ -1768,6 +1768,24 @@ export interface Delivery_VehicleModOffer {
 }
 
 /**
+ * A long-lived account credential. Only the token hash is stored; the raw token is shown once.
+ */
+export interface Global_AccessKey {
+	/** Key id used to revoke it. */
+	id: string;
+	/** Short display prefix; never enough to authenticate. */
+	prefix: string;
+	/** Label chosen at creation. */
+	name: string;
+	/** When the key was created (UTC). */
+	createdAt: string;
+	/** Null means the key never expires. */
+	expiresAt: string | null;
+	/** Last time the key authenticated a request (UTC); null means never. */
+	lastUsedAt: string | null;
+}
+
+/**
  * A way to sign in, enabled on this server. Sign in by navigating to /auth/<id>/login.
  */
 export interface Global_AuthProvider {
@@ -1793,6 +1811,15 @@ export interface Global_AuthSession {
 }
 
 /**
+ * A newly created access key: the stored metadata and the raw token shown only in this response.
+ */
+export interface Global_CreateAccessKeyResult {
+	accessKey: Global_AccessKey;
+	/** Raw key, shown only in this response. Send as Authorization: Bearer <token>. */
+	token: string;
+}
+
+/**
  * Account, sign-in and profile mutations. Password sign-in and OAuth hand-off are
  * same-origin only; tokens are stateless Bearer JWTs.
  */
@@ -1807,6 +1834,10 @@ export interface Global_Mutation {
 	updateAccount: Global_User;
 	/** Changes the password of a username/password account. Access tokens already issued stay valid until they expire (they are stateless). There is no email, so there is no password reset. */
 	changePassword: boolean;
+	/** Create an access key for the signed-in account. The raw token is returned only in this response; store it now. Expires at the given UTC time, or never when null. Errors: UNAUTHENTICATED, INVALID_ARGUMENT (empty/long name or past expiry), LIMIT_REACHED, FORBIDDEN (accounts disabled). */
+	createAccessKey: Global_CreateAccessKeyResult;
+	/** Revoke one of the signed-in account's access keys. Returns true; NOT_FOUND when the key does not exist or belongs to another account. */
+	revokeAccessKey: boolean;
 	/** Permanently deletes the account. confirmHandle must equal the current handle. Its runs stay on the boards as guest entries, and its tokens stop resolving immediately. */
 	deleteAccount: boolean;
 }
@@ -1832,6 +1863,8 @@ export interface Global_Profile {
 export interface Global_Query {
 	/** The signed-in player, or null. */
 	me: Global_User | null;
+	/** Access keys belonging to the signed-in player, newest first. Requires sign-in. */
+	accessKeys: Global_AccessKey[];
 	/** Sign-in providers enabled on this server; empty means sign-in is off. */
 	authProviders: Global_AuthProvider[];
 	/** A player's public profile; null when the handle is unknown or the profile is private (unless it is yours). */

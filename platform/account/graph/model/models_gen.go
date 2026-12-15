@@ -6,6 +6,22 @@ import (
 	"time"
 )
 
+// A long-lived account credential. Only the token hash is stored; the raw token is shown once.
+type AccessKey struct {
+	// Key id used to revoke it.
+	ID string `json:"id"`
+	// Short display prefix; never enough to authenticate.
+	Prefix string `json:"prefix"`
+	// Label chosen at creation.
+	Name string `json:"name"`
+	// When the key was created (UTC).
+	CreatedAt time.Time `json:"createdAt"`
+	// Null means the key never expires.
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	// Last time the key authenticated a request (UTC); null means never.
+	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+}
+
 type AccountInput struct {
 	// New handle (3-20 of a-z 0-9 _, case-insensitive, unique); limited to one change per day.
 	Handle *string `json:"handle,omitempty"`
@@ -33,6 +49,13 @@ type AuthSession struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 	// The player the token belongs to.
 	User *User `json:"user"`
+}
+
+// A newly created access key: the stored metadata and the raw token shown only in this response.
+type CreateAccessKeyResult struct {
+	AccessKey *AccessKey `json:"accessKey"`
+	// Raw key, shown only in this response. Send as Authorization: Bearer <token>.
+	Token string `json:"token"`
 }
 
 // Account, sign-in and profile mutations. Password sign-in and OAuth hand-off are
