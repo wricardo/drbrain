@@ -2,7 +2,7 @@
 
 ## Goal and boundary
 
-Evaluate PixiJS as a presentation layer for real Delivery sessions, not as a second game engine. The current map remains the default. Choose **Map renderer → PixiJS prototype** on a live session or replay; choose **Current map** to unmount it. No session, GraphQL, generated code, or backend changes are required.
+Evaluate PixiJS as a presentation layer for real Delivery sessions, not as a second game engine. The 2D HTML map was the default when this prototype was written; **3D city** is now the default (see `docs/board-3d.md`). Choose **Map renderer → 2D PixiJS prototype** on a live session or replay; choose **2D tiles** to unmount it. No session, GraphQL, generated code, or backend changes are required.
 
 The first experiment deliberately keeps existing HTML hit targets, vehicle badges, routes, selection rings, order indicators, kitchen queues, customer relationships/win-back, disruptions, build previews, and controls. Pixi replaces terrain and vehicle artwork beneath those layers. This preserves interactions and accessible labels instead of rebuilding them in a canvas. It is **not a DOM-reduction or performance claim**. Keyboard behavior remains the existing map/page behavior, not a new spatial-navigation scheme.
 

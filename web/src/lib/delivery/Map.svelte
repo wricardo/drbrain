@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import type { CarView, CityView, OrderView, Snapshot } from '$lib/delivery/api';
 	import { carGlyphStyle, carIndex, glyphStyle } from '$lib/delivery/glyphs';
 	import MapIcon from '$lib/delivery/MapIcon.svelte';
@@ -7,6 +8,8 @@
 	import Modal from '@drbrain/ui/components/Modal.svelte';
 	import { BUILD_KINDS, disruptionArea, disruptionName, type BuildGhost } from './lateMechanics';
 	import PixiMap from './PixiMap.svelte';
+	import Board3D from './scene/Board3D.svelte';
+	import { SIN, TOP_PAD, boardBox, projectTile, tileHeight, tileTop } from './scene/board';
 
 	/**
 	 * The fields the map actually draws. A live CarView satisfies this; a
@@ -31,6 +34,8 @@
 		customer: { id: string };
 		assignedCar: string | null;
 	};
+
+	type Renderer = '3d' | 'current' | 'pixi';
 
 	interface Props {
 		city: CityView;
@@ -67,6 +72,10 @@
 		 */
 		moveMs?: number;
 		onSelectCar?: (id: string) => void;
+		/** Which renderer opens first; the live page passes 3d. */
+		initialRenderer?: Renderer;
+		/** localStorage key that remembers the chosen renderer. */
+		storageKey?: string;
 	}
 
 	let {
@@ -90,12 +99,48 @@
 		highlightKitchen = null,
 		highlightCustomer = null,
 		moveMs = 0,
-		onSelectCar
+		onSelectCar,
+		initialRenderer = 'current',
+		storageKey = ''
 	}: Props = $props();
 
-	let renderer = $state('current');
+	function initialRendererFor(fallback: Renderer, key: string): Renderer {
+		if (!key || typeof localStorage === 'undefined') return fallback;
+		try {
+			const saved = localStorage.getItem(key);
+			if (saved === '3d' || saved === 'current' || saved === 'pixi') return saved;
+		} catch {
+			// storage unavailable: fall back to the caller's default
+		}
+		return fallback;
+	}
+	let renderer = $state<Renderer>(untrack(() => initialRendererFor(initialRenderer, storageKey)));
 	let pixiReady = $state(false);
 	let pixiError = $state<string | null>(null);
+	let threeReady = $state(false);
+	let threeError = $state<string | null>(null);
+	/** 3D is active unless it failed and fell back to the 2D tiles. */
+	const is3d = $derived(renderer === '3d' && !threeError);
+	const showFullPage = $derived((renderer === '3d' && !threeError) || (renderer === 'pixi' && !pixiError));
+
+	function changeRenderer() {
+		pixiReady = false;
+		pixiError = null;
+		threeReady = false;
+		threeError = null;
+		if (storageKey) {
+			try {
+				localStorage.setItem(storageKey, renderer);
+			} catch {
+				// storage unavailable: the choice lasts for this visit
+			}
+		}
+	}
+
+	function retry3d() {
+		threeReady = false;
+		threeError = null;
+	}
 	/**
 	 * Full-page preview: the map card becomes a viewport overlay so the whole
 	 * city fits at the largest tile size the window allows, instead of the
@@ -113,23 +158,29 @@
 	let viewportW = $state(1440);
 
 	const TILE = $derived.by(() => {
+		// In 3D the board is foreshortened vertically and reserves room for building tops
+		// above row 0, so the same pixel budget shows a slightly larger tile.
+		const rowsNeeded = is3d ? city.height * SIN + TOP_PAD : Math.max(city.height, 1);
 		if (fullView) {
-			const byHeight = Math.floor((viewportH - 96) / Math.max(city.height, 1));
+			const byHeight = Math.floor((viewportH - 96) / rowsNeeded);
 			const byWidth = Math.floor((viewportW - 48) / Math.max(city.width, 1));
 			// A 14px floor would overflow a phone: the whole city must fit here.
 			return Math.max(8, Math.min(64, byHeight, byWidth));
 		}
 		const hudSpace = 415;
 		const sidePanelSpace = viewportW >= 1024 ? 465 : 68;
-		const byHeight = Math.floor((viewportH - hudSpace) / Math.max(city.height, 1));
+		const byHeight = Math.floor((viewportH - hudSpace) / rowsNeeded);
 		const byWidth = Math.floor((viewportW - sidePanelSpace) / Math.max(city.width, 1));
 		return Math.max(14, Math.min(32, byHeight, byWidth));
 	});
 
-	// Full page exists to inspect the large Pixi render, not to enlarge the
-	// HTML fallback, so it closes whenever Pixi is no longer the active view.
+	/** Board box in CSS pixels: square tiles in 2D, the pitched 3D projection otherwise. */
+	const boardSize = $derived(is3d ? boardBox(city.width, city.height, TILE) : { width: city.width * TILE, height: city.height * TILE });
+
+	// Full page enlarges the GPU renderers, not the HTML fallbacks, so it closes
+	// whenever neither WebGL view is active.
 	$effect(() => {
-		if ((renderer !== 'pixi' || pixiError) && fullView) fullView = false;
+		if (!showFullPage && fullView) fullView = false;
 	});
 
 	$effect(() => {
@@ -320,6 +371,9 @@
 		// transition mid-flight (see lastMove).
 		if (tiles === 0) return prev.ms;
 		if (moveMs === 0) return 0;
+		// The 3D scene only glides adjacent steps (never a shortcut across a block); its
+		// DOM badge must snap on longer jumps so the number stays on the car.
+		if (is3d && tiles > 1) return 0;
 		return Math.min(moveMs * tiles, MAX_GLIDE_MS);
 	}
 
@@ -427,6 +481,37 @@
 		return `${status}${pending}${site.fleetNumbers.length ? `, fleet ${site.fleetNumbers.join(', ')}` : ''}`;
 	}
 
+	/** Top of a tile's ground rectangle, in board pixels; square tiles in 2D, pitched in 3D. */
+	function rowTop(y: number): number {
+		return is3d ? tileTop(y, TILE) : y * TILE;
+	}
+
+	const rowHeight = $derived(is3d ? tileHeight(TILE) : TILE);
+	const pointAt = (x: number, y: number) => (is3d ? projectTile(x, y, TILE) : { x: x + 0.5, y: y + 0.5 });
+	const highlightRects = $derived(
+		[...highlightTiles].map((key) => {
+			const [x, y] = key.split(',').map(Number);
+			return { key, x, y };
+		})
+	);
+
+	/** Tooltip text for a 3D tile under the pointer; mirrors the 2D tile and car titles. */
+	function describeTile(x: number, y: number): string {
+		const ch = rows[y]?.[x];
+		if (ch === undefined) return '';
+		const here = carsAt.get(`${x},${y}`) ?? [];
+		if (here.length > 0) {
+			const names = here
+				.map((car) => `${car.name} (${car.state}${car.cargo.length ? ', carrying an order' : assignedCarIds.has(car.id) ? ', assigned to an order' : ''}${(car.towCooldownTicks ?? 0) > 0 ? `, resting ${car.towCooldownTicks ?? 0} ticks after a tow` : ''})`)
+				.join(', ');
+			return `${here.length} car${here.length === 1 ? '' : 's'} at ${x},${y}, ${names}${here.length > 1 ? ' — click to cycle' : ''}`;
+		}
+		const label = carIndex(ch) === null ? glyphStyle(ch).label : carGlyphStyle().label;
+		const site = siteStates.get(`${x},${y}`);
+		const customer = customerAt.get(`${x},${y}`);
+		return `${label}${site ? ` — ${siteStatusLabel(site)}` : ''}${customer ? ` — ${relationshipLabel(customer)}` : ''} [${x},${y}]`;
+	}
+
 	function handleTile(x: number, y: number) {
 		if (onBuildTile && !disabled) { onBuildTile(x, y); return; }
 		if (onDriveTo && !disabled && !(carsAt.get(`${x},${y}`)?.length)) { onDriveTo(x, y); return; }
@@ -465,68 +550,114 @@
 	<div class="mb-3 flex flex-wrap items-center gap-2 text-xs text-muted">
 		<label class="flex min-h-11 items-center gap-2">
 			Map renderer
-			<select class="db-input min-h-11" bind:value={renderer} onchange={() => { pixiReady = false; pixiError = null; }}>
-				<option value="current">Current map</option>
-				<option value="pixi">PixiJS prototype</option>
+			<select class="db-input min-h-11" bind:value={renderer} onchange={changeRenderer}>
+				<option value="3d">3D city</option>
+				<option value="current">2D tiles</option>
+				<option value="pixi">2D PixiJS prototype</option>
 			</select>
 		</label>
-		{#if renderer === 'pixi'}
-			{#if !pixiError}
-				<button
-					type="button"
-					class="min-h-11 rounded-lg border border-edge-strong px-3 font-semibold text-body"
-					aria-pressed={fullView}
-					onclick={() => (fullView = !fullView)}
-				>
-					{fullView ? 'Exit full page (Esc)' : 'Full page'}
-				</button>
+		{#if showFullPage}
+			<button
+				type="button"
+				class="min-h-11 rounded-lg border border-edge-strong px-3 font-semibold text-body"
+				aria-pressed={fullView}
+				onclick={() => (fullView = !fullView)}
+			>
+				{fullView ? 'Exit full page (Esc)' : 'Full page'}
+			</button>
+		{/if}
+		{#if renderer === '3d'}
+			<span role="status">{threeError ? `3D unavailable: ${threeError} Showing 2D tiles.` : threeReady ? '3D city · click a tile to drive or build' : 'Loading the 3D city…'}</span>
+			{#if threeError}
+				<button type="button" class="min-h-11 rounded-lg border border-edge-strong px-3 font-semibold text-body" onclick={retry3d}>Try 3D again</button>
 			{/if}
-			<span role="status">{pixiError ? `PixiJS unavailable: ${pixiError} Current map remains active.` : pixiReady ? 'WebGL terrain + vehicles · existing controls' : 'Loading PixiJS; current map remains active…'}</span>
+		{:else if renderer === 'pixi'}
+			<span role="status">{pixiError ? `PixiJS unavailable: ${pixiError} 2D tiles remain active.` : pixiReady ? 'WebGL terrain + vehicles · existing controls' : 'Loading PixiJS; 2D tiles remain active…'}</span>
 		{/if}
 	</div>
 	<div
 		class="relative {fullView ? 'mx-auto my-auto' : 'mx-auto'}"
-		style="width: {city.width * TILE}px; height: {city.height * TILE}px;"
+		style="width: {boardSize.width}px; height: {boardSize.height}px;"
 	>
+		{#if is3d}
+			<Board3D
+				{city}
+				{cars}
+				tile={TILE}
+				{moveMs}
+				describe={describeTile}
+				onready={() => (threeReady = true)}
+				onerror={(message) => {
+					threeReady = false;
+					threeError = message;
+				}}
+				ontileclick={handleTile}
+			/>
+		{/if}
 		{#if renderer === 'pixi' && !pixiError}
 			<PixiMap {city} {cars} tile={TILE} {moveMs} onready={() => { pixiReady = true; }} onerror={(message) => { pixiReady = false; pixiError = message; }} />
 		{/if}
-		{#each rows as row, y (y)}
-			{#each [...row] as ch, x (x)}
-				{@const ci = carIndex(ch)}
-				{@const style = ci === null ? glyphStyle(ch) : carGlyphStyle()}
-				{@const here = carsAt.get(`${x},${y}`) ?? []}
-				{@const highlighted = highlightTiles.has(`${x},${y}`)}
-				{@const site = siteStates.get(`${x},${y}`)}
-				{@const customer = customerAt.get(`${x},${y}`)}
-				{@const siteState = site?.state}
-				{@const flush = ci !== null || ch === '.' || ch === 'L' || ch === ',' || ch === 'X' || ch === 'D' || ch === 'C' || ch === 'K' || ch === 'H' || ch === 'h' || ch === 'B' || ch === '#' || ch === '?'}
-				<button
-					type="button"
-					class="absolute flex items-center justify-center text-[12px] leading-none transition-[filter] hover:brightness-150 {flush
-						? 'rounded-none'
-						: 'rounded-[3px]'} {style.cls} {highlighted ? 'ring-2 ring-[var(--color-body)] z-10' : ''} {ch === 'B' ? 'roof' : ''} {ch === '#' ? 'water' : ''} {ch === ',' ? 'ground' : ''} {ch === '?' ? 'fog' : ''} {ch === 'X' ? 'works' : ''} {ch === '.' ? roadDirection(x, y) : ''}"
-					style="left: {x * TILE}px; top: {y * TILE}px; width: {flush ? TILE : TILE - 1}px; height: {flush
-						? TILE
-						: TILE - 1}px; background-position: {-x * TILE}px {-y * TILE}px; {ch === 'B' ? `border-top: ${rows[y - 1]?.[x] === 'B' ? 0 : 1}px solid var(--color-roof-edge); border-right: ${row[x + 1] === 'B' ? 0 : 1}px solid var(--color-roof-edge); border-bottom: ${rows[y + 1]?.[x] === 'B' ? 0 : 1}px solid var(--color-roof-edge); border-left: ${row[x - 1] === 'B' ? 0 : 1}px solid var(--color-roof-edge);` : ''}"
-					title="{style.label}{site ? ` — ${siteStatusLabel(site)}` : ''}{customer ? ` — ${relationshipLabel(customer)}` : ''} [{x},{y}]"
-					aria-label="{style.label} at {x},{y}{site ? `, ${siteStatusLabel(site)}` : ''}{customer ? `, ${relationshipLabel(customer)}` : ''}"
-					disabled={disabled || (here.length === 0 && !onDriveTo && !onBuildTile)}
-					tabindex={-1}
-					class:pixi-terrain={pixiReady}
-					onclick={() => handleTile(x, y)}
-				>
-					{#if ch === 'K' || ch === 'H' || ch === 'D' || ch === 'C' || ch === 'h'}
-						<span class="h-full w-full p-px {ch === 'h' ? 'text-[var(--color-customer)]' : 'text-white'} {siteState === 'carrying' ? 'drop-shadow-[0_0_4px_#f59e0b]' : siteState === 'assigned' ? 'drop-shadow-[0_0_4px_#0284c7]' : siteState === 'pending' ? 'drop-shadow-[0_0_4px_#dc2626]' : ''}"><MapIcon kind={ch} /></span>
-					{/if}
-					{#if ch === 'L'}<span class="h-full w-full p-px text-teal-900"><MapIcon kind="L" /></span>{/if}
-				</button>
+		{#if !is3d}
+			{#each rows as row, y (y)}
+				{#each [...row] as ch, x (x)}
+					{@const ci = carIndex(ch)}
+					{@const style = ci === null ? glyphStyle(ch) : carGlyphStyle()}
+					{@const here = carsAt.get(`${x},${y}`) ?? []}
+					{@const highlighted = highlightTiles.has(`${x},${y}`)}
+					{@const site = siteStates.get(`${x},${y}`)}
+					{@const customer = customerAt.get(`${x},${y}`)}
+					{@const siteState = site?.state}
+					{@const flush = ci !== null || ch === '.' || ch === 'L' || ch === ',' || ch === 'X' || ch === 'D' || ch === 'C' || ch === 'K' || ch === 'H' || ch === 'h' || ch === 'B' || ch === '#' || ch === '?'}
+					<button
+						type="button"
+						class="absolute flex items-center justify-center text-[12px] leading-none transition-[filter] hover:brightness-150 {flush
+							? 'rounded-none'
+							: 'rounded-[3px]'} {style.cls} {highlighted ? 'ring-2 ring-[var(--color-body)] z-10' : ''} {ch === 'B' ? 'roof' : ''} {ch === '#' ? 'water' : ''} {ch === ',' ? 'ground' : ''} {ch === '?' ? 'fog' : ''} {ch === 'X' ? 'works' : ''} {ch === '.' ? roadDirection(x, y) : ''}"
+						style="left: {x * TILE}px; top: {y * TILE}px; width: {flush ? TILE : TILE - 1}px; height: {flush
+							? TILE
+							: TILE - 1}px; background-position: {-x * TILE}px {-y * TILE}px; {ch === 'B' ? `border-top: ${rows[y - 1]?.[x] === 'B' ? 0 : 1}px solid var(--color-roof-edge); border-right: ${row[x + 1] === 'B' ? 0 : 1}px solid var(--color-roof-edge); border-bottom: ${rows[y + 1]?.[x] === 'B' ? 0 : 1}px solid var(--color-roof-edge); border-left: ${row[x - 1] === 'B' ? 0 : 1}px solid var(--color-roof-edge);` : ''}"
+						title="{style.label}{site ? ` — ${siteStatusLabel(site)}` : ''}{customer ? ` — ${relationshipLabel(customer)}` : ''} [{x},{y}]"
+						aria-label="{style.label} at {x},{y}{site ? `, ${siteStatusLabel(site)}` : ''}{customer ? `, ${relationshipLabel(customer)}` : ''}"
+						disabled={disabled || (here.length === 0 && !onDriveTo && !onBuildTile)}
+						tabindex={-1}
+						class:pixi-terrain={pixiReady}
+						onclick={() => handleTile(x, y)}
+					>
+						{#if ch === 'K' || ch === 'H' || ch === 'D' || ch === 'C' || ch === 'h'}
+							<span class="h-full w-full p-px {ch === 'h' ? 'text-[var(--color-customer)]' : 'text-white'} {siteState === 'carrying' ? 'drop-shadow-[0_0_4px_#f59e0b]' : siteState === 'assigned' ? 'drop-shadow-[0_0_4px_#0284c7]' : siteState === 'pending' ? 'drop-shadow-[0_0_4px_#dc2626]' : ''}"><MapIcon kind={ch} /></span>
+						{/if}
+						{#if ch === 'L'}<span class="h-full w-full p-px text-teal-900"><MapIcon kind="L" /></span>{/if}
+					</button>
+				{/each}
 			{/each}
-		{/each}
+		{/if}
+		{#if is3d}
+			{#each highlightRects as rect (rect.key)}
+				<div
+					class="pointer-events-none absolute z-10 rounded-[3px] ring-2 ring-[var(--color-body)]"
+					style="left: {rect.x * TILE}px; top: {rowTop(rect.y)}px; width: {TILE}px; height: {rowHeight}px;"
+					aria-hidden="true"
+				></div>
+			{/each}
+		{/if}
 		{#if plannedCar}
-			<svg class="pointer-events-none absolute inset-0 h-full w-full" aria-label="Planned route and numbered stops" role="img" viewBox={`0 0 ${city.width} ${city.height}`}>
-				<polyline points={plannedSteps.map(point => `${point.x + 0.5},${point.y + 0.5}`).join(' ')} fill="none" stroke="var(--db-accent)" stroke-width="0.13" />
-				{#each plannedCar.stops ?? [] as stop, i}<circle cx={stop.x + 0.5} cy={stop.y + 0.5} r="0.35" fill="white" stroke="var(--db-accent)" stroke-width="0.08" /><text x={stop.x + 0.5} y={stop.y + 0.65} text-anchor="middle" font-size="0.45">{i + 1}</text>{/each}
+			<svg
+				class="pointer-events-none absolute inset-0 h-full w-full"
+				aria-label="Planned route and numbered stops"
+				role="img"
+				viewBox={is3d ? `0 0 ${boardSize.width} ${boardSize.height}` : `0 0 ${city.width} ${city.height}`}
+			>
+				<polyline
+					points={plannedSteps.map((step) => { const p = pointAt(step.x, step.y); return `${p.x},${p.y}`; }).join(' ')}
+					fill="none"
+					stroke="var(--db-accent)"
+					stroke-width={is3d ? 3 : 0.13}
+				/>
+				{#each plannedCar.stops ?? [] as stop, i}
+					{@const p = pointAt(stop.x, stop.y)}
+					<circle cx={p.x} cy={p.y} r={is3d ? 7 : 0.35} fill="white" stroke="var(--db-accent)" stroke-width={is3d ? 1.5 : 0.08} />
+					<text x={p.x} y={p.y + (is3d ? 3.5 : 0.15)} text-anchor="middle" font-size={is3d ? 10 : 0.45}>{i + 1}</text>
+				{/each}
 			</svg>
 		{/if}
 
@@ -541,13 +672,14 @@
 				<!-- Hidden cars retain their elements so promotion still animates. -->
 				<button
 					type="button"
-					class="absolute flex items-center justify-center rounded-[3px] bg-ink text-[12px] leading-none font-bold text-white {d.first
+					class="absolute flex items-center justify-center rounded-[3px] bg-[#1e1b4b] text-[12px] leading-none font-bold text-white {d.first
 						? 'pointer-events-auto'
 						: 'invisible'} {selected
 						? 'z-20 ring-2 ring-[var(--db-accent)] ring-offset-1 ring-offset-[var(--color-map)]'
 						: 'z-10'} {carrying ? 'drop-shadow-[0_0_4px_#f59e0b]' : assigned ? 'drop-shadow-[0_0_4px_#0284c7]' : ''}"
-					style="left: {car.x * TILE}px; top: {car.y * TILE}px; width: {TILE}px; height: {TILE}px; transition: left {d.glideMs}ms linear, top {d.glideMs}ms linear;"
+					style="left: {car.x * TILE}px; top: {rowTop(car.y)}px; width: {TILE}px; height: {rowHeight}px; transition: left {d.glideMs}ms linear, top {d.glideMs}ms linear;"
 					class:pixi-car={pixiReady}
+					class:board3d-car={is3d}
 					title="{d.here.map((c) => `${c.name} (${c.state}${c.cargo.length ? ', carrying an order' : assignedCarIds.has(c.id) ? ', assigned to an order' : ''}${(c.towCooldownTicks ?? 0) > 0 ? `, resting ${c.towCooldownTicks ?? 0} ticks after a tow` : ''})`).join(', ')}{d.here.length > 1
 						? ` — ${d.here.length} cars here; click to cycle`
 						: ''} [{car.x},{car.y}]"
@@ -564,10 +696,10 @@
 					{#if carrying || assigned}
 						<span class="absolute -top-0.5 -left-0.5 h-1.5 w-1.5 rounded-full ring-1 {carrying ? 'bg-amber-300 ring-amber-900' : 'bg-sky-300 ring-sky-900'}" aria-hidden="true"></span>
 					{/if}
-					<span class="absolute -right-1 -bottom-1 rounded-full bg-ink px-0.5 text-[9px] leading-none text-white">{d.digit}</span>
+					<span class="absolute -right-1 -bottom-1 rounded-full bg-[#1e1b4b] px-0.5 text-[9px] leading-none text-white">{d.digit}</span>
 					{#if d.first && d.here.length > 1}
 						<span
-							class="absolute -top-0.5 -right-0.5 rounded-full bg-ink px-1 text-[11px] font-bold text-white"
+							class="absolute -top-0.5 -right-0.5 rounded-full bg-[#1e1b4b] px-1 text-[11px] font-bold text-white"
 							>×{d.here.length}</span
 						>
 					{/if}
@@ -583,7 +715,7 @@
 						<button
 							type="button"
 							class="pointer-events-auto absolute rounded-full border-2 {ringClass[tone]}"
-							style="left: {customer.x * TILE}px; top: {customer.y * TILE}px; width: {TILE}px; height: {TILE}px;"
+							style="left: {customer.x * TILE}px; top: {rowTop(customer.y)}px; width: {TILE}px; height: {rowHeight}px;"
 							title={relationshipLabel(customer)}
 							aria-label="Win back {relationshipLabel(customer)}"
 							onclick={() => { winBackId = customer.id; winBackError = null; }}
@@ -591,7 +723,7 @@
 					{:else}
 						<span
 							class="absolute rounded-full border-2 {ringClass[tone]}"
-							style="left: {customer.x * TILE}px; top: {customer.y * TILE}px; width: {TILE}px; height: {TILE}px;"
+							style="left: {customer.x * TILE}px; top: {rowTop(customer.y)}px; width: {TILE}px; height: {rowHeight}px;"
 							aria-hidden="true"
 							data-satisfaction={tone}
 						></span>
@@ -602,29 +734,29 @@
 		<!-- Keep endpoint status visible even when a vehicle covers its tile. -->
 		<div class="pointer-events-none absolute inset-0 z-30" aria-hidden="true">
 			{#each [...siteStates.values()] as site (`${site.x},${site.y}`)}
-				<span class="absolute h-1.5 w-1.5 rounded-full ring-1 {site.state === 'carrying' ? 'bg-amber-300 ring-amber-900 drop-shadow-[0_0_4px_#f59e0b]' : site.state === 'assigned' ? 'bg-sky-300 ring-sky-900 drop-shadow-[0_0_4px_#0284c7]' : 'bg-red-500 ring-red-900 drop-shadow-[0_0_4px_#dc2626]'}" style="left: {(site.x + 1) * TILE - 4}px; top: {site.y * TILE - 2}px;"></span>
+				<span class="absolute h-1.5 w-1.5 rounded-full ring-1 {site.state === 'carrying' ? 'bg-amber-300 ring-amber-900 drop-shadow-[0_0_4px_#f59e0b]' : site.state === 'assigned' ? 'bg-sky-300 ring-sky-900 drop-shadow-[0_0_4px_#0284c7]' : 'bg-red-500 ring-red-900 drop-shadow-[0_0_4px_#dc2626]'}" style="left: {(site.x + 1) * TILE - 4}px; top: {rowTop(site.y) - 2}px;"></span>
 				{#if site.hasPending && site.state !== 'pending'}
-					<span class="absolute h-1.5 w-1.5 rounded-full bg-red-500 ring-1 ring-red-900 drop-shadow-[0_0_4px_#dc2626]" style="left: {site.x * TILE - 2}px; top: {site.y * TILE - 2}px;"></span>
+					<span class="absolute h-1.5 w-1.5 rounded-full bg-red-500 ring-1 ring-red-900 drop-shadow-[0_0_4px_#dc2626]" style="left: {site.x * TILE - 2}px; top: {rowTop(site.y) - 2}px;"></span>
 				{/if}
 				{#if site.fleetNumbers.length}
-					<span class="absolute whitespace-nowrap rounded-sm bg-ink px-0.5 text-[9px] leading-none font-bold tabular-nums text-white" style="left: {(site.x + 1) * TILE - 2}px; top: {(site.y + 1) * TILE - 5}px; transform: translateX(-50%);">{site.fleetNumbers.join(',')}</span>
+					<span class="absolute whitespace-nowrap rounded-sm bg-[#1e1b4b] px-0.5 text-[9px] leading-none font-bold tabular-nums text-white" style="left: {(site.x + 1) * TILE - 2}px; top: {rowTop(site.y) + rowHeight - 5}px; transform: translateX(-50%);">{site.fleetNumbers.join(',')}</span>
 				{/if}
 			{/each}
 		</div>
 		<div class="pointer-events-none absolute inset-0 z-30">
 			{#each preparingKitchens as kitchen (kitchen.id)}
-				<span role="img" class="absolute rounded-sm bg-white px-0.5 text-[9px] font-semibold leading-none tabular-nums text-[var(--color-kitchen)] ring-1 ring-[var(--color-kitchen)]" style="left: {kitchen.x * TILE}px; top: {(kitchen.y + 1) * TILE - 7}px;" title="{kitchen.name}: {kitchen.queueLength} preparing / {kitchen.slots} slots" aria-label="{kitchen.name}: {kitchen.queueLength} preparing / {kitchen.slots} slots">{kitchen.queueLength}/{kitchen.slots}</span>
+				<span role="img" class="absolute rounded-sm bg-white px-0.5 text-[9px] font-semibold leading-none tabular-nums text-[var(--color-kitchen)] ring-1 ring-[var(--color-kitchen)]" style="left: {kitchen.x * TILE}px; top: {rowTop(kitchen.y) + rowHeight - 7}px;" title="{kitchen.name}: {kitchen.queueLength} preparing / {kitchen.slots} slots" aria-label="{kitchen.name}: {kitchen.queueLength} preparing / {kitchen.slots} slots">{kitchen.queueLength}/{kitchen.slots}</span>
 			{/each}
 		</div>
 		<div class="pointer-events-none absolute inset-0 z-30">
 			{#each disruptionOverlays as overlay (overlay.id)}
-				<span role="img" aria-label={overlay.label} title={overlay.label} data-disruption={overlay.kind} class="absolute flex items-center justify-center text-[11px] font-bold {overlay.kind === 'storm' ? 'bg-sky-900/25 ring-1 ring-inset ring-sky-800/50' : overlay.kind === 'festival' ? 'bg-fuchsia-400/25 ring-1 ring-inset ring-fuchsia-700/60' : 'rounded-sm bg-amber-100 text-amber-950 ring-1 ring-amber-800'}" style="left: {overlay.x * TILE}px; top: {overlay.y * TILE}px; width: {TILE}px; height: {TILE}px;">
+				<span role="img" aria-label={overlay.label} title={overlay.label} data-disruption={overlay.kind} class="absolute flex items-center justify-center text-[11px] font-bold {overlay.kind === 'storm' ? 'bg-sky-900/25 ring-1 ring-inset ring-sky-800/50' : overlay.kind === 'festival' ? 'bg-fuchsia-400/25 ring-1 ring-inset ring-fuchsia-700/60' : 'rounded-sm bg-amber-100 text-amber-950 ring-1 ring-amber-800'}" style="left: {overlay.x * TILE}px; top: {rowTop(overlay.y)}px; width: {TILE}px; height: {rowHeight}px;">
 					{overlay.kind === 'outage' ? 'ϟ×' : overlay.kind === 'strike' ? '⏸' : overlay.kind === 'festival' ? '✦' : ''}
 				</span>
 			{/each}
 		</div>
 		{#if buildGhost}
-			<div role="img" aria-label="Build preview: {buildGhost.kind} at {buildGhost.x},{buildGhost.y}, {buildGhost.valid === null ? 'checking' : buildGhost.valid ? 'valid' : 'invalid'}" class="pointer-events-none absolute z-40 flex items-center justify-center border-2 border-dashed text-[10px] font-bold {buildGhost.valid === null ? 'border-slate-800 bg-slate-100/80 text-slate-950' : buildGhost.valid ? 'border-emerald-800 bg-emerald-100/80 text-emerald-950' : 'border-red-800 bg-red-100/80 text-red-950'}" style="left: {buildGhost.x * TILE}px; top: {buildGhost.y * TILE}px; width: {TILE}px; height: {TILE}px;">
+			<div role="img" aria-label="Build preview: {buildGhost.kind} at {buildGhost.x},{buildGhost.y}, {buildGhost.valid === null ? 'checking' : buildGhost.valid ? 'valid' : 'invalid'}" class="pointer-events-none absolute z-40 flex items-center justify-center border-2 border-dashed text-[10px] font-bold {buildGhost.valid === null ? 'border-slate-800 bg-slate-100/80 text-slate-950' : buildGhost.valid ? 'border-emerald-800 bg-emerald-100/80 text-emerald-950' : 'border-red-800 bg-red-100/80 text-red-950'}" style="left: {buildGhost.x * TILE}px; top: {rowTop(buildGhost.y)}px; width: {TILE}px; height: {rowHeight}px;">
 				{BUILD_KINDS.find(option => option.kind === buildGhost.kind)?.glyph}
 			</div>
 		{/if}
@@ -658,7 +790,7 @@
 		</span>
 		<span class="flex items-center gap-1">
 			<span
-				class="inline-flex h-4 w-4 items-center justify-center rounded-[2px] bg-ink p-px text-white"
+				class="inline-flex h-4 w-4 items-center justify-center rounded-[2px] bg-[#1e1b4b] p-px text-white"
 				aria-hidden="true"><MapIcon kind="van" /></span
 			>car
 		</span>
@@ -754,4 +886,7 @@
 	.pixi-terrain { opacity: 0; }
 	.pixi-car { background: transparent; }
 	.pixi-car > span:first-child { visibility: hidden; }
+	/* The 3D canvas draws the cars; the DOM button keeps its digit, AUTO and markers. */
+	.board3d-car { background: transparent; }
+	.board3d-car > span:first-child { visibility: hidden; }
 </style>

@@ -312,7 +312,7 @@
 														}}
 													>
 														<span class="flex items-center gap-1 font-semibold text-body">
-															<span class="rounded bg-ink px-1 text-[10px] text-white">{cars.findIndex((c) => c.id === row.car.id) + 1}</span>
+															<span class="rounded bg-[#1e1b4b] px-1 text-[10px] text-white">{cars.findIndex((c) => c.id === row.car.id) + 1}</span>
 															{row.car.name}
 														</span>
 														<span class="mt-0.5 block text-faint">

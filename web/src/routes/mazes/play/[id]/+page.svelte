@@ -8,6 +8,10 @@
 	import { unwrap } from '@drbrain/ui/graphql';
 	import AiPromptCard from '@drbrain/ui/components/AiPromptCard.svelte';
 	import Board from '$lib/mazes/components/Board.svelte';
+	import Board3D from '$lib/mazes/scene/Board3D.svelte';
+	import type { MazesSceneView } from '$lib/mazes/scene/board';
+	import BoardModeToggle from '$lib/board3d/BoardModeToggle.svelte';
+	import { readBoardMode, saveBoardMode, type BoardMode } from '$lib/board3d/mode';
 	import ConnectionBadge from '@drbrain/ui/components/ConnectionBadge.svelte';
 	import Dpad from '$lib/mazes/components/Dpad.svelte';
 	import Keyring from '$lib/mazes/components/Keyring.svelte';
@@ -183,6 +187,31 @@
 	function onpeek(l: number) {
 		peek = l === playerLevel ? null : l;
 	}
+
+	// 3D is the default; a saved 2D choice or a WebGL failure shows the SVG board.
+	const BOARD_KEY = 'drbrain-mazes.board';
+	let boardMode = $state<BoardMode>(readBoardMode(BOARD_KEY));
+	let board3dError = $state<string | null>(null);
+	const show3d = $derived(boardMode === '3d' && !board3dError);
+
+	function chooseBoard(mode: BoardMode) {
+		boardMode = mode;
+		board3dError = null;
+		saveBoardMode(BOARD_KEY, mode);
+	}
+
+	const sceneView = $derived<MazesSceneView | null>(
+		session
+			? {
+					view: shown?.view ?? session.view,
+					remembered: shown?.remembered ?? false,
+					game: session.state,
+					lastEvent: session.lastEvent,
+					bumpKey: frame?.replaying ? 0 : session.seq,
+					facing: frame?.facing ?? null
+				}
+			: null
+	);
 </script>
 
 <svelte:head><title>{pageTitle(session?.map.name)}</title></svelte:head>
@@ -237,17 +266,27 @@
 						>
 					{/if}
 				</div>
+				<div class="flex flex-wrap items-center gap-3 text-xs text-[var(--db-muted)]">
+					<BoardModeToggle mode={show3d ? '3d' : '2d'} onchange={chooseBoard} />
+					{#if board3dError}
+						<p role="status">{board3dError} Showing the 2D board instead.</p>
+					{/if}
+				</div>
 				<div class="flex flex-col items-start gap-4 sm:flex-row">
 					<div class="w-full min-w-0 flex-1">
-					<Board
-						view={shown?.view ?? session.view}
-						remembered={shown?.remembered ?? false}
-						game={session.state}
-						lastEvent={session.lastEvent}
-						bumpKey={frame?.replaying ? 0 : session.seq}
-						facing={frame?.facing}
-						onmove={!owned || liveTerminal ? undefined : move}
-					/>
+						{#if show3d && sceneView}
+							<Board3D data={sceneView} onerror={(message) => (board3dError = message)} />
+						{:else}
+							<Board
+								view={shown?.view ?? session.view}
+								remembered={shown?.remembered ?? false}
+								game={session.state}
+								lastEvent={session.lastEvent}
+								bumpKey={frame?.replaying ? 0 : session.seq}
+								facing={frame?.facing}
+								onmove={!owned || liveTerminal ? undefined : move}
+							/>
+						{/if}
 					</div>
 					<div class="flex shrink-0 flex-col items-start gap-2">
 						<Tower levelCount={session.map.levelCount} current={playerLevel} viewing={level} {known} {onpeek} />

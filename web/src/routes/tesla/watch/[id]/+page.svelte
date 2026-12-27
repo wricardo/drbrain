@@ -3,10 +3,15 @@
 	import { page } from '$app/stores';
 	import { getContextClient, queryStore, gql } from '@urql/svelte';
 	import { createClient as createWsClient } from 'graphql-ws';
-	import { directionGlyph, hasDirections } from '$lib/tesla/directional';
 	import { CAN_PLAY_QUERY, MAPS_QUERY, MOVE_MUTATION, RESET_MUTATION } from '$lib/tesla/queries';
 	import { mapLabel, nextMap as nextMapAfter, type MapSummary } from '$lib/tesla/maps';
-	import { crashDirections, crashWarning } from '$lib/tesla/crash';
+	import { crashDirections, crashSite, crashWarning, isOlderState, lossReason } from '$lib/tesla/crash';
+	import { windowCells, type KnownCells } from '$lib/tesla/scene/board';
+	import type { BoardView } from '$lib/tesla/scene/renderer';
+	import Board3D from '$lib/tesla/scene/Board3D.svelte';
+	import BoardTable from '$lib/tesla/components/BoardTable.svelte';
+	import BoardModeToggle from '$lib/board3d/BoardModeToggle.svelte';
+	import { readBoardMode, saveBoardMode, type BoardMode } from '$lib/board3d/mode';
 	import { createGameSession } from '$lib/tesla/createSession';
 	import { ownerTokenFor } from '$lib/tesla/sessionTokens';
 	import AiPromptCard from '@drbrain/ui/components/AiPromptCard.svelte';
@@ -26,6 +31,7 @@
 					playerPos { x y }
 					nearbyGrid { type visited id allowedDirections }
 					currentMoves { fromPosition { x y } toPosition { x y } success }
+					visitedParks { id visited }
 				}
 			}
 		}
@@ -49,6 +55,7 @@
 				playerPos { x y }
 				nearbyGrid { type visited id allowedDirections }
 				currentMoves { fromPosition { x y } toPosition { x y } success }
+				visitedParks { id visited }
 			}
 		}
 	`;
@@ -115,6 +122,7 @@
 		playerPos: Position;
 		nearbyGrid: Cell[][];
 		currentMoves: MoveHistoryEntry[];
+		visitedParks: { id: string; visited: boolean }[];
 	};
 
 	function withStableFogState(nextState: GameState, previousState: GameState | null): GameState {
@@ -127,7 +135,12 @@
 		};
 	}
 
-	let liveState = $state<GameState | null>(null);
+	// Replaced as a whole on every update, never mutated.
+	let liveState = $state.raw<GameState | null>(null);
+	function applyState(next: GameState) {
+		if (!isOlderState(next, liveState)) liveState = withStableFogState(next, liveState);
+	}
+
 	let connection = $state<ConnectionState>('connecting');
 	let initialLoading = $state(true);
 	let initialError = $state<string | null>(null);
@@ -143,7 +156,7 @@
 	let manualAnimationTimer: ReturnType<typeof setTimeout> | null = null;
 
 	const gameState = $derived<GameState | null>(liveState);
-	let fullGrid = $state<Cell[][] | null>(null);
+	let fullGrid = $state.raw<Cell[][] | null>(null);
 	// Set by the home page when it auto-generated the fog password for this session.
 	const generatedFogPassword = typeof localStorage !== 'undefined' ? (localStorage.getItem(`fogPassword:${sessionId}`) ?? '') : '';
 	let gridPasswordInput = $state(generatedFogPassword);
@@ -151,6 +164,7 @@
 	let fullGridError = $state<string | null>(null);
 	let loadingFullGrid = $state(false);
 	let autoLoadedNonFogGrid = $state(false);
+	let autoGridFailed = $state(false);
 	let fullGridMode = $state<'none' | 'auto' | 'password'>('none');
 	const isUsingFullGrid = $derived(!!fullGrid);
 	const displayPlayerPos = $derived(
@@ -161,31 +175,63 @@
 	const fullMapRevealed = $derived(!!gameState?.fogEnabled && !!gameState?.victory);
 	const showFogMaskBoard = $derived(fogBoardVisible && !isUsingFullGrid);
 	const boardSize = $derived<number>(fogBoardVisible ? (sessionGridSize ?? 0) : activeGrid.length);
-	const boardIndices = $derived<number[]>(Array.from({ length: boardSize }, (_, i) => i));
 	const isLargeMap = $derived((boardSize ?? 0) >= 30);
 
 	const isOver = $derived(!!gameState && (gameState.gameOver || gameState.victory));
-	const outOfBattery = $derived(!!gameState && gameState.gameOver && !gameState.victory && gameState.battery <= 0);
+	const loss = $derived(gameState ? lossReason(gameState) : null);
+	const outOfBattery = $derived(loss === 'battery');
 	const batteryPct = $derived(
 		gameState && gameState.maxBattery > 0 ? Math.max(0, Math.min(100, (gameState.battery / gameState.maxBattery) * 100)) : 0
 	);
 	const lowBattery = $derived(!!gameState && !isOver && batteryPct <= 25);
-	// The server writes the crash site into the message, e.g. "... [Hit: water at (9,6)]".
-	const crashCell = $derived.by<Position | null>(() => {
-		if (!gameState?.gameOver || gameState.victory) return null;
-		const m = /\((\d+),\s*(\d+)\)/.exec(gameState.message ?? '');
-		return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
-	});
+	const crashCell = $derived<Position | null>(loss === 'crash' ? crashSite(gameState?.message) : null);
 	const endDetail = $derived.by(() => {
 		const msg = gameState?.message ?? '';
 		return /\[(.+?)\]/.exec(msg)?.[1] ?? (outOfBattery ? 'The battery ran out away from a charger.' : msg);
 	});
 
-	let blockedCell = $state<Position | null>(null);
+	let blockedCell = $state.raw<Position | null>(null);
 	let blockedTimer: ReturnType<typeof setTimeout> | null = null;
 	let moveErrorTimer: ReturnType<typeof setTimeout> | null = null;
 	let resetArmed = $state(false);
 	let resetArmTimer: ReturnType<typeof setTimeout> | null = null;
+
+	// ---- board view: 3D unless the player chose 2D or this browser cannot draw it ----
+	const BOARD_KEY = 'drbrain-tesla.board';
+	let boardMode = $state<BoardMode>(readBoardMode(BOARD_KEY));
+	let board3dError = $state<string | null>(null);
+	let settledMoves = $state(-1);
+	const show3d = $derived(boardMode === '3d' && !board3dError);
+
+	function chooseBoard(mode: BoardMode) {
+		boardMode = mode;
+		board3dError = null;
+		settledMoves = -1;
+		saveBoardMode(BOARD_KEY, mode);
+	}
+
+	const visitedParkIds = $derived(new Set((gameState?.visitedParks ?? []).filter((park) => park.visited).map((park) => park.id)));
+	const knownCells = $derived.by<KnownCells | null>(() => {
+		if (fullGrid) return fullGrid;
+		if (!gameState || !sessionGridSize) return null;
+		// Without fog the whole map is on its way; do not flash the small window first.
+		if (!gameState.fogEnabled && !autoGridFailed) return null;
+		return windowCells(sessionGridSize, gameState.playerPos, gameState.nearbyGrid);
+	});
+	const boardView = $derived.by<BoardView | null>(() => {
+		if (!gameState || !knownCells) return null;
+		return {
+			cells: knownCells,
+			visited: visitedParkIds,
+			car: gameState.playerPos,
+			moves: gameState.currentMoves.filter((move) => move.success),
+			totalMoves: gameState.totalMoves,
+			resetCount: gameState.resetCount,
+			crash: crashCell,
+			blocked: blockedCell,
+			outOfBattery
+		};
+	});
 
 	function flashBlocked(pos: Position) {
 		if (blockedTimer) clearTimeout(blockedTimer);
@@ -223,7 +269,7 @@
 				next(data: { data?: { teslaSessionUpdated?: GameState } }) {
 					const gs = data.data?.teslaSessionUpdated;
 					if (!gs) return;
-					liveState = withStableFogState(gs, liveState);
+					applyState(gs);
 				},
 				error(err) {
 					console.error('WS error', err);
@@ -250,7 +296,7 @@
 				if (result.error) throw result.error;
 				const initialState = result.data?.gameState as GameState | undefined;
 				if (!initialState) throw new Error('Session state is unavailable');
-				liveState = withStableFogState(initialState, liveState);
+				applyState(initialState);
 			} catch (err) {
 				if (cancelled) return;
 				initialError = err instanceof Error ? err.message : 'Failed to load session state';
@@ -391,7 +437,10 @@ ${
 		if (!isOver) resultDismissed = false;
 	});
 	// Spectators never get the result modal: its actions all require the owner token.
-	const showResult = $derived(canControl && isOver && !resultDismissed);
+	// In 3D it waits until the car has visibly finished its last move.
+	const showResult = $derived(
+		canControl && isOver && !resultDismissed && (!show3d || settledMoves >= (gameState?.totalMoves ?? 0))
+	);
 	let startingNext = $state(false);
 	let nextError = $state<string | null>(null);
 
@@ -443,7 +492,7 @@ ${
 		if (gameState.gameOver)
 			return {
 				label: 'Lost',
-				reason: outOfBattery ? 'out of battery' : 'crashed',
+				reason: loss === 'battery' ? 'out of battery' : loss === 'limit' ? 'move limit reached' : 'crashed',
 				tone: 'lost'
 			};
 		if (gameState.totalMoves === 0)
@@ -493,17 +542,6 @@ ${
 		fullGridError = null;
 	}
 
-	async function refreshFullGridIfUnlocked() {
-		if (fullGridMode !== 'password') return;
-		if (!appliedGridPassword) return;
-		try {
-			fullGrid = await fetchFullGrid(appliedGridPassword);
-		} catch {
-			fullGrid = null;
-			fullGridMode = 'none';
-		}
-	}
-
 	$effect(() => {
 		const gs = gameState;
 		if (!gs) return;
@@ -533,7 +571,8 @@ ${
 				fullGrid = grid;
 				fullGridMode = 'auto';
 			} catch {
-				// If this fails we fall back to nearbyGrid rendering.
+				// Fall back to nearbyGrid rendering.
+				autoGridFailed = true;
 			}
 		})();
 	});
@@ -581,7 +620,7 @@ ${
 			animatedTrailKeys = new Set(trail);
 
 			manualAnimationTimer = setTimeout(() => {
-				liveState = nextState;
+				applyState(nextState);
 				lastAnimationSignature = (nextState.currentMoves ?? [])
 					.filter((move) => move.success)
 					.map((move) => `${move.fromPosition.x},${move.fromPosition.y}>${move.toPosition.x},${move.toPosition.y}`)
@@ -616,14 +655,11 @@ ${
 			if (!move) throw new Error('Move did not return a response');
 			const nextState = move.gameState as GameState | null;
 			const normalizedNextState = nextState ? withStableFogState(nextState, liveState) : null;
-			const shouldAnimateManual = !!nextState && !(gameState?.fogEnabled && !isUsingFullGrid);
+			const shouldAnimateManual = !show3d && !!nextState && !(gameState?.fogEnabled && !isUsingFullGrid);
 			if (move.success && normalizedNextState && from && !positionsEqual(from, normalizedNextState.playerPos) && shouldAnimateManual) {
 				animateManualMove(from, normalizedNextState.playerPos, normalizedNextState);
 			} else {
-				if (normalizedNextState) liveState = normalizedNextState;
-			}
-			if (gameState?.fogEnabled === false) {
-				await refreshFullGridIfUnlocked();
+				if (normalizedNextState) applyState(normalizedNextState);
 			}
 			if (!move.success) {
 				showMoveError(move.message || `Could not move ${direction.toLowerCase()}`);
@@ -658,7 +694,7 @@ ${
 
 			const resetState = result.data?.reset;
 			if (!resetState) throw new Error('Reset did not return a game state');
-			liveState = withStableFogState(resetState, liveState);
+			applyState(resetState);
 			blockedCell = null;
 			animatedPos = null;
 			animatedTrailKeys = new Set();
@@ -667,9 +703,6 @@ ${
 			manualAnimationTimer = null;
 			lastAnimationSignature = '';
 			lastAnimationMoveCount = 0;
-			if (gameState?.fogEnabled === false) {
-				await refreshFullGridIfUnlocked();
-			}
 		} catch (err) {
 			showMoveError(err instanceof Error ? err.message : 'Reset failed');
 		} finally {
@@ -715,63 +748,9 @@ ${
 		};
 	});
 
-	function cellTextClass(cell: { type: string; allowedDirections?: string[] }): string {
-		return cell.type === 'road' && hasDirections(cell) ? 'text-orange-500 font-bold' : '';
-	}
-
-	function cellColorClass(cell: Cell): string {
-		switch (cell.type) {
-			case 'home':
-				return 'bg-red-500 border-red-200';
-			case 'park':
-				return cell.visited ? 'bg-emerald-800 border-emerald-700' : 'bg-emerald-500 border-emerald-200';
-			case 'supercharger':
-				return 'bg-yellow-400 border-yellow-200';
-			case 'water':
-				return 'bg-blue-400 border-blue-200';
-			case 'building':
-				return 'bg-slate-700 border-slate-600';
-			default:
-				return 'bg-white border-gray-100';
-		}
-	}
-
-	// Glyphs keep tile types readable without relying on colour alone.
-	function tileGlyph(cell: Cell): string {
-		switch (cell.type) {
-			case 'home':
-				return '⌂';
-			case 'park':
-				return cell.visited ? '✓' : '🌳';
-			case 'supercharger':
-				return '⚡';
-			case 'water':
-				return '≈';
-			default:
-				return '';
-		}
-	}
-
-	function tileGlyphClass(cell: Cell): string {
-		switch (cell.type) {
-			case 'home':
-			case 'water':
-				return 'text-white font-bold';
-			case 'park':
-				return cell.visited ? 'text-white font-bold' : '';
-			default:
-				return '';
-		}
-	}
-
-	function cellLabel(cell: Cell | null, isPlayer: boolean): string {
-		if (!cell) return isPlayer ? 'car' : 'hidden by fog';
-		return `${isPlayer ? 'car on ' : ''}${cell.type}${cell.visited ? ', visited' : ''}`;
-	}
-
 	$effect(() => {
 		if (isManualAnimating) return;
-		if (showFogMaskBoard) {
+		if (show3d || showFogMaskBoard) {
 			animatedPos = null;
 			animatedTrailKeys = new Set();
 			isAnimatingMoves = false;
@@ -877,6 +856,13 @@ ${
 	}
 
 	function getRenderedCell(x: number, y: number): Cell | null {
+		const cell = getKnownCell(x, y);
+		// The full grid is fetched once; visitedParks is current after every move and reset.
+		if (cell?.type !== 'park' || cell.visited === visitedParkIds.has(cell.id)) return cell;
+		return { ...cell, visited: !cell.visited };
+	}
+
+	function getKnownCell(x: number, y: number): Cell | null {
 		if (isUsingFullGrid) {
 			return fullGrid?.[y]?.[x] ?? null;
 		}
@@ -963,50 +949,31 @@ ${
 				</div>
 			{/if}
 
+			<div class="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 pt-3 sm:px-4 sm:pt-4 text-xs text-[var(--db-muted)]">
+				<BoardModeToggle mode={show3d ? '3d' : '2d'} onchange={chooseBoard} />
+				{#if board3dError}
+					<p role="status">{board3dError} Showing the 2D board instead.</p>
+				{/if}
+			</div>
+
 			<div class="p-3 sm:p-4 flex items-start board-pane">
-				{#if boardSize > 0}
-					<table
-						class="game-board border-collapse"
-						role="grid"
-						aria-label="Game board"
-						style={`--grid-size: ${boardSize}; --board-width: ${isLargeMap ? '92vw' : 'calc(100vw - 30rem)'}`}
-					>
-						<tbody>
-							{#each boardIndices as y}
-								<tr>
-									{#each boardIndices as x}
-										{@const cell = getRenderedCell(x, y)}
-										{@const isPlayer = isPlayerCell(x, y)}
-										{@const isTrail = isTrailCell(x, y)}
-										{@const isCrash = crashCell?.x === x && crashCell?.y === y}
-										{@const isBlocked = blockedCell?.x === x && blockedCell?.y === y}
-										<td
-											class="game-cell text-center border transition-colors
-										{cell ? cellColorClass(cell) : 'bg-slate-300 border-slate-400'}
-										{isTrail && !isPlayer ? 'ring-2 ring-inset ring-sky-300' : ''}
-										{cell?.visited && !isPlayer && cell.type !== 'park' ? 'opacity-60' : ''}"
-											class:crash-cell={isCrash}
-											class:blocked-flash={isBlocked}
-											role="gridcell"
-											aria-label={cellLabel(cell, isPlayer)}
-										>
-											{#if isPlayer}
-												{gameState?.gameOver && !gameState.victory && !crashCell ? '💥' : '🚗'}
-											{:else if isCrash}
-												💥
-											{:else if isTrail}
-												<span class="text-sky-500 leading-none">•</span>
-											{:else if cell && tileGlyph(cell)}
-												<span class="leading-none {tileGlyphClass(cell)}">{tileGlyph(cell)}</span>
-											{:else if cell && hasDirections(cell)}
-												<span class={`leading-none ${cellTextClass(cell)}`}>{directionGlyph(cell.allowedDirections)}</span>
-											{/if}
-										</td>
-									{/each}
-								</tr>
-							{/each}
-						</tbody>
-					</table>
+				{#if show3d && gameState}
+					<Board3D
+						view={boardView}
+						onsettled={(totalMoves) => (settledMoves = totalMoves)}
+						onerror={(message) => (board3dError = message)}
+					/>
+				{:else if boardSize > 0}
+					<BoardTable
+						size={boardSize}
+						large={isLargeMap}
+						cellAt={getRenderedCell}
+						isPlayer={isPlayerCell}
+						isTrail={isTrailCell}
+						crash={crashCell}
+						blocked={blockedCell}
+						lost={loss !== null}
+					/>
 				{:else if initialLoading}
 					<div class="flex items-center justify-center h-64 text-[var(--db-muted)]">
 						<div class="text-center">
@@ -1048,7 +1015,7 @@ ${
 					<span class="flex items-center gap-1"
 						><span class="inline-flex items-center justify-center w-4 h-4 rounded-sm bg-blue-400 text-white font-bold leading-none">≈</span> Water</span
 					>
-					<span class="flex items-center gap-1"><span class="inline-block w-4 h-4 rounded-sm bg-slate-700"></span> Blocked</span>
+					<span class="flex items-center gap-1"><span class="inline-block w-4 h-4 rounded-sm {show3d ? 'bg-[#cf9c74]' : 'bg-slate-700'}"></span> Blocked</span>
 					<span class="flex items-center gap-1"><span class="text-sky-500">•</span> Trail</span>
 				</div>
 				<a href="/tesla/lobby" class="hover:text-[var(--db-ink)] underline-offset-2 hover:underline transition-colors">← Back to sessions</a
@@ -1324,7 +1291,7 @@ ${
 {#if showResult && gameState}
 	<ResultModal
 		won={gameState.victory}
-		title={gameState.victory ? '🏆 You won!' : outOfBattery ? '🪫 Out of battery' : '💥 Crashed'}
+		title={gameState.victory ? '🏆 You won!' : loss === 'battery' ? '🪫 Out of battery' : loss === 'limit' ? '🛑 Move limit reached' : '💥 Crashed'}
 		detail={gameState.victory ? `All ${gameState.totalParks} parks in ${gameState.totalMoves} moves.` : endDetail}
 		moves={gameState.totalMoves}
 		parks={gameState.score}
@@ -1353,41 +1320,6 @@ ${
 		overflow: auto;
 	}
 
-	.game-board {
-		/* Floor shrinks with the grid so a 100x100 map stays inside the pane
-		   instead of a 28px-per-cell board (~2800px) overflowing the page. */
-		--cell-size: clamp(
-			max(0.5rem, min(1.75rem, calc(var(--board-width) / var(--grid-size) * 0.75))),
-			min(calc((var(--board-width) - 2rem) / var(--grid-size)), calc((100vh - 16rem) / var(--grid-size))),
-			4.1rem
-		);
-		margin-inline: auto;
-	}
-
-	.game-cell {
-		width: var(--cell-size);
-		height: var(--cell-size);
-		min-width: var(--cell-size);
-		font-size: calc(var(--cell-size) * 0.52);
-		line-height: 1;
-	}
-
-	.crash-cell {
-		position: relative;
-		z-index: 1;
-		outline: 3px solid var(--db-danger);
-		outline-offset: -3px;
-		animation: crash-pulse 1s ease-in-out infinite;
-	}
-
-	.blocked-flash {
-		position: relative;
-		z-index: 1;
-		outline: 3px solid var(--db-accent);
-		outline-offset: -3px;
-		animation: shake 0.35s ease-in-out;
-	}
-
 	.low-battery {
 		animation: crash-pulse 1.2s ease-in-out infinite;
 	}
@@ -1398,22 +1330,7 @@ ${
 		}
 	}
 
-	@keyframes shake {
-		0%,
-		100% {
-			transform: translateX(0);
-		}
-		25% {
-			transform: translateX(-3px);
-		}
-		75% {
-			transform: translateX(3px);
-		}
-	}
-
 	@media (prefers-reduced-motion: reduce) {
-		.crash-cell,
-		.blocked-flash,
 		.low-battery {
 			animation: none;
 		}
@@ -1498,12 +1415,5 @@ ${
 	.dpad-btn:disabled {
 		opacity: 0.4;
 		cursor: not-allowed;
-	}
-
-	/* Stacked layout below lg: the board gets the full width. */
-	@media (max-width: 1023px) {
-		.game-board {
-			--cell-size: clamp(0.2rem, calc((100vw - 4rem) / var(--grid-size)), 3.25rem);
-		}
 	}
 </style>

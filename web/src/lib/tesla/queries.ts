@@ -179,6 +179,7 @@ export const MOVE_MUTATION = `
           playerPos { x y }
           nearbyGrid { type visited id allowedDirections }
           currentMoves { fromPosition { x y } toPosition { x y } success }
+          visitedParks { id visited }
         }
       }
     }
@@ -204,6 +205,7 @@ export const RESET_MUTATION = `
         playerPos { x y }
         nearbyGrid { type visited id allowedDirections }
         currentMoves { fromPosition { x y } toPosition { x y } success }
+        visitedParks { id visited }
       }
     }
   }

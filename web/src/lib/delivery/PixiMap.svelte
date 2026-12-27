@@ -146,7 +146,7 @@
 		})().catch(error => {
 			if (!disposed) onerror(error instanceof Error ? error.message : String(error));
 		});
-		function contextLost() { if (!disposed) onerror('The GPU context was lost. Switch to Current map to continue.'); }
+		function contextLost() { if (!disposed) onerror('The GPU context was lost. Switch to 2D tiles to continue.'); }
 		return () => {
 			disposed = true;
 			refresh = undefined;

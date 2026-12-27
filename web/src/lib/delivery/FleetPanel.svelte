@@ -159,7 +159,7 @@
 				>
 					<div class="flex items-baseline justify-between gap-2">
 						<span class="flex items-baseline gap-2">
-							<span class="relative inline-flex h-4 w-4 items-center justify-center rounded-[2px] bg-ink text-[11px] font-bold text-white {car.cargo.length ? 'drop-shadow-[0_0_4px_#f59e0b]' : assignedCarIds.has(car.id) ? 'drop-shadow-[0_0_4px_#0284c7]' : ''}">
+							<span class="relative inline-flex h-4 w-4 items-center justify-center rounded-[2px] bg-[#1e1b4b] text-[11px] font-bold text-white {car.cargo.length ? 'drop-shadow-[0_0_4px_#f59e0b]' : assignedCarIds.has(car.id) ? 'drop-shadow-[0_0_4px_#0284c7]' : ''}">
 								{i + 1}
 								{#if car.cargo.length || assignedCarIds.has(car.id)}<span class="absolute -top-0.5 -left-0.5 h-1.5 w-1.5 rounded-full ring-1 {car.cargo.length ? 'bg-amber-300 ring-amber-900' : 'bg-sky-300 ring-sky-900'}" aria-hidden="true"></span>{/if}
 							</span>

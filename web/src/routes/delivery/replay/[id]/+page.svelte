@@ -433,6 +433,8 @@
 						disruptions={current.activeDisruptions}
 						tick={current.tick}
 						{moveMs}
+						initialRenderer="3d"
+						storageKey="drbrain-delivery.renderer"
 						onSelectCar={(carId) => (selectedCarId = carId)}
 					/>
 				</div>

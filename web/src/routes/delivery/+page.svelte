@@ -1055,6 +1055,8 @@
 						highlightKitchen={highlightedOrder?.kitchen.id ?? null}
 						highlightCustomer={highlightedOrder?.customer.id ?? null}
 						{moveMs}
+						initialRenderer="3d"
+						storageKey="drbrain-delivery.renderer"
 						onSelectCar={(id) => (selectedCarId = id)}
 					/>
 				</div>
