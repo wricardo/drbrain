@@ -1,7 +1,7 @@
 {
   "id": "switchback",
   "name": "Switchback",
-  "description": "Four small floors that never connect the way you expect. Sometimes the only way up starts by going down.",
+  "description": "Four small levels whose staircases never lead where you expect. Sometimes the only way up starts by going down.",
   "difficulty": "hard",
   "max_moves": 70,
   "levels": [

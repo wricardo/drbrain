@@ -17,11 +17,11 @@ describe('describeError', () => {
 
 	it('reports network errors without a code', () => {
 		const d = describeError({ graphQLErrors: [], networkError: { message: 'Failed to fetch' } });
-		expect(d).toMatchObject({ code: null, message: 'Failed to fetch' });
+		expect(d).toMatchObject({ code: null, message: 'Check your connection and try again.' });
 	});
 
 	it('falls back for unknown codes and plain errors', () => {
-		expect(describeError({ graphQLErrors: [{ message: 'x', extensions: { code: 'WEIRD' } }] }).title).toBe('Request failed');
+		expect(describeError({ graphQLErrors: [{ message: 'x', extensions: { code: 'WEIRD' } }] }).title).toBe('That didn’t work');
 		expect(describeError(new Error('boom')).message).toBe('boom');
 	});
 

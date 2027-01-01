@@ -1,7 +1,7 @@
 {
   "id": "key_garden",
   "name": "Key Garden",
-  "description": "The door on the top floor is shut. Its key lies one floor down, on the way round: pick it up, then climb. A key opens every door with its letter, wherever it is.",
+  "description": "The door on the top level is shut and its key lies one level below it. Pick up the key, then climb — one key opens every door with its letter.",
   "difficulty": "easy",
   "levels": [
     [

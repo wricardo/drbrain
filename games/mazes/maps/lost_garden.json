@@ -1,7 +1,7 @@
 {
   "id": "lost_garden",
   "name": "Lost Garden",
-  "description": "One big level and no tricks. The only way out is through every wrong turn.",
+  "description": "One large level with no stairs or portals. Find the path from the start to the finish.",
   "difficulty": "easy",
   "levels": [
     [

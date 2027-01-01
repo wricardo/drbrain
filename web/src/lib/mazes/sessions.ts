@@ -8,7 +8,7 @@ export type StatusFilter = 'all' | 'playing' | 'won' | 'lost';
 
 export const STATUS_FILTERS: StatusFilter[] = ['all', 'playing', 'won', 'lost'];
 
-export const STATUS_FILTER_LABEL: Record<StatusFilter, string> = { all: 'All', playing: 'Playing', won: 'Won', lost: 'Lost' };
+export const STATUS_FILTER_LABEL: Record<StatusFilter, string> = { all: 'All', playing: 'In progress', won: 'Won', lost: 'Lost' };
 
 /** Human status for a session row. */
 export function statusText(s: Pick<SessionSummary, 'state'>): SessionStatus {

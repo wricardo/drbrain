@@ -17,7 +17,7 @@ describe('Keyring', () => {
 
 	it('says every door is open once the keys are held, and renders nothing without locks', () => {
 		ring(['a'], ['A'], ['a']);
-		expect(screen.getByTestId('doors-locked').textContent).toContain('all 1 door open');
+		expect(screen.getByTestId('doors-locked').textContent).toContain('door open');
 		cleanup();
 		ring([], [], []);
 		expect(screen.queryByTestId('keyring')).toBeNull();

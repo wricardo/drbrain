@@ -1,7 +1,7 @@
 {
   "id": "ladder",
   "name": "Ladder",
-  "description": "Three short levels. Climb a staircase at the end of each one.",
+  "description": "Three short levels joined by one staircase between each.",
   "difficulty": "easy",
   "levels": [
     [

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { lossReasonText } from '$lib/mazes/errors';
 	import type { Session } from '$lib/mazes/types';
 
 	let {
@@ -20,7 +19,7 @@
 			case 'WON':
 				return `Won in ${moves} ${moves === 1 ? 'move' : 'moves'}${session.map.parMoves !== null ? ` (par ${session.map.parMoves})` : ''}`;
 			case 'LOST':
-				return `Lost: ${lossReasonText(session.state.lossReason)}`;
+				return session.state.lossReason === 'MOVE_LIMIT' ? 'Lost — out of moves' : 'Lost';
 			case 'PLAYING':
 				return 'Playing';
 			default:

@@ -1,7 +1,7 @@
 {
   "id": "first_steps",
   "name": "First Steps",
-  "description": "One level, no tricks: walk from S to F. Void cells are walls.",
+  "description": "One level with no stairs or portals: walk from the start to the finish. Empty space blocks the way.",
   "difficulty": "easy",
   "levels": [
     [

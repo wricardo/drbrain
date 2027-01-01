@@ -1,7 +1,7 @@
 {
   "id": "deep_tower",
   "name": "Deep Tower",
-  "description": "Five levels, two pipes and plenty of staircases that only take you somewhere you have already been. Find the way to the top.",
+  "description": "Five levels with two staircases between each, and two portal pairs to detour through.",
   "difficulty": "hard",
   "levels": [
     [

@@ -137,14 +137,14 @@ describe('describeEvent', () => {
 	};
 	it('describes walks, level changes and free blocked attempts', () => {
 		expect(describeEvent(null)).toBe('');
-		expect(describeEvent(base)).toBe('Move 3: up, moved.');
-		expect(describeEvent({ ...base, via: 'STAIRS_UP', to: p(1, 1, 0) })).toBe('Move 3: up, took the stairs up to level 2 and arrived on the stairs down; step off and back on to take them again.');
-		expect(describeEvent({ ...base, via: 'STAIRS_DOWN', from: p(1, 1, 1), to: p(0, 1, 0) })).toMatch(/took the stairs down to level 1 and arrived on the stairs up/);
-		expect(describeEvent({ ...base, via: 'PORTAL', to: p(0, 4, 4) })).toBe('Move 3: up, went through a portal.');
+		expect(describeEvent(base)).toBe('Move 3: moved up.');
+		expect(describeEvent({ ...base, via: 'STAIRS_UP', to: p(1, 1, 0) })).toBe('Move 3: took the stairs up to level 2 and landed on the stairs down. Step off and back on to use them.');
+		expect(describeEvent({ ...base, via: 'STAIRS_DOWN', from: p(1, 1, 1), to: p(0, 1, 0) })).toMatch(/took the stairs down to level 1 and landed on the stairs up/);
+		expect(describeEvent({ ...base, via: 'PORTAL', to: p(0, 4, 4) })).toBe('Move 3: went through a portal.');
 		expect(describeEvent({ ...base, blocked: true, via: 'NONE' })).toMatch(/Blocked going up.*not counted/);
 	});
 	it('names the key a move collected and the door that blocked it', () => {
-		expect(describeEvent({ ...base, collectedKey: 'a' })).toBe('Move 3: up, moved, collected key a.');
+		expect(describeEvent({ ...base, collectedKey: 'a' })).toBe('Move 3: moved up, picked up key a.');
 		// A blocked attempt leaves stepped/to equal to from; the door sits one step UP.
 		const rows = ['oAo', 'o.o', '...'];
 		const intoDoor = { ...base, blocked: true, via: 'NONE' as const };

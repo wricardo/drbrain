@@ -1,7 +1,7 @@
 {
   "id": "miners_shaft",
   "name": "Miner's Shaft",
-  "description": "Six levels of cave. Blue arrows climb and land you on the matching red arrow, glowing holes of the same color are joined by a pipe. Level 2 is the classic board: the quick ways up are traps, so follow the pipes.",
+  "description": "Six levels of cave. Blue arrows climb to the matching red arrow; portals come in linked pairs. On level 2 the quick way up is a trap, so find another route.",
   "difficulty": "hard",
   "levels": [
     [

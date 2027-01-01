@@ -1,7 +1,7 @@
 {
   "id": "portal_twins",
   "name": "Portal Twins",
-  "description": "Glowing holes of the same color are joined. Step in one and you come out of the other, then keep going.",
+  "description": "Portals are linked in pairs by a dotted line. Step into one and you come out of its twin.",
   "difficulty": "easy",
   "levels": [
     [

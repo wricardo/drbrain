@@ -1,7 +1,7 @@
 {
   "id": "wormholes",
   "name": "Wormholes",
-  "description": "A big maze with three pipes. A pipe can save you a long walk, or send you back to the start of it.",
+  "description": "One large level with three portal pairs. A portal can save a long walk — or undo it.",
   "difficulty": "medium",
   "levels": [
     [

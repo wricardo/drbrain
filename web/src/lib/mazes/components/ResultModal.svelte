@@ -61,7 +61,7 @@
 			{#if status === 'WON'}
 				You reached the finish{#if par !== null && moves === par}{' '}with a perfect run{/if}.
 			{:else}
-				{lossReasonText(reason)}
+				{reason === 'MOVE_LIMIT' ? `You used all ${maxMoves} moves without reaching the finish.` : lossReasonText(reason)}
 			{/if}
 		</p>
 		<dl class="mt-4 grid grid-cols-3 gap-2 text-sm" data-testid="result-numbers">
@@ -87,7 +87,7 @@
 					disabled={nextBusy}
 					title="Next map: {nextName}"
 					onclick={onnext}
-					data-testid="result-next">{nextBusy ? 'Creating…' : 'Next map'}</button
+					data-testid="result-next">{nextBusy ? 'Starting…' : 'Next map'}</button
 				>
 			{/if}
 			<a href="/mazes/maps" class="{btn} border border-indigo-300 text-indigo-900 hover:bg-indigo-50" data-testid="result-all-maps">All maps</a>

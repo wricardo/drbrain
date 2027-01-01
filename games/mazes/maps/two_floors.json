@@ -1,7 +1,7 @@
 {
   "id": "two_floors",
   "name": "Two Floors",
-  "description": "Step on a blue up arrow to climb a level. You land on the matching red arrow, so any staircase also takes you back down. Not every staircase is worth taking.",
+  "description": "Step on a blue up arrow to climb a level and land on the matching red arrow; any staircase also takes you back down. Not every staircase is worth taking.",
   "difficulty": "easy",
   "levels": [
     [

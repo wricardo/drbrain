@@ -113,7 +113,7 @@
 			? ''
 			: status === 'WON'
 				? `You reached the finish in ${session.state.moves} moves.`
-				: `Game lost. ${lossReasonText(session.state.lossReason)}`
+				: lossReasonText(session.state.lossReason)
 	);
 	const lastMove = $derived(describeEvent(session?.lastEvent ?? null, shown?.view.rows ?? []));
 
@@ -195,14 +195,13 @@
 		<div role="alert" class="rounded-lg border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900">
 			<strong>{$store.error?.title ?? 'Session unavailable'}.</strong>
 			{$store.error?.message}
-			<a href="/mazes" class="ml-2 underline">Back to maps</a>
+			<a href="/mazes/maps" class="ml-2 underline">Browse maps</a>
 		</div>
 	{:else}
 
 		{#if actionError}
 			<p role="alert" class="mt-3 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-900" data-testid="action-error">
-				<strong>{actionError.title}</strong>{#if actionError.code}<span class="ml-1 font-mono text-xs">[{actionError.code}]</span>{/if}
-				{#if actionError.message}— {actionError.message}{/if}
+				<strong>{actionError.title}</strong>{#if actionError.message} — {actionError.message}{/if}
 			</p>
 		{/if}
 
@@ -219,7 +218,7 @@
 					{:else if owned}
 						you are playing
 					{:else}
-						read-only spectator view
+						spectator
 					{/if}
 				</p>
 			</header>
@@ -228,7 +227,6 @@
 				<div class="flex flex-wrap items-center justify-between gap-2 text-sm">
 					<h2 class="font-semibold text-indigo-950" data-testid="level-title">
 						{levelName(level)} <span class="font-normal text-slate-600">of {session.map.levelCount}</span>
-						<span class="ml-1 text-xs font-normal text-slate-500" title="AI agents and the API count levels from 0">· API level {level}</span>
 						{#if shown?.remembered} <span class="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900" data-testid="remembered">remembered</span>{/if}
 					</h2>
 					{#if level !== playerLevel}
@@ -282,9 +280,9 @@
 						<h2 class="text-xs font-semibold uppercase tracking-widest text-indigo-900">Help</h2>
 						<ul class="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-700">
 							<li><kbd class="rounded border border-indigo-200 bg-white px-1">← ↑ ↓ →</kbd> or <kbd class="rounded border border-indigo-200 bg-white px-1">W A S D</kbd> move one tile</li>
-							<li><kbd class="rounded border border-indigo-200 bg-white px-1">R</kbd> resets to the start</li>
-							<li>Click a tile next to the miner to step onto it; blocked moves are free</li>
-							<li>Click a visited level in the tower to look at it again</li>
+							<li><kbd class="rounded border border-indigo-200 bg-white px-1">R</kbd> resets to the start (attempts and best are kept)</li>
+							<li>Click a tile next to the miner to step onto it; blocked moves do not count</li>
+							<li>Click a visited level in the tower diagram to look at it again</li>
 							<li>Press <kbd class="rounded border border-indigo-200 bg-white px-1">?</kbd> for shortcuts</li>
 						</ul>
 						<a href="/mazes/learn" class="mt-2 inline-block text-xs font-medium text-indigo-700 underline">All rules →</a>
@@ -292,14 +290,14 @@
 					{#if ownerToken}
 						<AiPromptCard
 							prompt={buildSessionPrompt(origin, { ...session, ownerToken })}
-							blurb="Copy this prompt into an AI chat and it will steer the miner to the finish in this session. It carries your owner token, so share it carefully."
+							blurb="Copy this prompt into an AI chat that can make web requests. The agent plays this session for you; anyone with the prompt can move the miner, so share it carefully."
 						/>
 					{/if}
 				{:else if mode === 'watch'}
 					<div class="rounded-xl border border-indigo-200 bg-white p-4 text-sm" data-testid="spectator">
 						<h2 class="text-xs font-semibold uppercase tracking-widest text-indigo-900">Spectating</h2>
 						<p class="mt-2 text-slate-700">
-							Only the session's creator can move the miner. This view follows the run live.
+							Only the player who started this session can move the miner. You are watching live.
 						</p>
 						<div class="mt-3 flex flex-wrap items-center gap-3">
 							<a
@@ -307,7 +305,7 @@
 								class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
 								data-testid="start-own">Start your own run</a
 							>
-							<a href="/mazes/sessions" class="text-sm text-indigo-700 underline">Other sessions</a>
+							<a href="/mazes/sessions" class="text-sm text-indigo-700 underline">Browse sessions</a>
 						</div>
 					</div>
 				{/if}

@@ -48,15 +48,14 @@
 
 <div class="db-container game-landing">
 	<Hero
-		label="Mazes"
 		title="Climb the tower."
 		accent="Mind the portals."
-		description="Guide the miner from the bottom of a fog-wrapped tower to the finish. Stairs and portals connect its floors."
+		description="Guide the miner from the start to the cookie at the finish. Stairs take you between levels; portals jump you across one. You only ever see the level you stand on."
 		image="/art/mazes.webp"
 		wideArt
 	>
 		<Button disabled={!starter || creating} onclick={() => starter && play(starter)} data-testid="play-easiest">
-			{creating ? 'Starting…' : starter ? `Play ${starter.name}` : loading ? 'Loading maps…' : 'Play unavailable'}
+			{creating ? 'Starting…' : starter ? `Play ${starter.name}` : loading ? 'Loading maps…' : 'No maps available'}
 			<span aria-hidden="true">→</span>
 		</Button>
 		<Button href="/mazes/maps" variant="secondary">Browse maps</Button>
@@ -73,15 +72,15 @@
 	<section aria-label="What you will do" class="grid gap-4 sm:grid-cols-3">
 		<div class="db-panel p-5">
 			<h2 class="font-semibold text-indigo-950">One tile at a time</h2>
-			<p class="mt-1 text-sm leading-relaxed text-[var(--db-muted)]">Move with the arrow keys, WASD, the d-pad or by clicking a neighbouring tile. Bumping into the void is free.</p>
+			<p class="mt-1 text-sm leading-relaxed text-[var(--db-muted)]">Move with the arrow keys, WASD, the d-pad or by clicking a tile next to the miner. A blocked move into empty space or off the edge does not count.</p>
 		</div>
 		<div class="db-panel p-5">
 			<h2 class="font-semibold text-indigo-950">Stairs and portals</h2>
-			<p class="mt-1 text-sm leading-relaxed text-[var(--db-muted)]">Stairs change level, portal pairs jump across the tower. Only your own floor is visible; the tower map shows which floor you are on and where FINISH is — always on top.</p>
+			<p class="mt-1 text-sm leading-relaxed text-[var(--db-muted)]">Stairs take you one level up or down at the same spot. Portals jump you to their twin on the same level. The tower diagram tracks the level the miner is on and labels the start and the finish.</p>
 		</div>
 		<div class="db-panel p-5">
-			<h2 class="font-semibold text-indigo-950">Try it with an AI</h2>
-			<p class="mt-1 text-sm leading-relaxed text-[var(--db-muted)]">Every session has a “Play with an AI” prompt you can paste into a chat to have an agent steer the miner. <a href="/mazes/learn#ai" class="underline text-indigo-700">How agents play</a></p>
+			<h2 class="font-semibold text-indigo-950">Play with an AI</h2>
+			<p class="mt-1 text-sm leading-relaxed text-[var(--db-muted)]">Start a session and copy its “Play with an AI” prompt into an AI chat that can make web requests. The agent plays the miner while you watch. <a href="/mazes/learn#ai" class="underline text-indigo-700">How agents play</a></p>
 		</div>
 	</section>
 

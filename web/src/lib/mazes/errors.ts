@@ -9,9 +9,9 @@ export interface DescribedError {
 
 const TITLES: Record<string, string> = {
 	NOT_FOUND: 'Not found',
-	SESSION_TERMINAL: 'Game is over — reset to try again',
+	SESSION_TERMINAL: 'Game over — reset to try again',
 	INVALID_ARGUMENT: 'Invalid input',
-	FORBIDDEN: 'Forbidden — check the admin key',
+	FORBIDDEN: 'No access — check the admin key',
 	UNAUTHENTICATED: 'Sign in required',
 	LIMIT_REACHED: 'Limit reached'
 };
@@ -26,7 +26,7 @@ function fromList(list: GqlErrorLike[]): DescribedError | null {
 	if (!first) return null;
 	const code = typeof first.extensions?.code === 'string' ? first.extensions.code : null;
 	const message = first.message ?? '';
-	return { code, title: (code && TITLES[code]) || 'Request failed', message };
+	return { code, title: (code && TITLES[code]) || 'That didn’t work', message };
 }
 
 /**
@@ -44,11 +44,11 @@ export function describeError(err: unknown): DescribedError {
 			if (d) return d;
 		}
 		if (e.networkError) {
-			return { code: null, title: 'Cannot reach the server', message: e.networkError.message ?? '' };
+			return { code: null, title: 'Can’t reach the server', message: 'Check your connection and try again.' };
 		}
-		if (e.message) return { code: null, title: 'Request failed', message: e.message };
+		if (e.message) return { code: null, title: 'That didn’t work', message: e.message };
 	}
-	return { code: null, title: 'Request failed', message: typeof err === 'string' ? err : '' };
+	return { code: null, title: 'That didn’t work', message: typeof err === 'string' ? err : '' };
 }
 
 /** Human explanation of why a game was lost. */

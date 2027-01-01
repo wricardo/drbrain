@@ -14,7 +14,6 @@
 		canEditMap,
 		countByDifficulty,
 		filterMaps,
-		isDraft,
 		sortMapsByDifficulty,
 		type DifficultyFilter
 	} from '$lib/mazes/maps';
@@ -32,7 +31,6 @@
 	let difficulty = $state<DifficultyFilter>('all');
 
 	const counts = $derived(countByDifficulty(maps));
-	const draftCount = $derived(maps.filter((m) => isDraft(m)).length);
 	const shown = $derived(filterMaps(maps, { difficulty, text }));
 	const chipLabel: Record<DifficultyFilter, string> = { all: 'All', easy: 'Easy', medium: 'Medium', hard: 'Hard' };
 
@@ -64,7 +62,7 @@
 <div class="db-container py-8">
 	<PageHeader
 		title="Maps"
-		description="Your drafts first, then easy to hard. Play starts a new session on the map.{draftCount > 0 ? ` Only you can see your ${draftCount === 1 ? 'draft' : 'drafts'}.` : ''}"
+		description="Your drafts come first, then easy to hard. Play starts a new session on that map."
 	>
 		{#snippet actions()}<Button href="/mazes/editor" variant="secondary">New map</Button>{/snippet}
 	</PageHeader>
@@ -104,7 +102,7 @@
 		<p class="mt-6 rounded-xl border border-indigo-200 bg-white px-4 py-6 text-sm text-slate-600">
 			{#if maps.length === 0}
 				No maps yet.
-				<a href="/mazes/editor" class="ml-2 inline-block rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-700">Create one</a>
+				<a href="/mazes/editor" class="ml-2 inline-block rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-700">Create a map</a>
 			{:else}
 				No maps match these filters.
 				<button

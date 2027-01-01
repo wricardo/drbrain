@@ -23,7 +23,7 @@
 	);
 </script>
 
-<!-- Keys outlive the floor you found them on, so the fogged board cannot show them: this does. -->
+<!-- Keys outlive the level you found them on, so the hidden board cannot show them: this does. -->
 {#if shown}
 	<div class="w-fit rounded-xl border border-indigo-200 bg-white p-2" data-testid="keyring" aria-label={label}>
 		<p class="text-[10px] font-semibold uppercase tracking-widest text-indigo-900">Keys</p>
@@ -45,7 +45,7 @@
 			{#if doors.length === 0}
 				no locked doors
 			{:else if locked.length === 0}
-				all {doors.length} {doors.length === 1 ? 'door' : 'doors'} open
+				{doors.length === 1 ? 'door open' : `all ${doors.length} doors open`}
 			{:else}
 				{locked.length} of {doors.length} {doors.length === 1 ? 'door' : 'doors'} locked
 			{/if}
