@@ -29,7 +29,7 @@
 		{ glyph: 'F', name: 'Finish', text: 'The cookie, always on the top level. Stepping on it wins the game.', swatch: 'background: #d9a066; color: #4a2c12' },
 		{ glyph: '▲', name: 'Stairs up', text: 'A blue up arrow. Stepping on it lifts you to the same spot one level up, where you land on the paired ▼.', swatch: 'background: var(--board-wall); color: var(--board-up)' },
 		{ glyph: '▼', name: 'Stairs down', text: 'A red down arrow. Stepping on it drops you to the same spot one level down, where you land on the paired ▲.', swatch: 'background: var(--board-wall); color: var(--board-down)' },
-		{ glyph: '1–9', name: 'Portal', text: 'A coloured ring with a digit. Each digit appears exactly twice on the same level; stepping on one sends you to its twin. Only stairs change level.', swatch: 'background: var(--board-wall-edge); color: #3b82f6' },
+		{ glyph: '1–9', name: 'Portal', text: 'A coloured ring with a digit. Each digit appears exactly twice on one level; stepping on one sends you to its twin on that level. Only stairs change level.', swatch: 'background: var(--board-wall-edge); color: #3b82f6' },
 		{ glyph: 'a–c', name: 'Key', text: 'Walk over it to pick it up; it stays with you for the rest of the run. One key opens every door with the same letter, on any level, for good. The keyring below the tower diagram shows what you hold.', swatch: 'background: var(--board-lock-a); color: var(--board-lock-a-ink)' },
 		{ glyph: 'A–C', name: 'Door', text: 'A closed door is a wall: walking into it does nothing and costs no move. Once you hold its key it opens for good, along with every door with that letter. Each key shares its door’s colour.', swatch: 'background: var(--board-lock-a); color: var(--board-lock-a-ink)' }
 	];

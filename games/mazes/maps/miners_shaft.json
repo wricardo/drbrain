@@ -1,7 +1,7 @@
 {
   "id": "miners_shaft",
   "name": "Miner's Shaft",
-  "description": "Six levels of cave. Blue arrows climb to the matching red arrow; portals come in linked pairs. On level 2 the quick way up is a trap, so find another route.",
+  "description": "Six levels of cave. Blue arrows climb to the matching red arrow; portals come in linked pairs on the same level. On level 2 the quick way up is a trap, so find another route.",
   "difficulty": "hard",
   "levels": [
     [

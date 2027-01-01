@@ -50,7 +50,7 @@
 	<Hero
 		title="Climb the tower."
 		accent="Mind the portals."
-		description="Guide the miner from the start to the cookie at the finish. Stairs take you between levels; portals jump you across one. You only ever see the level you stand on."
+		description="Guide the miner from the start to the cookie at the finish. Stairs take you between levels; portals jump you to their twin on the same level. You only ever see the level you stand on."
 		image="/art/mazes.webp"
 		wideArt
 	>

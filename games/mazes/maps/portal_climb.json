@@ -1,7 +1,7 @@
 {
   "id": "portal_climb",
   "name": "Portal Climb",
-  "description": "Three levels joined by one staircase between each pair, with portals that jump you across a level.",
+  "description": "Three levels joined by one staircase between each pair, with portals that send you to their twin on the same level.",
   "difficulty": "medium",
   "levels": [
     [

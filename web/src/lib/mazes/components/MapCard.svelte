@@ -37,7 +37,7 @@
 	</div>
 	<div>
 		<h3 class="font-semibold text-indigo-950">{map.name}</h3>
-		<p class="mt-0.5 text-sm text-slate-600 line-clamp-2" title={map.description}>{map.description}</p>
+		<p class="mt-0.5 text-sm text-slate-600">{map.description}</p>
 	</div>
 	<div class="flex flex-wrap gap-1.5 text-xs">
 		{#if map.ownedByMe}

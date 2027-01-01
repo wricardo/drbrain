@@ -1,7 +1,7 @@
 {
   "id": "portal_twins",
   "name": "Portal Twins",
-  "description": "Portals are linked in pairs by a dotted line. Step into one and you come out of its twin.",
+  "description": "Portals are linked in pairs by a dotted line. Step into one and you come out of its twin on the same level.",
   "difficulty": "easy",
   "levels": [
     [

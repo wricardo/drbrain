@@ -1,7 +1,7 @@
 {
   "id": "wormholes",
   "name": "Wormholes",
-  "description": "One large level with three portal pairs. A portal can save a long walk — or undo it.",
+  "description": "One large level with three portal pairs. Each portal sends you to its twin on the same level — saving a long walk, or undoing it.",
   "difficulty": "medium",
   "levels": [
     [
