@@ -261,7 +261,9 @@ func TestPostgresAccessKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(Options{Store: store})
-	expires := time.Now().Add(time.Hour).UTC()
+	// PostgreSQL timestamptz is microsecond precision; align the input so the
+	// stored value can round-trip exactly (Linux time.Now carries nanoseconds).
+	expires := time.Now().Add(time.Hour).UTC().Truncate(time.Microsecond)
 	k, raw, err := s.CreateAccessKey(id1, "cli", &expires)
 	if err != nil {
 		t.Fatal(err)

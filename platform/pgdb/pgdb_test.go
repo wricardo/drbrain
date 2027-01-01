@@ -60,7 +60,17 @@ func TestMigrateIsIdempotentAndRecordsVersions(t *testing.T) {
 func TestMigrateConcurrentStartsApplyOnce(t *testing.T) {
 	pool := pgtest.Pool(t)
 	ctx := context.Background()
-	if _, err := pool.Exec(ctx, `DROP TABLE sessions, accounts, maps, schema_migrations`); err != nil {
+	// Drop every table in this test schema so Migrate must rebuild it from
+	// scratch. Reading pg_tables stays correct as migrations add new tables,
+	// including ones with foreign keys to accounts/sessions.
+	if _, err := pool.Exec(ctx, `
+DO $$
+DECLARE tbl record;
+BEGIN
+	FOR tbl IN SELECT tablename FROM pg_tables WHERE schemaname = current_schema() LOOP
+		EXECUTE format('DROP TABLE %I.%I CASCADE', current_schema(), tbl.tablename);
+	END LOOP;
+END $$`); err != nil {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup
