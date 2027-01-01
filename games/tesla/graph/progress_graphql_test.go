@@ -53,13 +53,14 @@ func newProgressServer(t *testing.T) (*httptest.Server, func()) {
 func TestProgressHistoryQuery(t *testing.T) {
 	srv, flush := newProgressServer(t)
 
-	resp := gqlPost(t, srv.URL, `mutation { createSession { id } }`, nil)
+	resp := gqlPost(t, srv.URL, `mutation { createSession { id ownerToken } }`, nil)
 	if len(resp.Errors) > 0 {
 		t.Fatalf("createSession: %s", resp.Errors[0].Message)
 	}
 	var created struct {
 		CreateSession struct {
-			ID string `json:"id"`
+			ID         string `json:"id"`
+			OwnerToken string `json:"ownerToken"`
 		} `json:"createSession"`
 	}
 	decodeData(t, resp.Data, &created)
@@ -67,11 +68,14 @@ func TestProgressHistoryQuery(t *testing.T) {
 	if id == "" {
 		t.Fatal("createSession returned no id")
 	}
+	if created.CreateSession.OwnerToken == "" {
+		t.Fatal("createSession returned no owner token")
+	}
 
 	for _, dir := range []string{"RIGHT", "RIGHT", "LEFT"} {
 		moved := gqlPost(t, srv.URL,
-			`mutation ($id: ID!, $d: Direction!) { move(sessionID: $id, direction: $d) { success } }`,
-			map[string]any{"id": id, "d": dir})
+			`mutation ($id: ID!, $tok: String!, $d: Direction!) { move(sessionID: $id, ownerToken: $tok, direction: $d) { success } }`,
+			map[string]any{"id": id, "tok": created.CreateSession.OwnerToken, "d": dir})
 		if len(moved.Errors) > 0 {
 			t.Fatalf("move %s: %s", dir, moved.Errors[0].Message)
 		}
