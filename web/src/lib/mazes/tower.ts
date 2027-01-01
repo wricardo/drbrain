@@ -199,13 +199,6 @@ export function towerRows(levelCount: number): { level: number; isStart: boolean
 	});
 }
 
-const VIA_TEXT: Record<string, string> = {
-	WALK: 'moved',
-	STAIRS_UP: 'took the stairs up',
-	STAIRS_DOWN: 'took the stairs down',
-	PORTAL: 'went through a portal'
-};
-
 /**
  * One-line description of the last move for screen readers and the status line. Landing on paired
  * stairs does not trigger them: the miner has to step off and back on. Pass the drawn level's rows
@@ -221,16 +214,14 @@ export function describeEvent(ev: MoveEvent | null, rows: string[] = []): string
 		if (isDoorGlyph(glyph)) return `Blocked going ${dir}: door ${glyph} is locked (not counted).`;
 		return `Blocked going ${dir}: nothing there (not counted).`;
 	}
-	const dest = ev.to.level !== ev.from.level ? ` to level ${ev.to.level + 1}` : '';
-	const text = VIA_TEXT[ev.via] ?? 'moved';
-	const arrived =
-		ev.via === 'STAIRS_UP'
-			? ' and arrived on the stairs down; step off and back on to take them again'
-			: ev.via === 'STAIRS_DOWN'
-				? ' and arrived on the stairs up; step off and back on to take them again'
-				: '';
-	const collected = ev.collectedKey ? `, collected key ${ev.collectedKey}` : '';
-	return `Move ${ev.move}: ${dir}, ${text}${ev.via === 'WALK' ? '' : dest}${arrived}${collected}.`;
+	const collected = ev.collectedKey ? `, picked up key ${ev.collectedKey}` : '';
+	if (ev.via === 'WALK') return `Move ${ev.move}: moved ${dir}${collected}.`;
+	if (ev.via === 'PORTAL') return `Move ${ev.move}: went through a portal${collected}.`;
+	if (ev.via === 'STAIRS_UP' || ev.via === 'STAIRS_DOWN') {
+		const up = ev.via === 'STAIRS_UP';
+		return `Move ${ev.move}: took the stairs ${up ? 'up' : 'down'} to level ${ev.to.level + 1} and landed on the stairs ${up ? 'down' : 'up'}. Step off and back on to use them.`;
+	}
+	return `Move ${ev.move}: moved ${dir}${collected}.`;
 }
 
 /** Glyph counts of a map's levels, handy for summaries and editor validation. */

@@ -1,7 +1,7 @@
 {
   "id": "portal_locks",
   "name": "Portal Locks",
-  "description": "Every floor is a scatter of islands and the pipes are the only bridges. The nearest stairs are rarely the right ones.",
+  "description": "Every level is a scatter of islands linked only by portals. The nearest stairs are rarely the right ones.",
   "difficulty": "hard",
   "max_moves": 90,
   "levels": [

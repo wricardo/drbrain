@@ -1,7 +1,7 @@
 {
   "id": "grand_tower",
   "name": "Grand Tower",
-  "description": "Six levels, three pipes and staircases everywhere. Only a few of them are the way up.",
+  "description": "Six levels, three portal pairs and two staircases between each level.",
   "difficulty": "hard",
   "levels": [
     [

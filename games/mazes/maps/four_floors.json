@@ -1,7 +1,7 @@
 {
   "id": "four_floors",
   "name": "Four Floors",
-  "description": "Four levels of corridors. Staircases hide in dead ends and each one works both ways.",
+  "description": "Four levels of corridors. The staircases hide in dead ends, and every one works both ways.",
   "difficulty": "medium",
   "levels": [
     [

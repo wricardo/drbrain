@@ -1,7 +1,7 @@
 {
   "id": "false_summit",
   "name": "False Summit",
-  "description": "The stairs by the door climb fast and land right next to the finish. Right next to it is not the same as at it.",
+  "description": "The fastest stairs bring you close to the finish, but a gap blocks the last step. Climb the right edge instead.",
   "difficulty": "hard",
   "max_moves": 160,
   "levels": [

@@ -1,7 +1,7 @@
 {
   "id": "tower_maze",
   "name": "Tower Maze",
-  "description": "Three levels of corridors. Every staircase works both ways, and dead ends hide the ones that matter. Some lead nowhere.",
+  "description": "Three levels of corridors. Every staircase works both ways, and the ones you need are hidden in dead ends.",
   "difficulty": "medium",
   "levels": [
     [

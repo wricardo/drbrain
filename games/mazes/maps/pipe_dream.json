@@ -1,7 +1,7 @@
 {
   "id": "pipe_dream",
   "name": "Pipe Dream",
-  "description": "Stepping on a glowing hole sends you through the pipe to the hole of the same color.",
+  "description": "One level with three portal pairs. Step into a portal and you come out of its twin on the same level.",
   "difficulty": "easy",
   "levels": [
     [

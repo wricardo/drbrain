@@ -106,9 +106,9 @@
 <svelte:head><title>{pageTitle('Sessions')}</title></svelte:head>
 
 <div class="db-container py-8 space-y-5">
-	<PageHeader title="Sessions" description="Every run on this server. Anyone can watch any session; only its creator can move the miner.">
+	<PageHeader title="Sessions" description="Every session on this server. Anyone can watch; only the player who started it can move the miner.">
 		{#snippet actions()}
-			<span class="text-xs text-[var(--db-muted)]" data-testid="auto-refresh">{refreshing ? 'Refreshing…' : 'Refreshes every 10 s'}</span>
+			<span class="text-xs text-[var(--db-muted)]" data-testid="auto-refresh">{refreshing ? 'Refreshing…' : 'Refreshes every 10s'}</span>
 			<Button variant="secondary" disabled={loading} onclick={() => load()}>Refresh</Button>
 			<Button disabled={selected.length === 0} onclick={watchSelected} data-testid="watch-selected">Watch selected ({selected.length})</Button>
 		{/snippet}
@@ -189,7 +189,7 @@
 			Loading sessions…
 		{:else}
 			Showing {page.length} of {shown.length}{shown.length !== sessions.length ? ` matching (${sessions.length} loaded)` : ''}{sessions.length >= LIMIT
-				? ` — the server returns at most ${LIMIT}; narrow by map to see others`
+				? ` — showing the first ${LIMIT}; filter by map to narrow the list`
 				: ''}.
 		{/if}
 	</p>
@@ -197,8 +197,8 @@
 	{#if !loading && shown.length === 0}
 		<p class="rounded-xl border border-indigo-200 bg-white px-4 py-6 text-sm text-slate-600">
 			{#if sessions.length === 0}
-				No sessions yet.
-				<a href="/mazes" class="ml-2 inline-block rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-700">Start a map</a>
+				No sessions yet. Play a map to start the first one.
+				<a href="/mazes/maps" class="ml-2 inline-block rounded-lg bg-indigo-600 px-3 py-1.5 font-semibold text-white hover:bg-indigo-700">Browse maps</a>
 			{:else}
 				No sessions match these filters.
 				<button
@@ -221,7 +221,7 @@
 						<th scope="col" class="px-2 py-2 sm:px-4">Player</th>
 						<th scope="col" class="hidden px-4 py-2 sm:table-cell">Map</th>
 						<th scope="col" class="px-2 py-2 sm:px-4">Status</th>
-						<th scope="col" class="hidden px-4 py-2 sm:table-cell">Progress</th>
+						<th scope="col" class="hidden px-4 py-2 sm:table-cell">Moves</th>
 						<th scope="col" class="hidden px-4 py-2 sm:table-cell">{sort === 'CREATED' ? 'Created' : 'Last activity'}</th>
 						<th scope="col" class="px-2 py-2 sm:px-4"><span class="sr-only">Links</span></th>
 					</tr>
@@ -247,7 +247,7 @@
 							</td>
 							<td class="hidden px-4 py-2 sm:table-cell">{s.map.name}</td>
 							<td class="px-2 py-2 sm:px-4">
-								<span class="rounded-full px-2 py-0.5 text-xs {statusClass[st]}">{st}</span>
+								<span class="rounded-full px-2 py-0.5 text-xs capitalize {statusClass[st]}">{st}</span>
 							</td>
 							<td class="hidden px-4 py-2 tabular-nums text-slate-700 sm:table-cell">{s.state.moves} / {s.map.maxMoves} moves{s.map.parMoves !== null ? ` · par ${s.map.parMoves}` : ''}</td>
 							<td class="hidden px-4 py-2 text-slate-700 sm:table-cell"><span title={absoluteTime(at)}>{relativeTime(at, now)}</span></td>

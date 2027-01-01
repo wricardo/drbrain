@@ -248,14 +248,14 @@
 
 	function removeLevel() {
 		if (levels.length <= 1) return;
-		if (!confirm(`Remove level ${active + 1}?`)) return;
+		if (!confirm(`Remove level ${active + 1}? Its tiles will be deleted.`)) return;
 		levels = levels.filter((_, i) => i !== active);
 		active = Math.min(active, levels.length - 1);
 		invalidate();
 	}
 
 	function clearLevel() {
-		if (!confirm(`Clear level ${active + 1}?`)) return;
+		if (!confirm(`Clear level ${active + 1}? Every tile on it will go back to empty.`)) return;
 		levels[active] = blankCells(width, height);
 		invalidate();
 	}
@@ -314,9 +314,10 @@
 	const save = () =>
 		run(async () => {
 			const saved = await persist();
+			const label = saved.name || saved.id;
 			notice = isDraft({ status: saved.status })
-				? `Saved "${saved.id}" as a draft. Publish it when the finish is reachable.`
-				: `Saved "${saved.id}".`;
+				? `Saved "${label}" as a draft. Publish it when the finish is reachable.`
+				: `Saved "${label}".`;
 		});
 
 	const publish = () =>
@@ -329,13 +330,13 @@
 			load(data.publishMap, false);
 			layoutLoaded = true;
 			loadState = 'loaded';
-			notice = `Published "${data.publishMap.id}". Everyone can play it now.`;
+			notice = `Published "${data.publishMap.name || data.publishMap.id}". Everyone can play it now.`;
 		});
 
 	const remove = () =>
 		run(async () => {
 			if (!signedIn) throw new Error('Sign in to delete maps');
-			if (!confirm(`Delete map "${id}"? Existing sessions keep their own copy.`)) return;
+			if (!confirm(`Delete map "${name || id}"? This cannot be undone. Sessions already in progress keep their own copy.`)) return;
 			await unwrap(client.mutation(DELETE_MAP_MUTATION, { id: id.trim() }));
 			await goto('/mazes/maps');
 		});
@@ -367,7 +368,7 @@
 <svelte:window onpointerup={() => (painting = false)} />
 
 <div class="db-container pt-8 sm:pt-10">
-	<PageHeader title="Map editor" description="Pick a glyph, paint each level, validate to see the par, then save a draft.">
+	<PageHeader title="Map editor" description="Pick a tile, paint each level, validate to see the par, then save a draft.">
 		{#snippet actions()}
 			{#if statusLabel}
 				<span
@@ -394,8 +395,7 @@
 
 	{#if error}
 		<p role="alert" class="mt-3 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm text-rose-900" data-testid="editor-error">
-			<strong>{error.title}</strong>{#if error.code}<span class="ml-1 font-mono text-xs">[{error.code}]</span>{/if}
-			{#if error.message}— {error.message}{/if}
+			<strong>{error.title}</strong>{#if error.message} — {error.message}{/if}
 		</p>
 	{/if}
 	{#if notice}
@@ -408,29 +408,29 @@
 		<section class="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950" data-testid="editor-limited">
 			<h2 class="text-base font-semibold">{existing ? 'The full layout is unavailable' : 'Map unavailable'}</h2>
 			{#if !existing}
-				<p class="mt-1">There is no map with this id, or it belongs to another player and is still a draft.</p>
+				<p class="mt-1">No map with this id is available to you. It may not exist, or it may be another player’s unfinished draft.</p>
 			{:else if ownsMap}
 				{#if isDraft({ status })}
 					<p class="mt-1">
-						Your map’s full layout could not be loaded. Retry below; publishing and deleting do not need it.
+						Your map’s full layout could not be loaded. Retry below — publishing and deleting still work without it.
 					</p>
 				{:else}
-					<p class="mt-1">Your map’s full layout could not be loaded. Retry below; deleting does not need it.</p>
+					<p class="mt-1">Your map’s full layout could not be loaded. Retry below — deleting still works without it.</p>
 				{/if}
 			{:else if !signedIn}
 				<p class="mt-1">
-					Sign in to check whether this map is yours. Your own maps open without an admin key; maps that belong
-					to another player, and shipped maps, need one.
+					Sign in to check whether this map is yours. Your own maps open without an admin key; other players’ maps
+					and shipped maps need one.
 				</p>
 			{:else if hasAdminKey}
 				<p class="mt-1">
-					This map belongs to another player, or it ships with the server. The admin key did not open it; check
-					the key below or retry.
+					This map belongs to another player, or it ships with the server. The admin key did not open it — check the
+					key below or retry.
 				</p>
 			{:else}
 				<p class="mt-1">
-					This map belongs to another player, or it ships with the server. Enter the admin key to open its full
-					layout, or play it from the map gallery.
+					This map belongs to another player, or it ships with the server. Enter the admin key to open the full
+					layout, or play it from the Maps page.
 				</p>
 			{/if}
 			{#if previewRows.length}
@@ -451,7 +451,7 @@
 								bind:value={adminKey}
 								oninput={(e) => setAdminKey(e.currentTarget.value)}
 								autocomplete="off"
-								placeholder="X-Admin-Key (kept for this tab only)"
+								placeholder="Kept in this tab only"
 							/>
 						</label>
 					{/if}
@@ -568,7 +568,7 @@
 					<input type="number" min={MIN_SIDE} max={MAX_SIDE} value={height} onchange={(e) => resize(width, e.currentTarget.valueAsNumber)} class="mt-1 block w-20 rounded-lg border border-indigo-300 px-2 py-1" />
 				</label>
 				<button type="button" class="{btn} border border-indigo-300 text-indigo-900" onclick={clearLevel}>Clear level</button>
-				<span class="text-xs text-slate-600">glyphs: <code>. o S F U D 1-9</code>; y grows downward; level 1 is the bottom; S must be on level 1 and F on the top level; stairs come in pairs (a U needs a D at the same x,y one level up) — painting one places its partner</span>
+				<span class="text-xs text-slate-600">Tiles: <code>. o S F U D 1-9</code>. Row 0 is the top; the start goes on level 1 (bottom) and the finish on the top level. Stairs come in pairs — painting U also places its D one level up.</span>
 			</div>
 
 			{#if issues.length}
@@ -620,7 +620,7 @@
 						bind:value={adminKey}
 						oninput={(e) => setAdminKey(e.currentTarget.value)}
 						autocomplete="off"
-						placeholder="X-Admin-Key (kept for this tab only)"
+						placeholder="Kept in this tab only"
 					/>
 				</label>
 				<div class="flex flex-wrap gap-2">
@@ -636,7 +636,7 @@
 						class="{btn} bg-indigo-600 text-white hover:bg-indigo-700"
 						disabled={busy || !canSave || issues.length > 0 || !id.trim() || !name.trim()}
 						onclick={save}
-						data-testid="save">{existing ? 'Save draft' : 'Create draft'}</button
+						data-testid="save">{existing ? (isDraft({ status }) ? 'Save draft' : 'Save as draft') : 'Create draft'}</button
 					>
 					{#if canPublish}
 						<Button
@@ -655,9 +655,7 @@
 						>
 					{/if}
 				</div>
-				{#if !signedIn}
-					<p class="text-xs text-slate-600">Sign in to validate, save, publish or delete.</p>
-				{:else if !layoutLoaded}
+				{#if !layoutLoaded && signedIn}
 					<p class="text-xs text-slate-600">The full layout is unavailable, so saving is disabled.</p>
 				{:else if existing && !canEditLoaded}
 					<p class="text-xs text-slate-600">This map belongs to another player. Only its owner or an admin can change it.</p>
@@ -674,7 +672,7 @@
 					role="status"
 					data-testid="validation"
 				>
-					<strong>{validation.valid ? 'Map is structurally valid.' : 'Map has problems:'}</strong>
+					<strong>{validation.valid ? 'Structure is valid.' : 'Map has problems:'}</strong>
 					{#if validation.issues.length}
 						<ul class="mt-1 list-disc pl-5">
 							{#each validation.issues as issue}<li>{issue.message}</li>{/each}
@@ -683,13 +681,11 @@
 					{#if validation.finishReachable}
 						<p class="mt-1 font-medium" data-testid="validation-publishable">The finish is reachable, so this map can be published.</p>
 					{:else}
-						<p class="mt-1 font-medium" data-testid="validation-unreachable">Publishing needs a reachable finish.</p>
+						<p class="mt-1 font-medium" data-testid="validation-unreachable">The finish is not reachable yet. Publishing needs a route from the start to the finish.</p>
 					{/if}
-					{#if validation.valid || validation.parMoves !== null}
+					{#if validation.finishReachable && validation.parMoves !== null}
 						<p class="mt-1" data-testid="validation-par">
-							{validation.finishReachable && validation.parMoves !== null
-								? `Par (shortest route): ${validation.parMoves} moves. Fewest level changes: ${validation.minLevelChanges}, forced descents: ${validation.forcedDescents}.`
-								: 'No route from the start to the finish yet.'}
+							Par (shortest route): {validation.parMoves} moves. Fewest level changes: {validation.minLevelChanges}, forced descents: {validation.forcedDescents}.
 						</p>
 					{/if}
 				</div>

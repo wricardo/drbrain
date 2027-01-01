@@ -37,7 +37,7 @@
 	</div>
 	<div>
 		<h3 class="font-semibold text-indigo-950">{map.name}</h3>
-		<p class="mt-0.5 text-sm text-slate-600 line-clamp-2" title={map.description}>{map.description}</p>
+		<p class="mt-0.5 text-sm text-slate-600">{map.description}</p>
 	</div>
 	<div class="flex flex-wrap gap-1.5 text-xs">
 		{#if map.ownedByMe}
@@ -48,12 +48,12 @@
 		{:else if map.ownedByMe}
 			<span class="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-800" data-testid="map-published">Published</span>
 		{/if}
-		<span class="rounded-full px-2 py-0.5 {badge[map.difficulty] ?? 'bg-slate-100 text-slate-700'}">{map.difficulty}</span>
+		<span class="rounded-full px-2 py-0.5 capitalize {badge[map.difficulty] ?? 'bg-slate-100 text-slate-700'}">{map.difficulty}</span>
 		<span class="rounded-full bg-indigo-50 text-indigo-800 px-2 py-0.5">{map.width}×{map.height} · {levels}</span>
 		{#if map.parMoves !== null}
-			<span class="rounded-full bg-indigo-50 text-indigo-800 px-2 py-0.5">par {map.parMoves}</span>
+			<span class="rounded-full bg-indigo-50 text-indigo-800 px-2 py-0.5">Par {map.parMoves}</span>
 		{/if}
-		<span class="rounded-full bg-indigo-50 text-indigo-800 px-2 py-0.5">≤ {map.maxMoves} moves</span>
+		<span class="rounded-full bg-indigo-50 text-indigo-800 px-2 py-0.5">Up to {map.maxMoves} moves</span>
 	</div>
 	{#if isDraft(map)}
 		<p class="text-xs text-amber-800">Only you can see this draft. Play it, then publish it when the finish is reachable.</p>
@@ -64,16 +64,17 @@
 				type="button"
 				class="db-button w-full"
 				disabled={busy}
+				aria-label="Play {map.name}"
 				onclick={() => onplay?.(map)}>Play</button
 			>
 		{/if}
 		{#if editHref && (canEdit || canDuplicate)}
 			<div class="flex gap-2">
 				{#if canEdit}
-					<a href={editHref} class="flex-1 rounded-lg border border-indigo-300 px-3 py-1.5 text-center text-sm text-indigo-800 hover:bg-indigo-50">Edit</a>
+					<a href={editHref} aria-label="Edit {map.name}" class="flex-1 rounded-lg border border-indigo-300 px-3 py-1.5 text-center text-sm text-indigo-800 hover:bg-indigo-50">Edit</a>
 				{/if}
 				{#if canDuplicate}
-					<a href="{editHref}&duplicate=1" class="flex-1 rounded-lg border border-indigo-300 px-3 py-1.5 text-center text-sm text-indigo-800 hover:bg-indigo-50">Duplicate</a>
+					<a href="{editHref}&duplicate=1" aria-label="Duplicate {map.name}" class="flex-1 rounded-lg border border-indigo-300 px-3 py-1.5 text-center text-sm text-indigo-800 hover:bg-indigo-50">Duplicate</a>
 				{/if}
 			</div>
 		{/if}
